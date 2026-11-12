@@ -1641,3 +1641,25 @@ At the latest verified handoff on **2026-10-04**:
 - Potential alternatives to evaluate: **Neon PostgreSQL** (closer SQL compatibility, but free database allowance may not materially exceed Supabase and auth/storage/RLS/functions need replacement); **Cloudflare D1 + Workers** (potentially more generous database capacity but SQLite conversion and major rewrite of PostgreSQL/RPC/RLS/auth workflows); **Appwrite** (integrated services but substantial schema and authorization migration). Compare current published pricing/limits when decision is revisited.
 - Preserve Google Drive as the video provider unless separately authorized. Any migration requires a full impact assessment covering user accounts, RLS/permissions, course/assessment records, private assignment attachments, payment webhooks, Razorpay checkout/receipts/enrollment, and rollback/testing before approval.
 - This is a **future research option only**, not a decision to switch backend or frontend hosting.
+
+## ANDROID 1.0.41 COLD-START 404 — ROOT CAUSE IDENTIFIED, FIX DEFERRED (2026-11-12)
+
+- Owner reports the installed Android app opens a **404 Not Found** page on every cold launch. Tapping **Go home** opens the website homepage successfully; closing/reopening returns to the 404. Android App info screenshot confirms installed app version **1.0.41**.
+- Investigation covered both GitHub repositories:
+  - Web app: `ashukla1707-beep/statistics-lover`, active development branch `develop`; production branch `main`.
+  - Native Android app: `ashukla1707-beep/statistics-lover-android`, active branch `main`. This is the authoritative Android source; the old `android-app/` directory in the web repository is an outdated mirror and must not be treated as the current APK source.
+- Android source verification:
+  - `app/build.gradle.kts` on Android `main` sets `applicationId=com.statisticslover.app`, `versionCode=42`, `versionName=1.0.41`.
+  - Both debug and release `BuildConfig.APP_URL` are set to `https://statistics-lover.vercel.app/app-start`.
+  - `NativeMainActivity.java` calls `webView.loadUrl(BuildConfig.APP_URL)` on a fresh launch.
+  - `downloads/version.json` confirms versionCode 42 / versionName 1.0.41 and published APK SHA-256 `69c31479d1eed910e71ee838023446dd00c08fb52a433c75d399c6dd9f8e3c31`.
+- Web route verification:
+  - Web `develop` branch `src/App.tsx` defines the native-shell-only `/app-start` startup route. It redirects non-native browsers to `/`; for the native shell it waits for auth/session restoration and then directs signed-in users to Dashboard, signed-out users to Home, and suspended users to the Suspended page.
+  - Web `main` branch `src/App.tsx` does **not** define `/app-start`.
+  - Vercel production deployment checked on 2026-11-12 was **READY**, built from web `main` commit `9bcc232417af53354316a8dafc8c3d35f688b9e8` (message: `fix: aggregate topic labels consistently across different test sections`).
+  - Both branches have SPA rewrites in `vercel.json`; the relevant mismatch is that the production React app's route table lacks `/app-start`, while the Android APK explicitly requests that path.
+- **Diagnosis:** The confirmed Android launch path and production/develop route mismatch explain the observed cold-start 404 and why navigating to `/` works. This is a web release/branch synchronization issue, not evidence of a Supabase outage or a broken APK install.
+- **Deferred fix (owner said “we will do it later” on 2026-11-12):** Do not change files, deploy, rebuild APK, or switch the APK URL now. At the next authorized release, follow the project's normal release procedure to promote the intended `develop` web changes (including `/app-start`) to production `main`, then verify the production route and Android cold-start behavior.
+- Keep `/app-start` as the intended APK startup route; do not replace it with `/` as a workaround because the route handles native splash/session restoration and role-aware startup.
+- Before executing the deferred release, re-check current `develop` and `main` heads, inspect the full diff and release scope (develop may contain unrelated work), confirm the latest Vercel production deployment/alias, and run route checks for both `/` and `/app-start`. Then ask/obtain explicit authorization before promoting/deploying. After deployment, test the APK cold launch, Go home, back navigation, and signed-in/signed-out startup.
+- No application code or deployment was changed as part of the 2026-11-12 investigation.

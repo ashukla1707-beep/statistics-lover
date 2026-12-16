@@ -4,6 +4,7 @@ import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
 import { MathContent } from '../../components/math/MathContent'
+import '../../styles/question-import.css'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import { listManagedLectures, listManagedModules, listManagedSubjects, type ManagedLecture, type ManagedModule, type ManagedSubject } from './contentAdminService'
 import { deleteManagedQuestion, listManagedQuestions, saveManagedQuestion, type AssessmentDifficulty, type AssessmentQuestionSource, type AssessmentQuestionStatus, type AssessmentQuestionType, type ManagedQuestion } from './questionBankService'
@@ -100,7 +101,8 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
         const prompt=column(values,'prompt')
         const answer=column(values,'correct_answer')
         const optionsText=column(values,'options')
-        const options=optionsText?optionsText.split('|').map((text)=>({text:text.trim(),isCorrect:text.trim()===answer})).filter((o)=>o.text):[]
+        const correctAnswers=answer.split('|').map((value)=>value.trim()).filter(Boolean)
+        const options=optionsText?optionsText.split('|').map((text)=>({text:text.trim(),isCorrect:correctAnswers.includes(text.trim())})).filter((o)=>o.text):[]
         const marksText=column(values,'marks')||'1',marks=Number(marksText)
         const difficultyRaw=column(values,'difficulty').toLowerCase()
         const difficulty=difficulties.includes(difficultyRaw as AssessmentDifficulty)?difficultyRaw as AssessmentDifficulty:'medium'
@@ -161,7 +163,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
     {error&&<div className="admin-alert admin-alert-error">{error}</div>}{notice&&<div className="admin-alert admin-alert-success">{notice}</div>}
     <section className="admin-panel question-import-panel">
       <div className="admin-panel-heading compact"><div><span>Bulk import</span><h2>Import questions from CSV</h2><p>Upload a CSV with one question per row. Imported questions are always saved as drafts.</p></div></div>
-      <p className="admin-help-text">Required columns: <code>type</code>, <code>prompt</code>, <code>options</code>, <code>correct_answer</code>. Optional: <code>explanation</code>, <code>marks</code>, <code>difficulty</code>. Separate multiple-choice options with |. Types: single_choice, multiple_choice, numeric, short_text.</p>
+      <p className="admin-help-text">Required columns: <code>type</code>, <code>prompt</code>, <code>options</code>, <code>correct_answer</code>. Optional: <code>explanation</code>, <code>marks</code>, <code>difficulty</code>. Separate options with |; for multiple-choice, separate multiple correct answers with | too. Types: single_choice, multiple_choice, numeric, short_text.</p>
       <label className="form-field"><span>Choose CSV file (max 5 MB, 200 rows)</span><input type="file" accept=".csv,text/csv" disabled={!subjectId||saving} onChange={(e)=>{const file=e.target.files?.[0];if(file)void readImportFile(file);e.currentTarget.value=''}}/></label>
       {importRows&&<div className="question-import-preview"><div className="admin-form-subheading"><strong>{importName}</strong><span>{importRows.filter((r)=>r.valid).length} valid · {importRows.filter((r)=>!r.valid).length} need attention</span></div>
         <div className="question-import-rows">{importRows.map((row)=><div className="question-import-row" key={row.row}><div><strong>Row {row.row} · {humanize(row.type)}</strong><p>{row.prompt||'Missing question text'}</p></div><span className={row.valid?'question-import-valid':'question-import-invalid'}>{row.valid?'Ready':row.issue}</span></div>)}</div>

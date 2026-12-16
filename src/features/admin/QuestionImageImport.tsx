@@ -23,7 +23,7 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
  const chunks:string[]=[]
  if(starts.length){if(starts[0]>0)chunks.push(lines.slice(0,starts[0]).join('\n'));starts.forEach((start,i)=>chunks.push(lines.slice(start,starts[i+1]??lines.length).join('\n')))}
  else chunks.push(lines.join('\n'))
- return chunks.map((chunk,index)=>{
+ return chunks.map((chunk)=>{
   const optionLines=chunk.split('\n'),options:ExtractedOption[]=[]
   const promptLines:string[]=[]
   for(const line of optionLines){

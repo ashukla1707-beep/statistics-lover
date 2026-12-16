@@ -7,11 +7,15 @@ Production deployment and production database changes are not authorized by this
 
 Build a first-party examination workflow inspired by common online exam platforms, with Statistics Lover branding and a statistics-first mathematical authoring experience.
 
-### Authoring and question bank
+### Study material, question bank and test builder
+- Keep three distinct modules: Study Material, Question Bank and Test Builder.
+- Study Material supports theory, notes, formulas, diagrams/images and solved examples, organized by batch, course, subject, chapter and topic.
+- Question Bank is independently scoped to a batch and subject (with chapter/topic organization). Questions are authored for that scope; do not automatically share or reuse questions across batches or subjects.
 - Unlimited question records; pagination is a display concern, not a question-count cap.
 - Manual creation/editing for single-choice, multiple-select, numeric, short-answer and (planned) descriptive questions.
 - Rich mathematical content with editable LaTeX and rendered preview in prompts, options, explanations and solutions.
-- Preserve source attribution, difficulty, marks, negative marks and subject/module/lecture scope.
+- Preserve source attribution, difficulty, marks, negative marks and batch/course/subject/chapter/topic scope.
+- Test Builder creates assessments from the question bank belonging to the selected batch and subject only; inline question creation may be offered without leaving Test Builder.
 - Keep correct answers and answer keys protected from student-facing reads.
 
 ### Import and local extraction
@@ -50,6 +54,12 @@ Build a first-party examination workflow inspired by common online exam platform
 - Only reviewed question data is sent to Supabase when a teacher explicitly saves it as a draft.
 - OCR text is untrusted input: validate question type, option shape and answer shape before save. Do not infer correct answers.
 - Do not enable production deployment, apply production migrations, or alter payment settings as part of this work without separate explicit approval.
+
+## Product architecture decision (2026-12-16)
+
+- Study Material contains teaching content (theory/notes, formulas, diagrams and solved examples); it is not a question-selection workflow.
+- Question Bank is separate and independently scoped to each batch and subject. Questions are created for that scope rather than selected from a global reusable pool.
+- Test Builder is separate and uses only the Question Bank for its selected batch and subject.
 
 ## Initial audit findings (2026-12-16)
 

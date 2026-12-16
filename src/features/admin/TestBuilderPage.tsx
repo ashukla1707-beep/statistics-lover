@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { BackLink } from '../../components/ui/BackLink'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
@@ -8,6 +8,8 @@ import { CollectionPager,CollectionToolbar,useCollectionPagination } from './Col
 import { listManagedSubjects, type ManagedSubject } from './contentAdminService'
 import { listManagedQuestions, saveManagedQuestion, type ManagedQuestion, type AssessmentQuestionType } from './questionBankService'
 import { deleteManagedTest, listManagedTests, saveManagedTest, type AssessmentTestScope, type AssessmentTestStatus, type ManagedTest } from './testBuilderService'
+import { AssessmentPrintDocument, type AssessmentPrintMode } from './AssessmentPrintDocument'
+import '../../styles/assessment-print.css'
 
 type PlacementDraft={questionId:string;marks:string;negativeMarks:string}
 type SectionDraft={subjectId:string;title:string;instructions:string;durationMinutes:string;questions:PlacementDraft[]}
@@ -38,6 +40,20 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
   const [bankSourceFilter,setBankSourceFilter]=useState<'all'|'original'|'pyq'>('all'),[pyqYearFilter,setPyqYearFilter]=useState('all')
   const [testQuery,setTestQuery]=useState(''),[testStatusFilter,setTestStatusFilter]=useState<'all'|AssessmentTestStatus>('all')
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null)
+  const [printDocument,setPrintDocument]=useState<{test:ManagedTest;mode:AssessmentPrintMode;banks:Record<string,ManagedQuestion[]>}|null>(null)
+  const closePrint=useCallback(()=>setPrintDocument(null),[])
+
+  async function exportTest(test:ManagedTest,mode:AssessmentPrintMode){
+    setError(null);setNotice(null);setSaving(true)
+    try{
+      const subjectIds=[...new Set(test.sections.map(section=>section.subjectId))]
+      const loaded=await Promise.all(subjectIds.map(async id=>({id,questions:await listManagedQuestions(id)})))
+      const printBanks=Object.fromEntries(loaded.map(row=>[row.id,row.questions])) as Record<string,ManagedQuestion[]>
+      const missing=test.sections.flatMap(section=>section.questions.filter(placement=>!(printBanks[section.subjectId]??[]).some(question=>question.id===placement.questionId)))
+      if(missing.length)throw new Error('Some questions or answer keys are unavailable. Check that the test questions still exist in the Question Bank.')
+      setPrintDocument({test,mode,banks:printBanks})
+    }catch(e){setError(errorMessage(e))}finally{setSaving(false)}
+  }
 
   async function ensureBank(subjectId:string){
     if(!subjectId||banks[subjectId])return
@@ -182,7 +198,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
     <header className="admin-page-heading"><div><span className="eyebrow">Assessment builder</span><h1>Tests & Sections</h1><p>Compose subject or full-batch tests from the protected question bank, with section ordering and test-specific marking.</p></div></header>
     {error&&<div className="admin-alert admin-alert-error">{error}</div>}{notice&&<div className="admin-alert admin-alert-success">{notice}</div>}
     <div className="test-context-grid"><label className="form-field"><span>Course</span><select value={courseId} disabled={loading||!courses.length} onChange={(e)=>void chooseCourse(e.target.value)}>{courses.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label><label className="form-field"><span>Batch</span><select value={batchId} disabled={!batches.length} onChange={(e)=>void chooseBatch(e.target.value)}>{batches.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label></div>
-    <section className="admin-panel test-list-panel"><div className="admin-panel-heading compact"><div><span>{tests.length} tests</span><h2>Assessment library</h2></div><div className="test-create-actions"><button className="admin-text-button" type="button" disabled={!batchId||!subjects.length} onClick={()=>newTest(true)}>+ PYQ test</button><button className="admin-icon-button" type="button" disabled={!batchId||!subjects.length} onClick={()=>newTest(false)}>+</button></div></div><CollectionToolbar query={testQuery} onQueryChange={setTestQuery} placeholder="Search tests" shown={filteredTests.length} total={tests.length}><select aria-label="Test status" value={testStatusFilter} onChange={(e)=>setTestStatusFilter(e.target.value as 'all'|AssessmentTestStatus)}><option value="all">All statuses</option>{statuses.map((status)=><option key={status} value={status}>{humanize(status)}</option>)}</select></CollectionToolbar>{!tests.length&&<p className="admin-empty">No tests in this batch yet.</p>}{tests.length>0&&!filteredTests.length&&<p className="admin-empty">No matching tests.</p>}<div className="test-admin-list">{testPager.pageItems.map((test)=><article className="test-admin-row" key={test.id}><div><span className={`admin-status admin-status-${test.status}`}>{humanize(test.status)}</span><strong>{test.title}</strong><small>{humanize(test.scope)} · {test.sections.length} section{test.sections.length===1?'':'s'} · {test.sections.reduce((n,s)=>n+s.questions.length,0)} questions{test.sections.reduce((n,s)=>n+s.questions.filter((q)=>q.source==='pyq').length,0)>0?` · ${test.sections.reduce((n,s)=>n+s.questions.filter((q)=>q.source==='pyq').length,0)} PYQ`:''}{test.durationMinutes?` · ${test.durationMinutes} min`:''}</small></div><div className="lecture-admin-actions"><button className="admin-text-button" onClick={()=>void editTest(test)}>Edit builder</button>{canDelete&&<button className="admin-danger-button" disabled={saving} onClick={()=>void remove(test)}>Delete</button>}</div></article>)}</div><CollectionPager page={testPager.page} totalPages={testPager.totalPages} pageSize={testPager.pageSize} totalItems={filteredTests.length} onPageChange={testPager.setPage} onPageSizeChange={testPager.setPageSize}/></section>
+    <section className="admin-panel test-list-panel"><div className="admin-panel-heading compact"><div><span>{tests.length} tests</span><h2>Assessment library</h2></div><div className="test-create-actions"><button className="admin-text-button" type="button" disabled={!batchId||!subjects.length} onClick={()=>newTest(true)}>+ PYQ test</button><button className="admin-icon-button" type="button" disabled={!batchId||!subjects.length} onClick={()=>newTest(false)}>+</button></div></div><CollectionToolbar query={testQuery} onQueryChange={setTestQuery} placeholder="Search tests" shown={filteredTests.length} total={tests.length}><select aria-label="Test status" value={testStatusFilter} onChange={(e)=>setTestStatusFilter(e.target.value as 'all'|AssessmentTestStatus)}><option value="all">All statuses</option>{statuses.map((status)=><option key={status} value={status}>{humanize(status)}</option>)}</select></CollectionToolbar>{!tests.length&&<p className="admin-empty">No tests in this batch yet.</p>}{tests.length>0&&!filteredTests.length&&<p className="admin-empty">No matching tests.</p>}<div className="test-admin-list">{testPager.pageItems.map((test)=><article className="test-admin-row" key={test.id}><div><span className={`admin-status admin-status-${test.status}`}>{humanize(test.status)}</span><strong>{test.title}</strong><small>{humanize(test.scope)} · {test.sections.length} section{test.sections.length===1?'':'s'} · {test.sections.reduce((n,s)=>n+s.questions.length,0)} questions{test.sections.reduce((n,s)=>n+s.questions.filter((q)=>q.source==='pyq').length,0)>0?` · ${test.sections.reduce((n,s)=>n+s.questions.filter((q)=>q.source==='pyq').length,0)} PYQ`:''}{test.durationMinutes?` · ${test.durationMinutes} min`:''}</small></div><div className="lecture-admin-actions"><button className="admin-text-button" onClick={()=>void editTest(test)}>Edit builder</button><button className="admin-text-button" disabled={saving||!test.sections.some(section=>section.questions.length)} onClick={()=>void exportTest(test,'paper')}>Question paper PDF</button><button className="admin-text-button" disabled={saving||!test.sections.some(section=>section.questions.length)} onClick={()=>void exportTest(test,'key')}>Answer key PDF</button><button className="admin-text-button" disabled={saving||!test.sections.some(section=>section.questions.length)} onClick={()=>void exportTest(test,'solutions')}>Solutions PDF</button>{canDelete&&<button className="admin-danger-button" disabled={saving} onClick={()=>void remove(test)}>Delete</button>}</div></article>)}</div><CollectionPager page={testPager.page} totalPages={testPager.totalPages} pageSize={testPager.pageSize} totalItems={filteredTests.length} onPageChange={testPager.setPage} onPageSizeChange={testPager.setPageSize}/></section>
     {form&&<section className="admin-panel test-editor"><form className="admin-form" onSubmit={save}>
       <div className="admin-form-subheading"><strong>{form.id?'Edit test':'New test'}</strong><button type="button" className="admin-text-button" onClick={()=>setForm(null)}>Close</button></div>
       <div className="admin-form-grid">
@@ -237,5 +253,6 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
       })}</div>
       <div className="admin-form-actions"><button type="button" className="button button-small button-secondary" onClick={addSection}>Add section</button><button className="button button-small" disabled={saving}>{saving?'Saving…':'Save test'}</button></div>
     </form></section>}
+    {printDocument&&<AssessmentPrintDocument test={printDocument.test} mode={printDocument.mode} banks={printDocument.banks} onClose={closePrint}/>}
   </div></section>
 }

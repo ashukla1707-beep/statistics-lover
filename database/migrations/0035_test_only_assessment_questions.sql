@@ -85,7 +85,7 @@ begin
     section_count:=section_count+1;
     for question_item in select * from jsonb_array_elements(coalesce(section_item->'questions','[]'::jsonb)) loop
       insert into public.assessment_test_questions(section_id,question_id,test_only_question,position,marks,negative_marks)
-      values(section_id,nullif(question_item->>'question_id','')::uuid,question_item->'test_only_question',
+      values(section_id,nullif(question_item->>'question_id','')::uuid,nullif(question_item->'test_only_question','null'::jsonb),
         coalesce((question_item->>'position')::integer,question_count),(question_item->>'marks')::numeric,
         coalesce((question_item->>'negative_marks')::numeric,0));
       question_count:=question_count+1;

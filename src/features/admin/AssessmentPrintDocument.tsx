@@ -9,7 +9,23 @@ export function AssessmentPrintDocument({test,mode,banks,onClose}:{test:ManagedT
  return <div className="assessment-print-document">
   <div className="assessment-print-controls"><strong>Print preview · {mode==='paper'?'Question paper':mode==='key'?'Answer key':'Solutions'}</strong><button type="button" onClick={()=>window.print()}>Print / Save as PDF</button><button type="button" onClick={onClose}>Close</button></div>
   <header className="assessment-print-header"><h1>{test.title}</h1>{test.description&&<p>{test.description}</p>}<div className="assessment-print-meta"><span>Duration: {test.durationMinutes?test.durationMinutes+' minutes':'Not specified'}</span><span>Maximum marks: {test.sections.reduce((sum,s)=>sum+s.questions.reduce((n,q)=>n+q.marks,0),0)}</span><span>Name: ____________________</span></div>{test.instructions&&<div className="assessment-print-instructions"><strong>Instructions</strong><p>{test.instructions}</p></div>}</header>
-  {test.sections.map(section=><section className="assessment-print-section" key={section.id}><h2>{section.title}</h2>{section.instructions&&<p>{section.instructions}</p>}{section.questions.map(placement=>{number++;const q=(banks[section.subjectId]??[]).find(item=>item.id===placement.questionId);return <article className="assessment-print-question" key={placement.id}><div className="assessment-print-question-heading"><strong>Q{number}.</strong><span><MathContent content={q?.prompt??placement.prompt}/></span><small>{placement.marks} marks{placement.negativeMarks?' · −'+placement.negativeMarks+' negative':''}</small></div>{q&&(q.type==='single_choice'||q.type==='multiple_choice')&&<ol className="assessment-print-options" type="A">{q.options.map(option=><li key={option.id}><MathContent content={option.text}/>{mode!=='paper'&&option.isCorrect&&<strong className="assessment-print-correct"> ✓ Correct</strong>}</li>)}</ol>}{q&&mode!=='paper'&&<div className="assessment-print-answer"><strong>{mode==='key'?'Answer:':'Answer and solution:'}</strong>{q.type==='numeric'&&<p>{q.numericAnswer??'Not set'}{q.numericTolerance?' (tolerance ±'+q.numericTolerance+')':''}</p>}{q.type==='short_text'&&<p>{q.answerText||'Not set'}</p>}{(q.type==='single_choice'||q.type==='multiple_choice')&&<p>{q.options.filter(o=>o.isCorrect).map(o=>o.text).join('; ')||'Not set'}</p>}{mode==='solutions'&&q.explanation&&<div><strong>Explanation</strong><MathContent content={q.explanation}/></div>}</div>}</article>})}</section>)}
+  {test.sections.map(section=><section className="assessment-print-section" key={section.id}><h2>{section.title}</h2>{section.instructions&&<p>{section.instructions}</p>}{section.questions.map(placement=>{
+   number++
+   const bank=(banks[section.subjectId]??[]).find(item=>item.id===placement.questionId)
+   const extra=placement.testOnlyQuestion
+   const prompt=extra?.prompt??bank?.prompt??placement.prompt
+   const type=extra?.type??bank?.type
+   const options=extra?.options??bank?.options.map(o=>({text:o.text,isCorrect:o.isCorrect}))??[]
+   const explanation=extra?.explanation??bank?.explanation
+   const answerText=extra?.answerText??bank?.answerText
+   const numericAnswer=extra?.numericAnswer??bank?.numericAnswer
+   const tolerance=extra?.numericTolerance??bank?.numericTolerance??0
+   return <article className="assessment-print-question" key={placement.id}>
+    <div className="assessment-print-question-heading"><strong>Q{number}.</strong><span><MathContent content={prompt}/></span><small>{placement.marks} marks{placement.negativeMarks?' · −'+placement.negativeMarks+' negative':''}</small></div>
+    {(type==='single_choice'||type==='multiple_choice')&&<ol className="assessment-print-options" type="A">{options.map((option,index)=><li key={index}><MathContent content={option.text}/>{mode!=='paper'&&option.isCorrect&&<strong className="assessment-print-correct"> ✓ Correct</strong>}</li>)}</ol>}
+    {mode!=='paper'&&<div className="assessment-print-answer"><strong>{mode==='key'?'Answer:':'Answer and solution:'}</strong>{type==='numeric'&&<p>{numericAnswer??'Not set'}{tolerance?' (tolerance ±'+tolerance+')':''}</p>}{type==='short_text'&&<p>{answerText||'Not set'}</p>}{(type==='single_choice'||type==='multiple_choice')&&<p>{options.filter(o=>o.isCorrect).map(o=>o.text).join('; ')||'Not set'}</p>}{mode==='solutions'&&explanation&&<div><strong>Explanation</strong><MathContent content={explanation}/></div>}</div>}
+   </article>
+  })}</section>)}
   <footer className="assessment-print-footer">Statistics Lover · {mode==='paper'?'Question paper':mode==='key'?'Answer key':'Solutions'} · {test.title}</footer>
  </div>
 }

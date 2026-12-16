@@ -77,6 +77,16 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
         </article>
         <article className="assessment-insight-card"><span>Question coverage</span><strong>{analytics.questions.length} analysed</strong><p>Question-level results are based on scored attempts. Accuracy uses answered responses as its denominator.</p></article>
       </section>
+      <section className="assessment-question-highlights">
+        <article className="admin-panel">
+          <div className="admin-panel-heading compact"><div><span>Needs reinforcement</span><h2>Lowest accuracy</h2></div></div>
+          {!rankedQuestions.length?<p className="admin-empty">No answered question data yet.</p>:rankedQuestions.slice(0,3).map(q=><div className="assessment-highlight-row" key={q.questionId}><strong>{q.prompt}</strong><span>{pct(q.accuracyPercentage)} accuracy</span></div>)}
+        </article>
+        <article className="admin-panel">
+          <div className="admin-panel-heading compact"><div><span>Strong understanding</span><h2>Highest accuracy</h2></div></div>
+          {!rankedQuestions.length?<p className="admin-empty">No answered question data yet.</p>:[...rankedQuestions].reverse().slice(0,3).map(q=><div className="assessment-highlight-row" key={q.questionId}><strong>{q.prompt}</strong><span>{pct(q.accuracyPercentage)} accuracy</span></div>)}
+        </article>
+      </section>
       <section className="admin-panel analytics-type-panel">
         <div className="admin-panel-heading compact"><div><span>Question type comparison</span><h2>Performance by question type</h2></div></div>
         {!questionTypes.length?<p className="admin-empty">No question-type data yet.</p>:<div className="assessment-type-grid">{questionTypes.map(group=><article key={group.type}><span>{humanize(group.type)}</span><strong>{pct(group.accuracy)}</strong><small>{group.questions} questions · {group.answered} answered responses</small><div><i style={{width:String(Math.max(0,Math.min(100,group.accuracy)))+'%'}}/></div></article>)}</div>}

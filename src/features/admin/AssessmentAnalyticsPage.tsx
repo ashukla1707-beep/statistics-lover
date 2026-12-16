@@ -5,7 +5,7 @@ import '../../styles/score-trend-chart.css'
 import { listManagedBatches,listManagedCourses,type ManagedBatch,type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
 import '../../styles/assessment-analytics.css'
-import { loadAssessmentTestAnalytics,type TestAnalytics,type TestSubjectAnalytics } from './assessmentAnalyticsService'
+import { loadAssessmentTestAnalytics,type TestAnalytics } from './assessmentAnalyticsService'
 import { listManagedTests,type ManagedTest } from './testBuilderService'
 
 const errorMessage=(e:unknown)=>e instanceof Error?e.message:'Unable to load analytics.'

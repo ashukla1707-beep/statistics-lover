@@ -78,11 +78,24 @@ export function StudentTestAttemptPage(){
     const timer=window.setInterval(()=>{
       const stamp=Date.now();setNow(stamp)
       const ms=expiry-stamp
-      if(ms>0&&ms<=2500) void persistAll().catch(()=>undefined)
-      if(ms<=0){window.clearInterval(timer);void finalize(payload.attempt.id)}
-    },1000)
+      if(ms<=0){
+        window.clearInterval(timer)
+        setNotice('Time is up. Submitting your saved answers…')
+        void persistAll().catch((e)=>setError('Some final answer changes could not be saved. Submitting previously saved answers. '+errorMessage(e))).finally(()=>finalize(payload.attempt.id))
+      }
+    },250)
     return()=>window.clearInterval(timer)
   },[payload,result])
+
+  useEffect(()=>{
+    if(!payload||payload.attempt.status!=='in_progress'||result)return
+    const warnBeforeLeaving=(event:BeforeUnloadEvent)=>{
+      event.preventDefault()
+      event.returnValue=''
+    }
+    window.addEventListener('beforeunload',warnBeforeLeaving)
+    return()=>window.removeEventListener('beforeunload',warnBeforeLeaving)
+  },[payload?.attempt.id,payload?.attempt.status,result])
 
   function updateAnswer(questionId:string,patch:Partial<LocalAnswer>){
     setAnswers((currentAnswers)=>({...currentAnswers,[questionId]:{selectedOptionIds:currentAnswers[questionId]?.selectedOptionIds??[],answerText:currentAnswers[questionId]?.answerText??'',numericAnswer:currentAnswers[questionId]?.numericAnswer??'',...patch}}))
@@ -96,6 +109,7 @@ export function StudentTestAttemptPage(){
   }
   async function saveAndExit(){
     if(!payload)return
+    if(!window.confirm('Save your answers and leave this test? You can resume it before the test closes.'))return
     setSaving(true);setError(null);setNotice(null)
     try{await persistAll(answers);navigate('/learn/'+batchId+'/tests')}catch(e){setError('Could not save every answer. Please retry before exiting. '+errorMessage(e))}finally{setSaving(false)}
   }

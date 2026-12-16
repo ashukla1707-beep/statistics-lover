@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createWorker } from 'tesseract.js'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { MathContent } from '../../components/math/MathContent'
@@ -11,6 +11,28 @@ type Props={subjectId:string;moduleId:string|null;lectureId:string|null;onSaved:
 const MAX_FILE_BYTES=20*1024*1024
 const MAX_PDF_PAGES=30
 const ALLOWED=new Set(['application/pdf','image/jpeg','image/png','image/webp'])
+const LOCAL_IMPORT_DB='statistics-lover-local-imports'
+const LOCAL_IMPORT_STORE='files'
+function openLocalImportDb():Promise<IDBDatabase>{
+ return new Promise((resolve,reject)=>{
+  const request=indexedDB.open(LOCAL_IMPORT_DB,1)
+  request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains(LOCAL_IMPORT_STORE))request.result.createObjectStore(LOCAL_IMPORT_STORE)}
+  request.onsuccess=()=>resolve(request.result)
+  request.onerror=()=>reject(request.error??new Error('Could not open local file storage.'))
+ })
+}
+async function storeLocalFile(key:string,file:File):Promise<void>{
+ const db=await openLocalImportDb()
+ try{await new Promise<void>((resolve,reject)=>{const tx=db.transaction(LOCAL_IMPORT_STORE,'readwrite');tx.objectStore(LOCAL_IMPORT_STORE).put({blob:file,name:file.name,type:file.type,lastModified:file.lastModified},key);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}finally{db.close()}
+}
+async function restoreLocalFile(key:string):Promise<File|null>{
+ const db=await openLocalImportDb()
+ try{return await new Promise<File|null>((resolve,reject)=>{const tx=db.transaction(LOCAL_IMPORT_STORE,'readonly'),request=tx.objectStore(LOCAL_IMPORT_STORE).get(key);request.onsuccess=()=>{const value=request.result as {blob:Blob;name:string;type:string;lastModified:number}|undefined;resolve(value?new File([value.blob],value.name,{type:value.type,lastModified:value.lastModified}):null)};request.onerror=()=>reject(request.error)})}finally{db.close()}
+}
+async function removeLocalFile(key:string):Promise<void>{
+ const db=await openLocalImportDb()
+ try{await new Promise<void>((resolve,reject)=>{const tx=db.transaction(LOCAL_IMPORT_STORE,'readwrite');tx.objectStore(LOCAL_IMPORT_STORE).delete(key);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}finally{db.close()}
+}
 const errorText=(e:unknown)=>e instanceof Error?e.message:'Could not process this file.'
 
 function normalizeText(value:string){return value.replace(/\r/g,'').replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
@@ -79,6 +101,18 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
 export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props){
  const [file,setFile]=useState<File|null>(null),[questions,setQuestions]=useState<ExtractedQuestion[]>([])
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(''),[language,setLanguage]=useState('eng')
+ const fileInputRef=useRef<HTMLInputElement|null>(null)
+ const localFileKey='question-image:'+subjectId+':'+(moduleId??'')+':'+(lectureId??'')
+ useEffect(()=>{
+  let active=true
+  void restoreLocalFile(localFileKey).then(restored=>{
+   if(!active||!restored)return
+   setFile(restored)
+   if(fileInputRef.current){const transfer=new DataTransfer();transfer.items.add(restored);fileInputRef.current.files=transfer.files}
+   setMessage('Restored your previously selected file from this device. Tap Extract questions to continue.')
+  }).catch(()=>{if(active)setMessage('If Android refreshes this page while choosing a file, please select the file again.')})
+  return()=>{active=false}
+ },[localFileKey])
  async function extract(){
   if(!file)return
   setBusy(true);setError('');setMessage('Preparing local OCR…')
@@ -108,14 +142,14 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
     await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type:q.question_type,difficulty:'medium',source:'original',sourceLabel:'',sourceYear:null,prompt:q.prompt.trim(),explanation:q.explanation||'',marks:1,negativeMarks:0,status:'draft',options:q.options.map((o,position)=>({text:o.text.trim(),position,isCorrect:o.is_correct})),answerText:q.question_type==='short_text'?q.answer_text||'':'',numericAnswer:q.question_type==='numeric'?q.numeric_answer:null,numericTolerance:0})
     savedNow++;setQuestions(rows=>rows.map((item,i)=>i===index?{...item,saved:true}:item))
    }
-   await onSaved();setQuestions([]);setFile(null);setMessage('Saved '+savedNow+' reviewed question(s) as drafts. Your source file was processed in this browser and was not uploaded.')
+   await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Saved '+savedNow+' reviewed question(s) as drafts. Your source file was processed in this browser and was not uploaded.')
   }catch(e){setError(errorText(e));const totalSaved=questions.filter(q=>q.saved).length+savedNow;setMessage(totalSaved?'Saved '+totalSaved+' question(s). Retry will submit only the remaining unsaved questions.':'')}
   finally{setBusy(false)}
  }
  return <section className="admin-panel question-image-import">
   <div className="admin-panel-heading compact"><div><span>Free local OCR</span><h2>Extract questions from image or PDF</h2><p>Text-based PDF extraction and on-device OCR for scanned pages and images.</p></div></div>
   <p className="admin-help-text">Files up to 20 MB. Processing happens in this browser; files are not sent to an AI service or uploaded for extraction. OCR may misread handwriting, symbols and equations. Review all content before saving.</p>
-  <label className="form-field"><span>Question source file</span><input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]??null);setQuestions([]);setError('');setMessage('')}}/></label>
+  <label className="form-field"><span>Question source file</span><input ref={fileInputRef} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>{const selected=e.target.files?.[0]??null;setFile(selected);setQuestions([]);setError('');setMessage(selected?'Keeping a temporary copy on this device so it can be restored if Android reloads this page…':'');if(selected)void storeLocalFile(localFileKey,selected).then(()=>setMessage('File selected and saved temporarily on this device. You can continue if the page reloads.')).catch(()=>setMessage('File selected. If Android reloads this page, you may need to choose it again.'))}}/></label>
   {file&&<p>{file.name} · {(file.size/1024/1024).toFixed(2)} MB</p>}
   <label className="form-field"><span>OCR language</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>
   <button type="button" className="button button-small" disabled={!file||busy||file.size>MAX_FILE_BYTES||!ALLOWED.has(file.type)} onClick={()=>void extract()}>{busy?'Processing…':'Extract questions'}</button>
@@ -133,7 +167,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
     {q.question_type==='short_text'&&<label className="form-field"><span>Expected answer (required)</span><textarea rows={2} value={q.answer_text??''} onChange={e=>patch(index,{answer_text:e.target.value})}/></label>}
     <label className="form-field"><span>Explanation (optional)</span><textarea rows={2} value={q.explanation??''} onChange={e=>patch(index,{explanation:e.target.value})}/></label>
    </article>)}
-   <div className="admin-form-actions"><button type="button" className="button button-small" disabled={busy||!questions.some(q=>!q.saved)} onClick={()=>void saveReviewed()}>{busy?'Saving…':'Save '+questions.filter(q=>!q.saved).length+' remaining questions as drafts'}</button><button type="button" className="admin-text-button" disabled={busy} onClick={()=>setQuestions([])}>Discard extraction</button></div>
+   <div className="admin-form-actions"><button type="button" className="button button-small" disabled={busy||!questions.some(q=>!q.saved)} onClick={()=>void saveReviewed()}>{busy?'Saving…':'Save '+questions.filter(q=>!q.saved).length+' remaining questions as drafts'}</button><button type="button" className="admin-text-button" disabled={busy} onClick={()=>{setQuestions([]);setFile(null);if(fileInputRef.current)fileInputRef.current.value='';void removeLocalFile(localFileKey);setMessage('Selected file and extraction draft cleared from this device.')}}>Discard extraction</button></div>
   </div>}
  </section>
 }

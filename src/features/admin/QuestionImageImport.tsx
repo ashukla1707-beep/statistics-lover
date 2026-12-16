@@ -1,32 +1,91 @@
 import { useState } from 'react'
+import { createWorker } from 'tesseract.js'
 import { MathContent } from '../../components/math/MathContent'
-import { requireSupabase } from '../../services/supabase/client'
 import { saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
 import '../../styles/question-image-import.css'
 
 type ExtractedOption={text:string;is_correct:boolean}
 type ExtractedQuestion={question_type:AssessmentQuestionType;prompt:string;options:ExtractedOption[];answer_text:string|null;numeric_answer:number|null;explanation:string;confidence:number;review_note:string;saved?:boolean}
-type Props={subjectId:string;moduleId:string|null;lectureId:string|null;userId:string;onSaved:()=>Promise<void>|void}
+type Props={subjectId:string;moduleId:string|null;lectureId:string|null;onSaved:()=>Promise<void>|void}
 const MAX_FILE_BYTES=20*1024*1024
+const MAX_PDF_PAGES=30
 const ALLOWED=new Set(['application/pdf','image/jpeg','image/png','image/webp'])
 const errorText=(e:unknown)=>e instanceof Error?e.message:'Could not process this file.'
 
-export function QuestionImageImport({subjectId,moduleId,lectureId,userId,onSaved}:Props){
+function normalizeText(value:string){return value.replace(/\r/g,'').replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
+function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
+ const text=normalizeText(raw)
+ if(!text)return[]
+ const lines=text.split('\n').map(line=>line.trim()).filter(Boolean)
+ const starts:number[]=[]
+ lines.forEach((line,index)=>{if(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)]|\d{1,3}\s*[-:])\s*/i.test(line))starts.push(index)})
+ const chunks:string[]=[]
+ if(starts.length){if(starts[0]>0)chunks.push(lines.slice(0,starts[0]).join('\n'));starts.forEach((start,i)=>chunks.push(lines.slice(start,starts[i+1]??lines.length).join('\n')))}
+ else chunks.push(lines.join('\n'))
+ return chunks.map((chunk,index)=>{
+  const optionLines=chunk.split('\n'),options:ExtractedOption[]=[]
+  const promptLines:string[]=[]
+  for(const line of optionLines){
+   const match=line.match(/^\s*(?:\(([A-D])\)|\[([A-D])\]|([A-D])[.)])\s*(.+)$/i)
+   if(match&&options.length<8)options.push({text:match[4].trim(),is_correct:false})
+   else promptLines.push(line)
+  }
+  let prompt=promptLines.join('\n').replace(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)-:]\s*)/i,'').trim()
+  if(!prompt)prompt=chunk.trim()
+  const type:AssessmentQuestionType=options.length>=2?'single_choice':'short_text'
+  return{question_type:type,prompt,options,answer_text:null,numeric_answer:null,explanation:'',confidence:Math.max(0,Math.min(1,confidence)),review_note:options.length>=2?'OCR found options, but no correct answer is assumed. Select the correct answer manually.':'Check wording, symbols and formulas. Add the expected answer before saving.',saved:false}
+ }).filter(q=>q.prompt.length>=3).slice(0,100)
+}
+
+async function canvasForImage(file:File):Promise<HTMLCanvasElement>{
+ const bitmap=await createImageBitmap(file),scale=Math.min(2,2400/bitmap.width,2400/bitmap.height),canvas=document.createElement('canvas')
+ canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale))
+ const context=canvas.getContext('2d');if(!context)throw new Error('Your browser could not prepare this image.')
+ context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();return canvas
+}
+async function extractFromFile(file:File,onProgress:(message:string)=>void,language:string):Promise<{text:string;confidence:number}>{
+ const worker=await createWorker(language,1,{logger:event=>{if(event.status==='recognizing text')onProgress('Recognizing text… '+Math.round((event.progress??0)*100)+'%');else if(event.status==='loading language traineddata')onProgress('Downloading OCR language data…')}})
+ try{
+  if(file.type!=='application/pdf'){
+   onProgress('Preparing image…')
+   const canvas=await canvasForImage(file),result=await worker.recognize(canvas)
+   return{text:result.data.text,confidence:(result.data.confidence??45)/100}
+  }
+  const pdfjs=await import('pdfjs-dist')
+  pdfjs.GlobalWorkerOptions.workerSrc=new URL('pdfjs-dist/build/pdf.worker.min.mjs',import.meta.url).toString()
+  const document=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise
+  if(document.numPages>MAX_PDF_PAGES)throw new Error('This PDF has '+document.numPages+' pages. Please split it into files of '+MAX_PDF_PAGES+' pages or fewer.')
+  const pageTexts:string[]=[];let totalConfidence=0,ocrPages=0
+  for(let pageNumber=1;pageNumber<=document.numPages;pageNumber++){
+   onProgress('Reading PDF page '+pageNumber+' of '+document.numPages+'…')
+   const page=await document.getPage(pageNumber),content=await page.getTextContent()
+   const items=content.items as Array<{str?:string;transform?:number[]}>
+   const lines=new Map<number,{x:number;text:string}[]>()
+   for(const item of items){if(!item.str?.trim())continue;const y=Math.round(item.transform?.[5]??0),x=item.transform?.[4]??0;const line=lines.get(y)??[];line.push({x,text:item.str});lines.set(y,line)}
+   const directText=Array.from(lines.entries()).sort((a,b)=>b[0]-a[0]).map(([,line])=>line.sort((a,b)=>a.x-b.x).map(part=>part.text).join(' ')).join('\n').trim()
+   if(directText.length>=45){pageTexts.push(directText);totalConfidence+=0.92}
+   else{
+    const viewport=page.getViewport({scale:1.8}),canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height)
+    const context=canvas.getContext('2d');if(!context)throw new Error('Could not render PDF page '+pageNumber+'.')
+    await page.render({canvas,canvasContext:context,viewport}).promise
+    const result=await worker.recognize(canvas);pageTexts.push(result.data.text);totalConfidence+=(result.data.confidence??40)/100;ocrPages++;canvas.width=0;canvas.height=0
+   }
+  }
+  return{text:pageTexts.join('\n\n'),confidence:totalConfidence/Math.max(1,document.numPages)}
+ }finally{await worker.terminate()}
+}
+
+export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props){
  const [file,setFile]=useState<File|null>(null),[questions,setQuestions]=useState<ExtractedQuestion[]>([])
- const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(''),[uploadedPath,setUploadedPath]=useState<string|null>(null)
+ const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(''),[language,setLanguage]=useState('eng')
  async function extract(){
   if(!file)return
-  setBusy(true);setError('');setMessage('Uploading original file to private storage…')
+  setBusy(true);setError('');setMessage('Preparing local OCR…')
   try{
-   const client=requireSupabase(),ext=file.name.split('.').pop()?.toLowerCase()||'bin'
-   const path=userId+'/'+crypto.randomUUID()+'.'+ext
-   const {error:uploadError}=await client.storage.from('assessment-question-sources').upload(path,file,{contentType:file.type,upsert:false})
-   if(uploadError)throw uploadError
-   setUploadedPath(path);setMessage('Reading printed and handwritten questions…')
-   const {data,error:functionError}=await client.functions.invoke('extract-assessment-questions',{body:{path,fileName:file.name,mimeType:file.type}})
-   if(functionError)throw functionError
-   if(!data||!Array.isArray(data.questions))throw new Error('Unexpected extraction response.')
-   setQuestions(data.questions.map((q:ExtractedQuestion)=>({...q,saved:false})));setMessage('Check every extracted question and answer before saving.')
+   const result=await extractFromFile(file,setMessage,language)
+   const extracted=splitIntoQuestions(result.text,result.confidence)
+   if(!extracted.length)throw new Error('No clear question text was detected. Try a sharper image or a text-based PDF.')
+   setQuestions(extracted);setMessage('Extracted '+extracted.length+' possible question(s) locally. Review every question and enter correct answers; none are guessed.')
   }catch(e){setError(errorText(e));setMessage('')}finally{setBusy(false)}
  }
  function patch(index:number,patch:Partial<ExtractedQuestion>){setQuestions(rows=>rows.map((q,i)=>i===index?{...q,...patch}:q))}
@@ -40,42 +99,37 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,userId,onSaved
     if(q.question_type==='single_choice'||q.question_type==='multiple_choice'){
      if(q.options.length<2||q.options.some(o=>!o.text.trim()))throw new Error('Each choice question needs at least two non-empty options.')
      const correct=q.options.filter(o=>o.is_correct).length
-     if(correct===0)throw new Error('Each choice question needs at least one correct answer.')
+     if(correct===0)throw new Error('Select the correct answer for every choice question.')
      if(q.question_type==='single_choice'&&correct!==1)throw new Error('Single-choice questions must have exactly one correct answer.')
     }
-    if(q.question_type==='numeric'&&(q.numeric_answer===null||!Number.isFinite(q.numeric_answer)))throw new Error('A numeric question is missing its valid answer.')
-    if(q.question_type==='short_text'&&!q.answer_text?.trim())throw new Error('A short-text question is missing its expected answer.')
+    if(q.question_type==='numeric'&&(q.numeric_answer===null||!Number.isFinite(q.numeric_answer)))throw new Error('Enter a valid numeric answer.')
+    if(q.question_type==='short_text'&&!q.answer_text?.trim())throw new Error('Enter the expected answer for every short-text question.')
     await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type:q.question_type,difficulty:'medium',source:'original',sourceLabel:'',sourceYear:null,prompt:q.prompt.trim(),explanation:q.explanation||'',marks:1,negativeMarks:0,status:'draft',options:q.options.map((o,position)=>({text:o.text.trim(),position,isCorrect:o.is_correct})),answerText:q.question_type==='short_text'?q.answer_text||'':'',numericAnswer:q.question_type==='numeric'?q.numeric_answer:null,numericTolerance:0})
-    savedNow++
-    setQuestions(rows=>rows.map((item,i)=>i===index?{...item,saved:true}:item))
+    savedNow++;setQuestions(rows=>rows.map((item,i)=>i===index?{...item,saved:true}:item))
    }
-   await onSaved()
-   setQuestions([]);setFile(null);setMessage('Saved '+(savedNow)+' reviewed question(s) as drafts. Original file remains private.')
-  }catch(e){
-   setError(errorText(e))
-   const totalSaved=questions.filter(q=>q.saved).length+savedNow
-   setMessage(totalSaved?'Saved '+totalSaved+' question(s). Retry will submit only the remaining unsaved questions.':'')
-  }finally{setBusy(false)}
+   await onSaved();setQuestions([]);setFile(null);setMessage('Saved '+savedNow+' reviewed question(s) as drafts. Your source file was processed in this browser and was not uploaded.')
+  }catch(e){setError(errorText(e));const totalSaved=questions.filter(q=>q.saved).length+savedNow;setMessage(totalSaved?'Saved '+totalSaved+' question(s). Retry will submit only the remaining unsaved questions.':'')}
+  finally{setBusy(false)}
  }
  return <section className="admin-panel question-image-import">
-  <div className="admin-panel-heading compact"><div><span>AI-assisted extraction</span><h2>Upload question image or PDF</h2><p>Printed and handwritten questions; equations converted to LaTeX.</p></div></div>
-  <p className="admin-help-text">One image or PDF, up to 20 MB. Original files stay private. AI output is a draft for review, never auto-published.</p>
-  <label className="form-field"><span>Question source file</span><input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]??null);setQuestions([]);setUploadedPath(null);setError('');setMessage('')}}/></label>
+  <div className="admin-panel-heading compact"><div><span>Free local OCR</span><h2>Extract questions from image or PDF</h2><p>Text-based PDF extraction and on-device OCR for scanned pages and images.</p></div></div>
+  <p className="admin-help-text">Files up to 20 MB. Processing happens in this browser; files are not sent to an AI service or uploaded for extraction. OCR may misread handwriting, symbols and equations. Review all content before saving.</p>
+  <label className="form-field"><span>Question source file</span><input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]??null);setQuestions([]);setError('');setMessage('')}}/></label>
   {file&&<p>{file.name} · {(file.size/1024/1024).toFixed(2)} MB</p>}
+  <label className="form-field"><span>OCR language</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>
   <button type="button" className="button button-small" disabled={!file||busy||file.size>MAX_FILE_BYTES||!ALLOWED.has(file.type)} onClick={()=>void extract()}>{busy?'Processing…':'Extract questions'}</button>
   {file&&(!ALLOWED.has(file.type)||file.size>MAX_FILE_BYTES)&&<p className="admin-alert admin-alert-error">Choose PDF, JPG, PNG or WebP up to 20 MB.</p>}
   {message&&<p className="admin-alert admin-alert-success">{message}</p>}{error&&<p className="admin-alert admin-alert-error">{error}</p>}
-  {uploadedPath&&<p className="question-source-path">Original stored privately: {uploadedPath.split('/').pop()}</p>}
   {questions.length>0&&<div className="question-extraction-review"><div className="admin-form-subheading"><strong>Review extracted questions</strong><span>{questions.length} item(s)</span></div>
    {questions.map((q,index)=><article className="question-extraction-card" key={index}>
-    <div className="question-tags"><span>Question {index+1}</span><span>{q.question_type.replaceAll('_',' ')}</span>{q.saved&&<span>Imported</span>}<span>Confidence {Math.round(q.confidence*100)}%</span></div>
+    <div className="question-tags"><span>Question {index+1}</span><span>{q.question_type.replaceAll('_',' ')}</span>{q.saved&&<span>Imported</span>}<span>OCR confidence {Math.round(q.confidence*100)}%</span></div>
     {q.review_note&&<p className="question-review-warning">{q.review_note}</p>}
-    <label className="form-field"><span>Question (edit LaTeX if needed)</span><textarea rows={4} value={q.prompt} onChange={e=>patch(index,{prompt:e.target.value})}/></label>
-    <div className="math-preview"><span className="math-preview-label">Preview</span><MathContent content={q.prompt}/></div>
-    {(q.question_type==='single_choice'||q.question_type==='multiple_choice')&&<div className="question-options-editor">{q.options.map((o,oi)=><div className="question-option-draft" key={oi}><label><input type={q.question_type==='single_choice'?'radio':'checkbox'} name={'extracted-correct-'+index} checked={o.is_correct} onChange={()=>patch(index,{options:q.options.map((option,i)=>({...option,is_correct:q.question_type==='single_choice'?i===oi:(i===oi?!option.is_correct:option.is_correct)}))})}/><span>Correct</span></label><input value={o.text} onChange={e=>patch(index,{options:q.options.map((option,i)=>i===oi?{...option,text:e.target.value}:option)})}/></div>)}</div>}
+    <label className="form-field"><span>Question text (correct OCR and formulas here)</span><textarea rows={4} value={q.prompt} onChange={e=>patch(index,{prompt:e.target.value})}/></label>
+    <div className="math-preview"><span className="math-preview-label">Math preview</span><MathContent content={q.prompt}/></div>
+    {(q.question_type==='single_choice'||q.question_type==='multiple_choice')&&<div className="question-options-editor">{q.options.map((o,oi)=><div className="question-option-draft" key={oi}><label><input type={q.question_type==='single_choice'?'radio':'checkbox'} name={'extracted-correct-'+index} checked={o.is_correct} onChange={()=>patch(index,{options:q.options.map((option,i)=>({...option,is_correct:q.question_type==='single_choice'?i===oi:(i===oi?!option.is_correct:option.is_correct)}))})}/><span>Correct answer</span></label><input value={o.text} onChange={e=>patch(index,{options:q.options.map((option,i)=>i===oi?{...option,text:e.target.value}:option)})}/></div>)}</div>}
     {q.question_type==='numeric'&&<label className="form-field"><span>Correct numeric answer</span><input type="number" value={q.numeric_answer??''} onChange={e=>patch(index,{numeric_answer:e.target.value===''?null:Number(e.target.value)})}/></label>}
-    {q.question_type==='short_text'&&<label className="form-field"><span>Expected answer</span><textarea rows={2} value={q.answer_text??''} onChange={e=>patch(index,{answer_text:e.target.value})}/></label>}
-    <label className="form-field"><span>Explanation</span><textarea rows={2} value={q.explanation??''} onChange={e=>patch(index,{explanation:e.target.value})}/></label>
+    {q.question_type==='short_text'&&<label className="form-field"><span>Expected answer (required)</span><textarea rows={2} value={q.answer_text??''} onChange={e=>patch(index,{answer_text:e.target.value})}/></label>}
+    <label className="form-field"><span>Explanation (optional)</span><textarea rows={2} value={q.explanation??''} onChange={e=>patch(index,{explanation:e.target.value})}/></label>
    </article>)}
    <div className="admin-form-actions"><button type="button" className="button button-small" disabled={busy||!questions.some(q=>!q.saved)} onClick={()=>void saveReviewed()}>{busy?'Saving…':'Save '+questions.filter(q=>!q.saved).length+' remaining questions as drafts'}</button><button type="button" className="admin-text-button" disabled={busy} onClick={()=>setQuestions([])}>Discard extraction</button></div>
   </div>}

@@ -7,7 +7,7 @@ Deno.serve(async(req)=>{
  if(req.method!=="POST")return json({error:"Method not allowed"},405);
  try{
   const auth=req.headers.get("Authorization");if(!auth?.startsWith("Bearer "))return json({error:"Authentication required"},401);
-  const token=auth.slice(7),url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY"),aiKey=Deno.env.get("OPENAI_API_KEY");
+  const token=auth.slice(7),url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY")??Deno.env.get("SUPABASE_PUBLISHABLE_KEY"),aiKey=Deno.env.get("OPENAI_API_KEY");
   if(!url||!anon||!aiKey)return json({error:"Extraction service is not configured."},503);
   const sb=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});
   const {data:userData,error:userError}=await sb.auth.getUser(token);if(userError||!userData.user)return json({error:"Invalid session."},401);

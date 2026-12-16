@@ -10,6 +10,7 @@ This feature branch includes the upload/review UI and the Edge Function source. 
    - `OPENAI_API_KEY` — your OpenAI API key (add it directly in the dashboard; never put it in the browser or repository).
    - `SUPABASE_URL` and `SUPABASE_ANON_KEY` (or `SUPABASE_PUBLISHABLE_KEY`) if they are not already supplied by the Edge Function runtime.
    - Optional: `OPENAI_EXTRACTION_MODEL` (defaults to `gpt-4.1`).
+   - Optional: `OPENAI_GENERATION_MODEL` (defaults to `gpt-4.1`) for AI question generation.
    - Optional: `APP_ORIGIN` to restrict CORS to the app origin.
 4. Test with a non-sensitive sample image and PDF using a teacher account. Confirm original files remain private and the returned questions are drafts until reviewed and saved.
 

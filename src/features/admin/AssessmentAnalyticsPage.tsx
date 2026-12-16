@@ -5,7 +5,7 @@ import '../../styles/score-trend-chart.css'
 import { listManagedBatches,listManagedCourses,type ManagedBatch,type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
 import '../../styles/assessment-analytics.css'
-import { loadAssessmentTestAnalytics,type TestAnalytics } from './assessmentAnalyticsService'
+import { loadAssessmentTestAnalytics,type TestAnalytics,type TestSubjectAnalytics } from './assessmentAnalyticsService'
 import { listManagedTests,type ManagedTest } from './testBuilderService'
 
 const errorMessage=(e:unknown)=>e instanceof Error?e.message:'Unable to load analytics.'
@@ -15,7 +15,7 @@ const pct=(value:number)=>`${Math.round(value*10)/10}%`
 export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolean}){
   const [courses,setCourses]=useState<ManagedCourse[]>([]),[batches,setBatches]=useState<ManagedBatch[]>([]),[tests,setTests]=useState<ManagedTest[]>([])
   const [courseId,setCourseId]=useState(''),[batchId,setBatchId]=useState(''),[testId,setTestId]=useState('')
-  const [analytics,setAnalytics]=useState<TestAnalytics|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState<string|null>(null)
+  const [analytics,setAnalytics]=useState<TestAnalytics|null>(null),[batchAnalytics,setBatchAnalytics]=useState<Array<{test:ManagedTest;analytics:TestAnalytics}>>([]),[loading,setLoading]=useState(true),[error,setError]=useState<string|null>(null)
 
   async function chooseTest(id:string,known=tests){
     setTests(known);setTestId(id);setAnalytics(null);setError(null)
@@ -23,9 +23,12 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
     setAnalytics(await loadAssessmentTestAnalytics(id))
   }
   async function chooseBatch(id:string,known=batches){
-    setBatches(known);setBatchId(id);setTestId('');setAnalytics(null)
+    setBatches(known);setBatchId(id);setTestId('');setAnalytics(null);setBatchAnalytics([])
     if(!id){setTests([]);return}
-    const rows=await listManagedTests(id);setTests(rows);if(rows[0])await chooseTest(rows[0].id,rows)
+    const rows=await listManagedTests(id);setTests(rows)
+    const summaries=await Promise.all(rows.map(async test=>{try{return {test,analytics:await loadAssessmentTestAnalytics(test.id)}}catch{return null}}))
+    setBatchAnalytics(summaries.filter((item):item is {test:ManagedTest;analytics:TestAnalytics}=>item!==null))
+    if(rows[0])await chooseTest(rows[0].id,rows)
   }
   async function chooseCourse(id:string,known=courses){
     setCourses(known);setCourseId(id);setBatchId('');setTestId('');setTests([]);setAnalytics(null)
@@ -52,6 +55,15 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
     return {...group,attemptCount:ordered.length,latest:last.percentage,change:ordered.length>1?last.percentage-first.percentage:null}
   }).sort((a,b)=>a.latest-b.latest):[]
   const needsAttention=Boolean(analytics&&(analytics.summary.averagePercentage<50||rankedQuestions.some(q=>q.accuracyPercentage<40)))
+  const batchAttemptCount=batchAnalytics.reduce((sum,item)=>sum+item.analytics.summary.attemptCount,0)
+  const batchStudentCount=new Set(batchAnalytics.flatMap(item=>item.analytics.recentAttempts.map(a=>a.studentId))).size
+  const batchAverage=batchAttemptCount?batchAnalytics.reduce((sum,item)=>sum+item.analytics.summary.averagePercentage*item.analytics.summary.attemptCount,0)/batchAttemptCount:0
+  const batchSubjects=Object.values(batchAnalytics.flatMap(item=>item.analytics.subjects).reduce<Record<string,{subjectId:string;subjectTitle:string;questions:number;answered:number;correct:number;score:number;maxScore:number}>>((groups,s)=>{
+    const group=groups[s.subjectId]??{subjectId:s.subjectId,subjectTitle:s.subjectTitle,questions:0,answered:0,correct:0,score:0,maxScore:0}
+    group.questions+=s.questions;group.answered+=s.answered;group.correct+=s.correct;group.score+=s.score;group.maxScore+=s.maxScore;groups[s.subjectId]=group;return groups
+  },{})).map(s=>({...s,accuracy:s.answered?s.correct/s.answered*100:0,scorePercentage:s.maxScore?s.score/s.maxScore*100:0})).sort((a,b)=>a.accuracy-b.accuracy)
+  const batchTestAlerts=batchAnalytics.filter(item=>item.analytics.summary.attemptCount>0&&(item.analytics.summary.averagePercentage<50||item.analytics.questions.some(q=>q.answered>0&&q.accuracyPercentage<40)))
+
   return <section className="admin-page assessment-analytics-page"><div className="container admin-shell">
     {teacherMode?<div className="teacher-mode-nav"><BackLink to="/teacher">Teacher workspace</BackLink><span>Assignment-scoped analytics</span></div>:<AdminSubnav active="analytics"/>}
     <header className="admin-page-heading"><div><span className="eyebrow">Assessment intelligence</span><h1>Performance Analytics</h1><p>Review test performance from finalized attempt snapshots, including question accuracy and recent student attempts.</p></div></header>
@@ -61,6 +73,23 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
       <label className="form-field"><span>Batch</span><select value={batchId} disabled={!batches.length} onChange={e=>void chooseBatch(e.target.value)}>{batches.map(b=><option key={b.id} value={b.id}>{b.title}</option>)}</select></label>
       <label className="form-field"><span>Test</span><select value={testId} disabled={!tests.length} onChange={e=>void chooseTest(e.target.value)}>{tests.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
     </div>
+    {batchId&&<section className="batch-analytics-overview">
+      <div className="admin-panel-heading compact"><div><span>Batch overview</span><h2>All tests performance</h2></div></div>
+      {!batchAnalytics.length?<p className="admin-empty">No scored test attempts are available in this batch yet.</p>:<>
+        <div className="assessment-kpi-grid">
+          <article><span>Scored attempts</span><strong>{batchAttemptCount}</strong><small>Across {batchAnalytics.length} tests with results</small></article>
+          <article><span>Average score</span><strong>{pct(batchAverage)}</strong><small>Attempt-weighted batch average</small></article>
+          <article><span>Students sampled</span><strong>{batchStudentCount}</strong><small>From the recent 50 attempts per test</small></article>
+          <article><span>Tests to review</span><strong>{batchTestAlerts.length}</strong><small>Below 50% average or a question below 40%</small></article>
+        </div>
+        <section className="admin-panel batch-subject-panel"><div className="admin-panel-heading compact"><div><span>Subject insights</span><h2>Batch performance by subject</h2></div></div>
+          {!batchSubjects.length?<p className="admin-empty">Subject metadata is not available on scored question snapshots.</p>:<div className="assessment-type-grid">{batchSubjects.map(subject=><article key={subject.subjectId}><span>{subject.subjectTitle}</span><strong>{pct(subject.accuracy)}</strong><small>{subject.questions} question placements · {subject.answered} answered</small><div><i style={{width:String(Math.max(0,Math.min(100,subject.accuracy)))+'%'}}/></div></article>)}</div>}
+        </section>
+        <section className="admin-panel batch-test-alerts"><div className="admin-panel-heading compact"><div><span>Teacher action list</span><h2>Tests needing attention</h2></div></div>
+          {!batchTestAlerts.length?<p className="admin-empty">No test-level alerts based on the current thresholds.</p>:batchTestAlerts.map(item=><article key={item.test.id}><strong>{item.test.title}</strong><span>{pct(item.analytics.summary.averagePercentage)} average · {item.analytics.summary.attemptCount} attempts</span><small>{item.analytics.questions.filter(q=>q.answered>0&&q.accuracyPercentage<40).length} question(s) below 40% accuracy</small></article>)}
+        </section>
+      </>}
+    </section>}
     {!selectedTest&&<div className="learning-empty-card"><h2>Select a test</h2><p>Analytics appear after students submit scored attempts.</p></div>}
     {selectedTest&&analytics&&<>
       <section className="assessment-kpi-grid">

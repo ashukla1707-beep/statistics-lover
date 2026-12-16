@@ -18,7 +18,6 @@ Build a first-party examination workflow inspired by common online exam platform
 - Bulk import currently supports CSV, Excel (.xlsx) and Word (.docx) files with a preview, row-level validation and safe retry of only unsaved rows; legacy .xls/.doc and direct PDF table import remain unsupported. All imported questions are saved as drafts.
 - Browser-based PDF text extraction and local OCR for images/scanned pages (Tesseract.js); no external AI API. Teachers review and save extracted questions as drafts.
 - AI question generation is intentionally excluded; questions are created manually or imported from files.
-- AI question generation has been intentionally removed from scope; teachers create questions manually or import them from supported files.
 - Extract selectable PDF text and use browser-local OCR for scanned pages/images. Rule-based parsing creates editable draft candidates; mathematical notation and diagrams require manual correction.
 - Never infer correct answers. Require staff to review questions, mark answers and explicitly save drafts.
 
@@ -38,9 +37,9 @@ Build a first-party examination workflow inspired by common online exam platform
 1. **Foundation:** audit existing assessment flows and constraints; introduce a shared mathematical-content model/rendering approach; verify there is no database question-count cap; improve manual authoring.
 2. **Inline test authoring and import:** create/edit questions from Test Builder; bulk import with validation and deduplication.
 3. **Image/PDF extraction:** process source files in the browser with PDF.js and Tesseract.js; parse question candidates with rules and provide a staff review queue. No external AI API or Edge Function is used.
-5. **Student exam UX:** strengthen question palette, review states, autosave/resume and mathematical rendering.
-6. **Analytics:** existing released-result and question-level analytics extended with chronological score trends for student and staff views, using existing RPC data. Module-level insights and timing metrics remain future work where snapshot data supports them.
-7. **PDF output:** export papers, keys and solutions with stable equation layout.
+4. **Student exam UX:** strengthen question palette, review states, autosave/resume and mathematical rendering.
+5. **Analytics:** existing released-result and question-level analytics extended with chronological score trends for student and staff views, using existing RPC data. Module-level insights and timing metrics remain future work where snapshot data supports them.
+6. **PDF output:** export papers, keys and solutions with stable equation layout.
 
 ## Technical and safety boundaries
 

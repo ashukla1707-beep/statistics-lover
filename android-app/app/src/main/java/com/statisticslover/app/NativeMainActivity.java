@@ -2,6 +2,7 @@ package com.statisticslover.app;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.content.res.ColorStateList;
@@ -51,6 +52,8 @@ import java.util.regex.Pattern;
 
 public class NativeMainActivity extends AppCompatActivity {
     private static final int FILE_CHOOSER_REQUEST = 4102;
+    private static final String SHELL_PREFS = "statistics_lover_shell";
+    private static final String LAST_WEB_URL = "last_web_url";
     private static final long MIN_SPLASH_VISIBLE_MS = 1300L;
     private static final Pattern RECORDING_ROUTE =
             Pattern.compile(".*/learn/[^/]+/lecture/[^/?#]+(?:[/?#].*)?$");
@@ -93,10 +96,11 @@ public class NativeMainActivity extends AppCompatActivity {
         applyAdaptiveSystemBars();
         configureBackNavigation();
 
-        if (state == null) {
-            webView.loadUrl(BuildConfig.APP_URL);
-        } else {
-            webView.restoreState(state);
+        boolean restored = state != null && webView.restoreState(state) != null;
+        if (!restored) {
+            String lastUrl = getSharedPreferences(SHELL_PREFS, MODE_PRIVATE)
+                    .getString(LAST_WEB_URL, BuildConfig.APP_URL);
+            webView.loadUrl(isAllowedAppUrl(lastUrl) ? lastUrl : BuildConfig.APP_URL);
         }
 
         updateManager.checkForUpdate();
@@ -315,6 +319,7 @@ public class NativeMainActivity extends AppCompatActivity {
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                persistLastWebUrl(url);
                 syncRecordingMode(url, false);
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                     installWebUiUserAgentMask();
@@ -331,6 +336,7 @@ public class NativeMainActivity extends AppCompatActivity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                persistLastWebUrl(url);
                 syncRecordingMode(url, false);
                 installNativeFullscreenFallback();
                 progressBar.setProgress(100);
@@ -398,6 +404,21 @@ public class NativeMainActivity extends AppCompatActivity {
         webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) ->
                 openExternal(Uri.parse(url))
         );
+    }
+
+    private boolean isAllowedAppUrl(String value) {
+        if (value == null || value.isEmpty()) return false;
+        try {
+            Uri uri = Uri.parse(value);
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
+            return ("https".equals(scheme) || "http".equals(scheme)) && APP_HOSTS.contains(host);
+        } catch (Exception ignored) { return false; }
+    }
+
+    private void persistLastWebUrl(String url) {
+        if (!isAllowedAppUrl(url)) return;
+        getSharedPreferences(SHELL_PREFS, MODE_PRIVATE).edit().putString(LAST_WEB_URL, url).apply();
     }
 
     private boolean handleNavigation(Uri uri) {
@@ -791,13 +812,15 @@ public class NativeMainActivity extends AppCompatActivity {
             @Nullable Intent data
     ) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != FILE_CHOOSER_REQUEST || filePathCallback == null) {
+        if (requestCode != FILE_CHOOSER_REQUEST) {
             return;
         }
 
         Uri[] result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
-        filePathCallback.onReceiveValue(result);
-        filePathCallback = null;
+        if (filePathCallback != null) {
+            filePathCallback.onReceiveValue(result);
+            filePathCallback = null;
+        }
     }
 
     @Override

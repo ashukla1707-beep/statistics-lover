@@ -1663,3 +1663,59 @@ At the latest verified handoff on **2026-10-04**:
 - Keep `/app-start` as the intended APK startup route; do not replace it with `/` as a workaround because the route handles native splash/session restoration and role-aware startup.
 - Before executing the deferred release, re-check current `develop` and `main` heads, inspect the full diff and release scope (develop may contain unrelated work), confirm the latest Vercel production deployment/alias, and run route checks for both `/` and `/app-start`. Then ask/obtain explicit authorization before promoting/deploying. After deployment, test the APK cold launch, Go home, back navigation, and signed-in/signed-out startup.
 - No application code or deployment was changed as part of the 2026-11-12 investigation.
+
+
+## EXAM PLATFORM HANDOVER — 2026-12-17 (PAUSE UNTIL NEXT WORK SESSION)
+
+### Repository state
+- Work is isolated on `feature/exam-platform-expansion` in `ashukla1707-beep/statistics-lover`; `develop` remains the base/source branch and `main` production.
+- Branch head at the time this note was written: `95831832cc4ed7adfe32be5cb51d0f19557a1e5f`.
+- The feature branch contains exam-platform changes, security hardening, analytics, and migration filename cleanup. Do not merge, deploy to production, or apply production migrations without explicit owner approval.
+- A Vercel Preview URL was surfaced in the conversation as `https://statistics-lover-h4t0r27o3-statistics-lover.vercel.app` with a reported READY deployment. Treat this as a preview link only; re-check the current Vercel deployment and branch association before relying on it. READY means deployment built, not that all application flows or DB migrations are verified.
+- Previous attempt to run local Git/build checks was blocked by unavailable GitHub DNS/network in the execution environment. GitHub Actions had no successful run for the latest feature-branch commit when last checked. Typecheck, lint, build and end-to-end tests remain unverified.
+
+### Study Material — IMPORTANT GAP
+- The product requirement is a distinct Study Material module, separate from Question Bank and Test Builder.
+- Required content: theory, notes, formulas, rendered/editable LaTeX, diagrams/images, solved examples; organize by course/batch, subject, chapter and topic; staff can create, edit, publish/manage content.
+- Study Material is NOT implemented as part of the current feature-branch changes. No complete Study Material page/service/schema/workflow was identified in the branch diff. Do not tell the owner it is complete.
+- Next work session: inspect the existing content/course/module/lecture infrastructure and navigation/permissions; design and implement a proper separate Study Material module with persistence and RLS. Do not overload Question Bank records or treat lectures as proof that the requested full module exists. Confirm whether chapters/topics should map to existing modules/lectures before schema changes.
+
+### Question Bank — CURRENT CODE CHANGES
+- Existing Question Bank was enhanced (not rebuilt from scratch) in `src/features/admin/QuestionBankPage.tsx`, `src/features/admin/questionBankService.ts`, and related styles/components.
+- Existing scope selection uses course → batch → subject, with module/lecture organization. The product rule remains strict: questions are authored for a selected batch and subject and must not be automatically shared/reused across different batches or subjects. Verify actual backend scope enforcement/RLS; UI filters alone are not sufficient.
+- Manual question types supported in current UI/service: single choice, multiple choice, numeric and short text. Descriptive questions remain future work.
+- Question metadata includes difficulty, source/PYQ year, marks, negative marks, explanation, status (draft/published/archived), options/answers.
+- Added MathContent renderer/component and math styles for mathematical prompt content. Verify LaTeX editing/rendering in prompt, options, explanation and student/PDF contexts.
+- Question Bank list has search/filter/pagination (20 rows per page is display pagination, not intended as a storage limit).
+- Added client-side draft persistence for current authoring/import state.
+- Added file import in QuestionBankPage for CSV, Excel .xlsx, and Word .docx. It requires headers including `type,prompt,options,correct_answer`; optional fields include explanation, marks, difficulty. Options and multiple correct answers are pipe-separated.
+- Import constraints currently in code: maximum 200 questions per file and 5 MB file size; legacy .xls/.doc unsupported. The UI parses and previews rows, validates them, saves valid questions as drafts, and retries only unsaved rows. Confirm whether this per-file cap is acceptable or should be raised/removed (user's overall requirement is no fixed question-bank count cap; per-import batch cap was added in code).
+- Imported questions are saved as drafts; teacher review before publication is required.
+- Question image/PDF extraction code exists in `src/features/admin/QuestionImageImport.tsx` and related styles. It uses browser-local extraction/OCR per docs; not externally AI-backed. Validate printed and handwritten input quality, PDF support, math/diagram preservation, language assets and review/edit/save workflow. Do not claim extraction is production-tested.
+- Bulk import and image/PDF extraction are code-implemented but not end-to-end verified. Do not claim complete/working until tested against a safe development Supabase environment.
+
+### Test Builder relationship
+- Test Builder can select questions from the selected batch/subject Question Bank and create additional inline test-only questions.
+- Inline test-only questions are stored with the test placement and must never be saved into or shared through Question Bank.
+- Current types: single choice, multiple choice, numeric, short text; descriptive future.
+- Test Builder, test-only snapshot, student runner, analytics, answer-key protection, and PDF export changes are documented in earlier project context and `docs/EXAM_PLATFORM_EXPANSION.md`.
+- Student attempt autosave/manual-submit overlap guard was changed in `src/features/courses/StudentTestAttemptPage.tsx`.
+
+### Migrations and safety
+- New migrations: `0040_test_only_assessment_questions.sql`, `0041_test_only_question_security_hardening.sql`.
+- A pre-existing duplicate migration prefix was addressed by renaming `0009_delivery_source_creator_index.sql` to `0042_delivery_source_creator_index.sql`; the feature branch migration directory was checked and reported no duplicate version prefixes after cleanup.
+- Migration files have NOT been applied to Supabase in this work. Validate ordering, SQL compatibility, function signatures, RLS policies/grants, answer-key non-disclosure and result-release behavior on a separate development Supabase project first.
+- No production database migrations, production deployment, merge, or PR were performed/authorized.
+- Never request or paste provider secrets in chat. No external AI provider is currently part of the agreed image extraction approach; local browser OCR was specified.
+
+### Next work session — resume checklist
+1. Re-check feature branch head and current Vercel preview URL/status/commit.
+2. Run TypeScript typecheck, lint and production build; fix issues on the feature branch.
+3. Inspect full migration history (including historical duplicate versions), verify 0040/0041 dependencies and RLS/RPC answer-key protections; apply only to a dedicated development Supabase project after review.
+4. End-to-end test Question Bank manual CRUD, batch/subject isolation, CSV/XLSX/DOCX import, row validation/retry, image/PDF OCR extraction and review/publish.
+5. Implement the separate Study Material module (theory/notes/formulas/diagrams/solved examples; course/batch/subject/chapter/topic hierarchy; editor, persistence, access control and student view).
+6. Test Test Builder bank selection and test-only question isolation, student attempts/scoring/result release, analytics and PDF paper/key/solutions.
+7. Report verified vs unverified items clearly. Keep production untouched unless owner explicitly authorizes release.
+
+### Owner's latest instruction
+- Owner asked to update this project context and continue tomorrow. Pause work here; resume from the checklist above in the next session.

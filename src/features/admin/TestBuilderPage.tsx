@@ -131,9 +131,10 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
   async function saveInlineQuestion(){
     if(!inlineQuestion||!form)return
     const section=form.sections[inlineQuestion.sectionIndex]
-    if(!section)throw new Error('The selected test section is no longer available.')
+    if(!section){setError('The selected test section is no longer available.');return}
     const prompt=inlineQuestion.prompt.trim()
-    if(!prompt)throw new Error('Enter the question before saving.')
+    if(!prompt){setError('Enter the question before saving.');return}
+    if(!Number.isFinite(Number(inlineQuestion.marks))||Number(inlineQuestion.marks)<=0){setError('Enter a positive mark value.');return}
     const options=inlineQuestion.options.map((option,index)=>({text:option.text.trim(),position:index,isCorrect:option.isCorrect})).filter((option)=>option.text)
     if((inlineQuestion.type==='single_choice'||inlineQuestion.type==='multiple_choice')&&(options.length<2||!options.some((option)=>option.isCorrect))){
       throw new Error('Add at least two options and mark the correct answer.')
@@ -222,7 +223,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
                 <div className="admin-form-subheading"><strong>Answer options</strong><button type="button" className="admin-text-button" onClick={()=>setInlineQuestion((current)=>current&&({...current,options:[...current.options,{text:'',isCorrect:false}]}))}>+ Add option</button></div>
                 {inlineQuestion.options.map((option,index)=><div className="question-option-draft" key={index}>
                   <label><input type={inlineQuestion.type==='single_choice'?'radio':'checkbox'} name={inlineQuestion.type==='single_choice'?'inline-correct-option':undefined} checked={option.isCorrect} onChange={(e)=>patchInlineOption(index,{isCorrect:e.target.checked})}/><span>Correct</span></label>
-                  <input value={option.text} placeholder={\`Option \${index+1}\`} onChange={(e)=>patchInlineOption(index,{text:e.target.value})}/>
+                  <input value={option.text} placeholder={`Option ${index+1}`} onChange={(e)=>patchInlineOption(index,{text:e.target.value})}/>
                   {inlineQuestion.options.length>2&&<button type="button" className="admin-danger-button" onClick={()=>setInlineQuestion((current)=>current&&({...current,options:current.options.filter((_,i)=>i!==index)}))}>Remove</button>}
                 </div>)}
               </div>}

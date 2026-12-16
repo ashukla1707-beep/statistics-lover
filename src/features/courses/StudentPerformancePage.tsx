@@ -1,6 +1,8 @@
 import { useEffect,useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { BackLink } from '../../components/ui/BackLink'
+import { ScoreTrendChart } from '../../components/charts/ScoreTrendChart'
+import '../../styles/score-trend-chart.css'
 import { useAuth } from '../auth'
 import { loadMyAssessmentAnalytics,type StudentAssessmentAnalytics } from '../admin/assessmentAnalyticsService'
 import { loadStudentCourseEnrollments,type StudentCourseEnrollment } from './courseService'
@@ -15,6 +17,10 @@ export function StudentPerformancePage(){
 
   useEffect(()=>{if(!identity?.userId||!batchId)return;let active=true;void Promise.all([loadStudentCourseEnrollments(identity.userId),loadMyAssessmentAnalytics(batchId)]).then(([enrollments,data])=>{if(!active)return;const found=enrollments.find(e=>e.batch.id===batchId)??null;if(!found)throw new Error('This batch is not assigned to your account.');setEnrollment(found);setAnalytics(data)}).catch(e=>{if(active)setError(errorMessage(e))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[batchId,identity?.userId])
 
+  const trendAttempts=[...(analytics?.recentAttempts??[])].reverse().slice(-8)
+  const trendPoints=trendAttempts.map((attempt)=>({label:'Attempt '+attempt.attemptNumber,percentage:attempt.percentage}))
+  const trendChange=trendPoints.length>1?trendPoints[trendPoints.length-1].percentage-trendPoints[0].percentage:null
+
   if(loading)return <div className="auth-state">Loading performance…</div>
   return <section className="student-performance-page"><div className="container student-performance-shell">
     <BackLink className="learning-back-link" to={`/learn/${batchId}`}>Learning space</BackLink>
@@ -27,6 +33,7 @@ export function StudentPerformancePage(){
         <article><span>Best score</span><strong>{pct(analytics.summary.bestPercentage)}</strong></article>
         <article><span>Accuracy counts</span><strong>{analytics.summary.totalCorrect}</strong><small>{analytics.summary.totalIncorrect} wrong · {analytics.summary.totalUnanswered} unanswered</small></article>
       </section>
+      {trendPoints.length>0&&<section className="student-subject-performance score-trend-panel"><div className="student-performance-heading"><span className="eyebrow">Progress over time</span><h2>Recent score trend</h2></div><ScoreTrendChart points={trendPoints} description={'Last '+trendPoints.length+' released test results, shown oldest to newest.'}/>{trendChange!==null&&<p className="score-trend-change">Change across this period: <strong>{trendChange>0?'+':''}{Math.round(trendChange*10)/10} percentage points</strong></p>}</section>}
       <section className="student-subject-performance"><div className="student-performance-heading"><span className="eyebrow">By subject</span><h2>Strengths & gaps</h2></div>
         {!analytics.subjects.length?<div className="learning-empty-card"><h2>No released results yet</h2><p>Subject analytics appear after at least one test result is released.</p></div>:analytics.subjects.map(s=><article key={s.subjectId}><div><strong>{s.subjectTitle}</strong><small>{s.correct}/{s.answered} answered correctly · {s.questions} questions</small></div><div className="student-subject-score"><span>{pct(s.scorePercentage)}</span><div><i style={{width:`${Math.max(0,Math.min(100,s.scorePercentage))}%`}} /></div><small>Accuracy {pct(s.accuracyPercentage)}</small></div></article>)}
       </section>

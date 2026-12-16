@@ -1,5 +1,5 @@
-import { lazy,Suspense } from 'react'
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { lazy,Suspense,useEffect } from 'react'
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { Footer } from './components/layout/Footer'
 import { Header } from './components/layout/Header'
 import { RouteFocus } from './components/layout/RouteFocus'
@@ -10,8 +10,10 @@ import {
   RequireAuth,
   ResetPasswordPage,
   SuspendedPage,
+  useAuth,
 } from './features/auth'
 import { HomePage } from './features/home/HomePage'
+import { isStatisticsLoverNativeShell } from './lib/runtime'
 
 
 const AcademicManagementPage=lazy(()=>import('./features/admin/AcademicManagementPage').then((module)=>({default:module.AcademicManagementPage})))
@@ -43,6 +45,56 @@ const MyOrdersPage=lazy(()=>import('./features/commerce/MyOrdersPage').then((mod
 const NotificationsPage=lazy(()=>import('./features/communications/NotificationsPage').then((module)=>({default:module.NotificationsPage})))
 const TeacherWorkspacePage=lazy(()=>import('./features/teacher/TeacherWorkspacePage').then((module)=>({default:module.TeacherWorkspacePage})))
 
+
+function StartupLandingPage() {
+  const { status } = useAuth()
+
+  // This route is reserved for the native Android cold-start flow.
+  // Regular browser navigation returns to the public homepage.
+  if (!isStatisticsLoverNativeShell()) {
+    return <Navigate to="/" replace />
+  }
+
+  // Keep the native splash visible until Supabase restores the session.
+  if (status === 'booting') return null
+
+  if (status === 'authenticated') {
+    return <Navigate to="/dashboard" replace />
+  }
+
+  if (status === 'suspended') {
+    return <Navigate to="/account-suspended" replace />
+  }
+
+  return <Navigate to="/" replace />
+}
+
+function NativeReadySignal() {
+  const { status } = useAuth()
+  const location = useLocation()
+
+  useEffect(() => {
+    if (!isStatisticsLoverNativeShell()) return
+    if (status === 'booting' || location.pathname === '/app-start') return
+
+    const bridge = (window as Window & {
+      StatisticsLoverNative?: { appReady?: () => void }
+    }).StatisticsLoverNative
+
+    let secondFrame = 0
+    const firstFrame = window.requestAnimationFrame(() => {
+      secondFrame = window.requestAnimationFrame(() => bridge?.appReady?.())
+    })
+
+    return () => {
+      window.cancelAnimationFrame(firstFrame)
+      if (secondFrame) window.cancelAnimationFrame(secondFrame)
+    }
+  }, [location.pathname, status])
+
+  return null
+}
+
 function SiteLayout() {
   return (
     <div className="app-shell">
@@ -60,6 +112,7 @@ function SiteLayout() {
 export default function App() {
   return (
     <Suspense fallback={<div className="route-loading" role="status" aria-live="polite">Loading page…</div>}>
+      <NativeReadySignal />
       <Routes>
       <Route
         path="learn/:batchId/test/:scheduleId"
@@ -89,6 +142,7 @@ export default function App() {
 
       <Route element={<SiteLayout />}>
         <Route index element={<HomePage />} />
+        <Route path="app-start" element={<StartupLandingPage />} />
         <Route path="store" element={<StorePage />} />
         <Route
           path="notifications"

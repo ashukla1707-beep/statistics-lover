@@ -15,7 +15,7 @@ Build a first-party examination workflow inspired by common online exam platform
 - Manual creation/editing for single-choice, multiple-select, numeric, short-answer and (planned) descriptive questions.
 - Rich mathematical content with editable LaTeX and rendered preview in prompts, options, explanations and solutions.
 - Preserve source attribution, difficulty, marks, negative marks and batch/course/subject/chapter/topic scope.
-- Test Builder creates assessments from the question bank belonging to the selected batch and subject only; inline question creation may be offered without leaving Test Builder.
+- Test Builder creates assessments from the question bank belonging to the selected batch and subject only. Teachers can also add extra questions directly inside Test Builder for that test, without first adding them to the Question Bank. Inline extra questions belong to that test and do not automatically enter the Question Bank or become shared across batches/subjects.
 - Keep correct answers and answer keys protected from student-facing reads.
 
 ### Import and local extraction

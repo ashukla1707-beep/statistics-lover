@@ -1,26 +1,30 @@
-# AI question extraction setup
+# Local question extraction setup
 
-This feature branch includes the upload/review UI and the Edge Function source. It is not deployed, and this setup has not been applied to any Supabase project.
+Question Bank extraction runs in the teacher's browser. It does not call Gemini, OpenAI, or another AI API, and it does not upload the source file to Supabase.
 
-## Required setup in a development Supabase project
+## How it works
 
-1. Review and run `ASSESSMENT_QUESTION_SOURCE_STORAGE_SETUP.sql` in the SQL Editor of a **development** project only. It creates a private `assessment-question-sources` bucket with staff-only upload/read/delete policies.
-2. Deploy `supabase/functions/extract-assessment-questions/index.ts` as the `extract-assessment-questions` Edge Function. Keep JWT verification enabled.
-3. In Edge Function Secrets, configure:
-   - `GEMINI_API_KEY` — your Google AI Studio API key (add it directly in the dashboard; never put it in the browser or repository).
-   - `SUPABASE_URL` and `SUPABASE_ANON_KEY` (or `SUPABASE_PUBLISHABLE_KEY`) if they are not already supplied by the Edge Function runtime.
-   - Optional: `GEMINI_EXTRACTION_MODEL` (defaults to `gemini-2.5-flash`).
-   - Optional: `APP_ORIGIN` to restrict CORS to the app origin.
-4. Test with a non-sensitive sample image and PDF using a teacher account. Confirm original files remain private and the returned questions are drafts until reviewed and saved.
+- PDF.js reads selectable text from ordinary PDFs.
+- For scanned PDF pages and uploaded images, Tesseract.js performs OCR locally in the browser.
+- OCR output is split into possible questions using simple numbering and option patterns. This is rule-based parsing, not semantic AI.
+- The teacher reviews and edits every question, selects correct answers, and saves questions as drafts.
 
-## Security and behaviour
+## Limits
 
-- The function verifies the Supabase user token and checks the `user_roles` table for teacher, content_manager, admin, or owner.
-- Storage paths are scoped to the authenticated user's ID. The source bucket is private.
-- The Gemini key is read only by the Edge Function.
-- The extraction response is limited to 100 questions. Extracted questions must be reviewed; nothing is published automatically.
-- Handwriting and mathematical OCR can be imperfect. Low-confidence or illegible content must be corrected by a teacher before saving.
+- Maximum source size: 20 MB.
+- Maximum PDF length: 30 pages per file.
+- OCR language choices: English, Hindi, or English + Hindi. Language data and the OCR worker are downloaded by the browser and may be cached.
+- Handwriting, tables, diagrams, multi-column layouts, and mathematical notation may be misread. Tesseract does not reliably convert equations to LaTeX.
+- The parser does not infer correct answers. Teachers must mark correct options or enter expected answers before saving.
+- Processing uses the teacher's device CPU and memory. Large/high-resolution PDFs may take time.
 
-## Not done
+## Dependencies
 
-No bucket, policy, Edge Function, secret, database migration, or production setting has been changed by committing these source files. Deployment and database setup require a separate explicit approval.
+- `pdfjs-dist` (Apache-2.0): PDF text extraction and page rendering.
+- `tesseract.js` (Apache-2.0): in-browser OCR.
+
+No API key, Edge Function, private Storage bucket, or database migration is required for extraction.
+
+## Privacy
+
+The selected file is read through the browser File API and processed locally. Only the reviewed question data is sent to the existing Supabase question-saving service when the teacher chooses to save drafts. OCR worker code and language data are downloaded from the package's configured public distribution sources; the source document itself is not sent to those services.

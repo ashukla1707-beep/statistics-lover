@@ -30,11 +30,17 @@ begin
       or coalesce(payload->>'question_type','') not in ('single_choice','multiple_choice','numeric','short_text')
       then raise exception 'Invalid test-only question'; end if;
     if coalesce((payload->>'question_type') in ('single_choice','multiple_choice'),false) then
-      if jsonb_typeof(payload->'options')<>'array' or jsonb_array_length(payload->'options')<2
-        or not exists(select 1 from jsonb_array_elements(payload->'options') o where coalesce((o->>'is_correct')::boolean,false))
-        then raise exception 'Choice questions require at least two options and a correct answer'; end if;
+      if jsonb_typeof(payload->'options') is distinct from 'array' then
+        raise exception 'Choice questions require an options array'; end if;
+      if jsonb_array_length(payload->'options')<2 then
+        raise exception 'Choice questions require at least two options'; end if;
       if exists(select 1 from jsonb_array_elements(payload->'options') o where coalesce(length(trim(o->>'text')),0)<1 or length(o->>'text')>5000) then
         raise exception 'Option text must contain between 1 and 5000 characters'; end if;
+      if not exists(select 1 from jsonb_array_elements(payload->'options') o where coalesce((o->>'is_correct')::boolean,false)) then
+        raise exception 'Choice questions require a correct answer'; end if;
+      if payload->>'question_type'='single_choice' and
+        (select count(*) from jsonb_array_elements(payload->'options') o where coalesce((o->>'is_correct')::boolean,false))<>1 then
+        raise exception 'Single-choice questions must have exactly one correct option'; end if;
     elsif payload->>'question_type'='numeric' and nullif(payload->>'numeric_answer','') is null then
       raise exception 'Numeric questions require an answer';
     elsif payload->>'question_type'='numeric' and coalesce(nullif(payload->>'numeric_tolerance','')::numeric,0)<0 then

@@ -1,0 +1,8 @@
+.question-image-import{margin:1rem 0}
+.question-image-import .admin-help-text{color:var(--text-muted,#64748b);font-size:.9rem;line-height:1.6}
+.question-image-import input[type=file]{max-width:100%;padding:.6rem;border:1px dashed var(--border-color,#cbd5e1);border-radius:.6rem}
+.question-source-file{display:flex;justify-content:space-between;gap:1rem;padding:.5rem 0}
+.question-source-path{font-size:.8rem;overflow-wrap:anywhere;color:var(--text-muted,#64748b)}
+.question-extraction-review{margin-top:1rem}
+.question-extraction-card{display:grid;gap:.75rem;padding:1rem;margin:.75rem 0;border:1px solid var(--border-color,#e2e8f0);border-radius:.75rem}
+.question-review-warning{padding:.6rem;border-radius:.5rem;background:var(--warning-bg,#fff7ed);color:var(--warning-text,#9a3412);font-size:.85rem}

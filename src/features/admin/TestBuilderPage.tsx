@@ -133,16 +133,16 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
     const section=form.sections[inlineQuestion.sectionIndex]
     if(!section){setError('The selected test section is no longer available.');return}
     const prompt=inlineQuestion.prompt.trim()
-    if(!prompt){setError('Enter the question before saving.');return}
+    if(prompt.length<2){setError('Enter a question with at least two characters.');return}
     if(!Number.isFinite(Number(inlineQuestion.marks))||Number(inlineQuestion.marks)<=0){setError('Enter a positive mark value.');return}
     const options=inlineQuestion.options.map((option,index)=>({text:option.text.trim(),position:index,isCorrect:option.isCorrect})).filter((option)=>option.text)
     if((inlineQuestion.type==='single_choice'||inlineQuestion.type==='multiple_choice')&&(options.length<2||!options.some((option)=>option.isCorrect))){
-      throw new Error('Add at least two options and mark the correct answer.')
+      {setError('Add at least two options and mark the correct answer.');return}
     }
     if(inlineQuestion.type==='numeric'&&(inlineQuestion.numericAnswer.trim()===''||!Number.isFinite(Number(inlineQuestion.numericAnswer)))){
-      throw new Error('Enter a valid numeric answer.')
+      {setError('Enter a valid numeric answer.');return}
     }
-    if(inlineQuestion.type==='short_text'&&!inlineQuestion.answerText.trim())throw new Error('Enter the expected answer.')
+    if(inlineQuestion.type==='short_text'&&!inlineQuestion.answerText.trim()){setError('Enter the expected answer.');return}
     setSaving(true);setError(null);setNotice(null)
     try{
       const id=await saveManagedQuestion({

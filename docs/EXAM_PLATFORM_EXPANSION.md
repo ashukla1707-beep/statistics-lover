@@ -16,7 +16,7 @@ Build a first-party examination workflow inspired by common online exam platform
 
 ### Import and AI authoring
 - Bulk import currently supports CSV, Excel (.xlsx) and Word (.docx) files with a preview, row-level validation and safe retry of only unsaved rows; legacy .xls/.doc and direct PDF table import remain unsupported. All imported questions are saved as drafts.
-- Gemini-powered image/PDF extraction for printed and handwritten questions.
+- Browser-based PDF text extraction and local OCR for images/scanned pages (Tesseract.js); no external AI API. Teachers review and save extracted questions as drafts.
 - AI question generation is intentionally excluded; questions are created manually or imported from files.
 - AI question generation has been intentionally removed from scope; teachers create questions manually or import them from supported files.
 - Extract question text, options, tables and mathematical expressions; produce editable LaTeX.

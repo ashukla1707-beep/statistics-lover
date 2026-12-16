@@ -52,11 +52,12 @@ begin
   end if;
 
   question_type := payload->>'question_type';
-  if question_type not in ('single_choice','multiple_choice','numeric','short_text') then
+  if question_type is null or question_type not in ('single_choice','multiple_choice','numeric','short_text') then
     raise exception 'Unsupported test-only question type';
   end if;
 
-  if coalesce(length(trim(payload->>'prompt')), 0) < 2
+  if jsonb_typeof(payload->'prompt') is distinct from 'string'
+     or coalesce(length(trim(payload->>'prompt')), 0) < 2
      or length(payload->>'prompt') > 10000 then
     raise exception 'Question prompt must contain between 2 and 10000 characters';
   end if;

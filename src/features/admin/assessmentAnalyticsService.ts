@@ -33,6 +33,7 @@ export interface TestAttemptAnalytics{
 }
 export interface TestAnalytics{
   summary:TestAnalyticsSummary
+  subjects:StudentSubjectAnalytics[]
   questions:TestQuestionAnalytics[]
   recentAttempts:TestAttemptAnalytics[]
 }

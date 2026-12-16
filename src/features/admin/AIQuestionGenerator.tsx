@@ -5,7 +5,7 @@ import { saveManagedQuestion, type AssessmentQuestionType } from './questionBank
 import '../../styles/ai-question-generator.css'
 
 type DraftOption={text:string;is_correct:boolean}
-type DraftQuestion={question_type:AssessmentQuestionType;prompt:string;options:DraftOption[];answer_text:string|null;numeric_answer:number|null;explanation:string;review_note:string}
+type DraftQuestion={question_type:AssessmentQuestionType;difficulty:'easy'|'medium'|'hard';prompt:string;options:DraftOption[];answer_text:string|null;numeric_answer:number|null;explanation:string;review_note:string}
 type Props={subjectId:string;moduleId:string|null;lectureId:string|null;subjectTitle:string;existingPrompts:string[];onSaved:()=>Promise<void>|void}
 type RequestedType=AssessmentQuestionType|'mixed'
 const questionTypes:RequestedType[]=['mixed','single_choice','multiple_choice','numeric','short_text']
@@ -26,7 +26,7 @@ export function AIQuestionGenerator({subjectId,moduleId,lectureId,subjectTitle,e
  const [error,setError]=useState('')
  const [notice,setNotice]=useState('')
  const duplicateSet=useMemo(()=>new Set(existingPrompts.map(normalize)),[existingPrompts])
- const duplicates=drafts.map(q=>duplicateSet.has(normalize(q.prompt)))
+ const duplicates=useMemo(()=>{const seen=new Set(duplicateSet);return drafts.map(q=>{const key=normalize(q.prompt);const duplicate=Boolean(key)&&seen.has(key);if(key)seen.add(key);return duplicate})},[drafts,duplicateSet])
  const duplicateCount=duplicates.filter(Boolean).length
 
  async function generate(){
@@ -42,7 +42,7 @@ export function AIQuestionGenerator({subjectId,moduleId,lectureId,subjectTitle,e
    }})
    if(functionError)throw functionError
    if(!data||!Array.isArray(data.questions)||!data.questions.length)throw new Error('The AI service returned no questions.')
-   const rows:DraftQuestion[]=data.questions.map((q:DraftQuestion)=>({...q,options:Array.isArray(q.options)?q.options:[]}))
+   const rows:DraftQuestion[]=data.questions.map((q:DraftQuestion)=>({...q,difficulty:['easy','medium','hard'].includes(q.difficulty)?q.difficulty:(difficulty==='mixed'?'medium':difficulty),options:Array.isArray(q.options)?q.options:[]}))
    setDrafts(rows);setNotice('Generated '+rows.length+' draft question(s). Check the wording, mathematics and answer keys before saving.')
   }catch(e){setError(errText(e));setNotice('')}finally{setBusy(false)}
  }
@@ -57,16 +57,17 @@ export function AIQuestionGenerator({subjectId,moduleId,lectureId,subjectTitle,e
     if(prompt.length<2)throw new Error('Question '+(i+1)+' needs valid question text.')
     if((q.question_type==='single_choice'||q.question_type==='multiple_choice')&&(q.options.length<2||q.options.some(o=>!o.text.trim())||!q.options.some(o=>o.is_correct)))throw new Error('Question '+(i+1)+' needs at least two complete options and a correct answer.')
     if(q.question_type==='single_choice'&&q.options.filter(o=>o.is_correct).length!==1)throw new Error('Single-choice question '+(i+1)+' must have exactly one correct option.')
+    if(q.question_type==='multiple_choice'&&q.options.filter(o=>o.is_correct).length<2)throw new Error('Multiple-choice question '+(i+1)+' must have at least two correct options.')
     if(q.question_type==='numeric'&&(q.numeric_answer===null||!Number.isFinite(q.numeric_answer)))throw new Error('Numeric question '+(i+1)+' needs a numeric answer.')
     if(q.question_type==='short_text'&&!q.answer_text?.trim())throw new Error('Short-text question '+(i+1)+' needs an expected answer.')
-    await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type:q.question_type,difficulty:difficulty==='mixed'?'medium':difficulty,source:'original',sourceLabel:'AI-generated · '+topic.trim().slice(0,150),sourceYear:null,
+    await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type:q.question_type,difficulty:q.difficulty,source:'original',sourceLabel:'AI-generated · '+topic.trim().slice(0,150),sourceYear:null,
      prompt,explanation:q.explanation||'',marks:Number(marks),negativeMarks:Number(negativeMarks),status:'draft',
      options:q.options.map((o,position)=>({text:o.text.trim(),position,isCorrect:o.is_correct})),
      answerText:q.question_type==='short_text'?q.answer_text||'':'',numericAnswer:q.question_type==='numeric'?q.numeric_answer:null,numericTolerance:0})
     saved++
    }
-   await onSaved();setDrafts([]);setNotice('Saved '+saved+' AI-generated question(s) as drafts in the Question Bank.')
-  }catch(e){setError(errText(e));if(saved)setNotice('Saved '+saved+' question(s) before this error. Do not retry the full batch without checking the bank for duplicates.')}finally{setBusy(false)}
+   setDrafts([]);await onSaved();setNotice('Saved '+saved+' AI-generated question(s) as drafts in the Question Bank.')
+  }catch(e){if(saved)setDrafts(rows=>rows.slice(saved));setError(errText(e));if(saved)setNotice('Saved '+saved+' question(s). The saved items were removed from this review batch; retry only the remaining drafts.')}finally{setBusy(false)}
  }
  return <section className="admin-panel ai-question-generator">
   <div className="admin-panel-heading compact"><div><span>AI authoring</span><h2>Generate questions</h2><p>Create topic-based drafts for the selected subject. Generated answers must be checked by a teacher.</p></div></div>
@@ -84,7 +85,7 @@ export function AIQuestionGenerator({subjectId,moduleId,lectureId,subjectTitle,e
   {drafts.length>0&&<div className="ai-generated-review">
    <div className="admin-form-subheading"><strong>Review generated questions</strong><span>{drafts.length} drafts · {duplicateCount} possible existing match(es)</span></div>
    {drafts.map((q,index)=><article className="ai-generated-card" key={index}>
-    <div className="question-tags"><span>Draft {index+1}</span><span>{humanize(q.question_type)}</span>{duplicates[index]&&<span className="ai-duplicate-warning">Possible duplicate</span>}</div>
+    <div className="question-tags"><span>Draft {index+1}</span><span>{humanize(q.question_type)}</span><span>{humanize(q.difficulty)}</span>{duplicates[index]&&<span className="ai-duplicate-warning">Possible duplicate</span>}</div>
     {q.review_note&&<p className="ai-review-note">{q.review_note}</p>}
     <label className="form-field"><span>Question text (LaTeX supported)</span><textarea rows={4} value={q.prompt} onChange={e=>patch(index,{prompt:e.target.value})}/></label>
     <div className="math-preview"><span className="math-preview-label">Preview</span><MathContent content={q.prompt}/></div>

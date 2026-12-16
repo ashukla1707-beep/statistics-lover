@@ -24,6 +24,8 @@ export function StudentPerformancePage(){
   useEffect(()=>{
     if(!identity?.userId||!batchId)return
     let active=true
+    // Intentional: show the refresh state whenever the selected batch or user changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true)
     setError(null)
     void Promise.all([

@@ -12,11 +12,9 @@ drop trigger if exists assessment_test_questions_validate on public.assessment_t
 create or replace function private.validate_assessment_test_question()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare section_subject uuid; question_subject uuid; question_status public.academic_content_status;
-  test_row public.assessment_tests; payload jsonb; option_count integer;
+  payload jsonb;
 begin
-  select s.subject_id,t.* into section_subject,test_row
-  from public.assessment_test_sections s join public.assessment_tests t on t.id=s.test_id
-  where s.id=new.section_id;
+  select s.subject_id into section_subject from public.assessment_test_sections s where s.id=new.section_id;
   if section_subject is null then raise exception 'Test section not found'; end if;
   if new.question_id is not null then
     if new.test_only_question is not null then raise exception 'Choose one question source'; end if;

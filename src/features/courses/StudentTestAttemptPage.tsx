@@ -1,5 +1,5 @@
 import { useEffect,useMemo,useRef,useState } from 'react'
-import { Link,useParams } from 'react-router-dom'
+import { Link,useNavigate,useParams } from 'react-router-dom'
 import { BackLink } from '../../components/ui/BackLink'
 import { MathContent } from '../../components/math/MathContent'
 import { loadAssessmentAttempt,loadAssessmentResult,saveAssessmentAnswer,startAssessmentAttempt,submitAssessmentAttempt,type AssessmentAttemptPayload,type AssessmentAttemptResult,type AttemptQuestion } from './assessmentAttemptService'
@@ -10,9 +10,11 @@ const formatTime=(seconds:number)=>{const safe=Math.max(0,seconds);const h=Math.
 
 export function StudentTestAttemptPage(){
   const {batchId='',scheduleId=''}=useParams()
+  const navigate=useNavigate()
   const [payload,setPayload]=useState<AssessmentAttemptPayload|null>(null)
   const [result,setResult]=useState<AssessmentAttemptResult|null>(null)
   const [answers,setAnswers]=useState<Record<string,LocalAnswer>>({})
+  const [markedForReview,setMarkedForReview]=useState<Record<string,boolean>>({})
   const answersRef=useRef<Record<string,LocalAnswer>>({})
   const autoSubmitted=useRef(false)
   const [currentIndex,setCurrentIndex]=useState(0),[now,setNow]=useState(()=>Date.now())
@@ -53,10 +55,22 @@ export function StudentTestAttemptPage(){
       if(!active)return
       setPayload(data)
       setAnswers(Object.fromEntries(data.sections.flatMap((section)=>section.questions.map((q)=>[q.id,{selectedOptionIds:q.answer.selected_option_ids??[],answerText:q.answer.answer_text??'',numericAnswer:q.answer.numeric_answer?.toString()??''}]))))
+      try{const stored=window.localStorage.getItem('assessment-review:'+attemptId);setMarkedForReview(stored?JSON.parse(stored):{})}catch{setMarkedForReview({})}
       if(data.attempt.status!=='in_progress') setResult(await loadAssessmentResult(attemptId))
     }).catch((e)=>{if(active)setError(errorMessage(e))}).finally(()=>{if(active)setLoading(false)})
     return()=>{active=false}
   },[scheduleId])
+
+  useEffect(()=>{
+    if(!payload||payload.attempt.status!=='in_progress'||result||!Object.keys(answers).length)return
+    const timer=window.setTimeout(()=>{void persistAll(answers).then(()=>{setNotice('All answers saved automatically.');setError(null)}).catch(e=>setError(errorMessage(e)))},800)
+    return()=>window.clearTimeout(timer)
+  },[answers,payload?.attempt.id,payload?.attempt.status,result])
+
+  useEffect(()=>{
+    if(!payload)return
+    try{window.localStorage.setItem('assessment-review:'+payload.attempt.id,JSON.stringify(markedForReview))}catch{}
+  },[markedForReview,payload?.attempt.id])
 
   useEffect(()=>{
     if(!payload||payload.attempt.status!=='in_progress'||result)return
@@ -80,6 +94,12 @@ export function StudentTestAttemptPage(){
     updateAnswer(question.id,next);answersRef.current={...answersRef.current,[question.id]:next}
     try{await persist(question,answersRef.current);setNotice('Answer saved.')}catch(e){setError(errorMessage(e))}
   }
+  async function saveAndExit(){
+    if(!payload)return
+    setSaving(true);setError(null);setNotice(null)
+    try{await persistAll(answers);navigate('/learn/'+batchId+'/tests')}catch(e){setError('Could not save every answer. Please retry before exiting. '+errorMessage(e))}finally{setSaving(false)}
+  }
+  function toggleReview(questionId:string){setMarkedForReview(current=>({...current,[questionId]:!current[questionId]}))}
   async function submit(){
     if(!payload||!window.confirm('Submit this test? You will not be able to change answers afterward.'))return
     setSaving(true);setError(null)
@@ -97,12 +117,12 @@ export function StudentTestAttemptPage(){
   const local=answers[current.id]??{selectedOptionIds:[],answerText:'',numericAnswer:''}
   const answered=(q:AttemptQuestion)=>{const a=answers[q.id];return Boolean(a&&(a.selectedOptionIds.length||a.answerText.trim()||a.numericAnswer!==''))}
   return <section className="assessment-runner"><header className="assessment-runner-header"><div><span>Statistics Lover Assessment</span><strong>{payload.attempt.title}</strong></div><div className={remaining<=300?'assessment-timer is-urgent':'assessment-timer'}>{formatTime(remaining)}</div></header>
-    <div className="assessment-runner-body"><aside className="assessment-palette"><div><span>Attempt {payload.attempt.attempt_number}</span><strong>{questions.filter(answered).length}/{questions.length} answered</strong></div><div className="assessment-palette-grid">{questions.map((q,index)=><button key={q.id} className={`${index===currentIndex?'is-current ':''}${answered(q)?'is-answered':''}`} onClick={()=>setCurrentIndex(index)}>{index+1}</button>)}</div><Link to={`/learn/${batchId}/tests`}>Save & exit</Link></aside>
+    <div className="assessment-runner-body"><aside className="assessment-palette"><div><span>Attempt {payload.attempt.attempt_number}</span><strong>{questions.filter(answered).length}/{questions.length} answered</strong></div><div className="assessment-palette-grid">{questions.map((q,index)=><button key={q.id} aria-label={"Question "+(index+1)+(answered(q)?", answered":", unanswered")+(markedForReview[q.id]?", marked for review":"")} title={markedForReview[q.id]?"Marked for review":answered(q)?"Answered":"Not answered"} className={(index===currentIndex?"is-current ":"")+(answered(q)?"is-answered ":"")+(markedForReview[q.id]?"is-review":"")} onClick={()=>setCurrentIndex(index)}>{index+1}</button>)}</div><button type="button" className="assessment-exit-button" disabled={saving} onClick={()=>void saveAndExit()}>{saving?"Saving…":"Save & exit"}</button></aside>
       <main className="assessment-question-stage"><div className="assessment-question-meta"><span>{current.sectionTitle}</span><span>{current.marks} marks{current.negative_marks>0?` · -${current.negative_marks}`:''}</span></div><h1><span>Q{currentIndex+1}.</span> <MathContent content={current.prompt}/></h1>
         {(current.type==='single_choice'||current.type==='multiple_choice')&&<div className="assessment-options">{current.options.map(option=><label key={option.id} className={local.selectedOptionIds.includes(option.id)?'is-selected':''}><input type={current.type==='single_choice'?'radio':'checkbox'} name={current.type==='single_choice'?current.id:undefined} checked={local.selectedOptionIds.includes(option.id)} onChange={(e)=>void selectOption(current,option.id,e.target.checked)}/><span><MathContent content={option.text}/></span></label>)}</div>}
         {current.type==='numeric'&&<label className="assessment-text-answer"><span>Numeric answer</span><input type="number" step="any" value={local.numericAnswer} onChange={(e)=>updateAnswer(current.id,{numericAnswer:e.target.value})} onBlur={()=>void persist(current).catch((e)=>setError(errorMessage(e)))}/></label>}
         {current.type==='short_text'&&<label className="assessment-text-answer"><span>Your answer</span><textarea rows={5} maxLength={5000} value={local.answerText} onChange={(e)=>updateAnswer(current.id,{answerText:e.target.value})} onBlur={()=>void persist(current).catch((e)=>setError(errorMessage(e)))}/></label>}
         {error&&<div className="admin-alert admin-alert-error">{error}</div>}{notice&&<small className="assessment-save-note">{notice}</small>}
-        <div className="assessment-question-actions"><button className="button button-small button-secondary" disabled={currentIndex===0} onClick={()=>setCurrentIndex((i)=>Math.max(0,i-1))}>Previous</button>{currentIndex<questions.length-1?<button className="button button-small" onClick={()=>setCurrentIndex((i)=>Math.min(questions.length-1,i+1))}>Next</button>:<button className="button button-small" disabled={saving} onClick={()=>void submit()}>{saving?'Submitting…':'Submit test'}</button>}</div>
+        <div className="assessment-question-actions"><button type="button" className="button button-small button-secondary" onClick={()=>toggleReview(current.id)}>{markedForReview[current.id]?"Unmark review":"Mark for review"}</button><button className="button button-small button-secondary" disabled={currentIndex===0} onClick={()=>setCurrentIndex((i)=>Math.max(0,i-1))}>Previous</button>{currentIndex<questions.length-1?<button className="button button-small" onClick={()=>setCurrentIndex((i)=>Math.min(questions.length-1,i+1))}>Next</button>:<button className="button button-small" disabled={saving} onClick={()=>void submit()}>{saving?"Submitting…":"Submit test"}</button>}</div>
       </main></div></section>
 }

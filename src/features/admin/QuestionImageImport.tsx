@@ -58,7 +58,7 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
   if(pdfDoc.numPages>MAX_PDF_PAGES)throw new Error('This PDF has '+pdfDoc.numPages+' pages. Please split it into files of '+MAX_PDF_PAGES+' pages or fewer.')
   const pageTexts:string[]=[];let totalConfidence=0
   for(let pageNumber=1;pageNumber<=pdfDoc.numPages;pageNumber++){
-   onProgress('Reading PDF page '+pageNumber+' of '+document.numPages+'…')
+   onProgress('Reading PDF page '+pageNumber+' of '+pdfDoc.numPages+'…')
    const page=await pdfDoc.getPage(pageNumber),content=await page.getTextContent()
    const items=content.items as Array<{str?:string;transform?:number[]}>
    const lines=new Map<number,{x:number;text:string}[]>()

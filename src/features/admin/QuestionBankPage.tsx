@@ -66,6 +66,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
   const [typeFilter,setTypeFilter]=useState<'all'|AssessmentQuestionType>('all'),[sourceFilter,setSourceFilter]=useState<'all'|AssessmentQuestionSource>('all'),[questionQuery,setQuestionQuery]=useState('')
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null)
   const [importRows,setImportRows]=useState<ImportRow[]|null>(null),[importName,setImportName]=useState('')
+  const draftKey=identity?.userId?`statistics-lover:question-bank:v1:${identity.userId}:${teacherMode?'teacher':'admin'}`:null
 
   const visible=useMemo(()=>{const query=questionQuery.trim().toLowerCase();return questions.filter((q)=>(!moduleId||q.moduleId===moduleId||q.moduleId===null)&&(!lectureId||q.lectureId===lectureId||q.lectureId===null)&&(typeFilter==='all'||q.type===typeFilter)&&(sourceFilter==='all'||q.source===sourceFilter)&&(!query||[q.prompt,q.explanation??'',q.sourceLabel??'',q.sourceYear?.toString()??''].some((value)=>value.toLowerCase().includes(query))))},[questions,moduleId,lectureId,typeFilter,sourceFilter,questionQuery])
   const questionPager=useCollectionPagination(visible,20,`${subjectId}|${moduleId}|${lectureId}|${typeFilter}|${sourceFilter}|${questionQuery}`)
@@ -77,7 +78,48 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
   async function chooseBatch(id:string,known=batches){setBatches(known);setBatchId(id);setSubjectId('');setModuleId('');setLectureId('');setModules([]);setLectures([]);setQuestions([]);setForm(null);if(!id){setSubjects([]);return}const rows=await listManagedSubjects(id);setSubjects(rows);if(rows[0])await chooseSubject(rows[0].id,rows)}
   async function chooseCourse(id:string,known=courses){setCourses(known);setCourseId(id);setBatchId('');setSubjectId('');setModuleId('');setLectureId('');setSubjects([]);setModules([]);setLectures([]);setQuestions([]);setForm(null);if(!id){setBatches([]);return}const rows=await listManagedBatches(id);setBatches(rows);if(rows[0])await chooseBatch(rows[0].id,rows)}
 
-  useEffect(()=>{let active=true;void listManagedCourses().then(async(rows)=>{if(!active)return;setCourses(rows);if(rows[0])await chooseCourse(rows[0].id,rows)}).catch((e)=>active&&setError(errorMessage(e))).finally(()=>active&&setLoading(false));return()=>{active=false}},[])
+  useEffect(()=>{
+    if(!identity?.userId)return
+    let active=true
+    void (async()=>{
+      try{
+        const rows=await listManagedCourses()
+        if(!active)return
+        setCourses(rows)
+        let saved:Partial<{courseId:string;batchId:string;subjectId:string;moduleId:string;lectureId:string;typeFilter:'all'|AssessmentQuestionType;sourceFilter:'all'|AssessmentQuestionSource;questionQuery:string;form:FormState|null;importRows:ImportRow[]|null;importName:string}>={}
+        try{const raw=localStorage.getItem(draftKey!);if(raw){const parsed=JSON.parse(raw);if(parsed?.version===1&&parsed?.userId===identity.userId)saved=parsed}}catch{/* Ignore unavailable or malformed local drafts. */}
+        const course=rows.find(x=>x.id===saved.courseId)??rows[0]
+        if(!course||!active)return
+        setCourseId(course.id)
+        const batchRows=await listManagedBatches(course.id);if(!active)return;setBatches(batchRows)
+        const batch=batchRows.find(x=>x.id===saved.batchId)??batchRows[0]
+        if(!batch){setLoading(false);return}
+        setBatchId(batch.id)
+        const subjectRows=await listManagedSubjects(batch.id);if(!active)return;setSubjects(subjectRows)
+        const subject=subjectRows.find(x=>x.id===saved.subjectId)??subjectRows[0]
+        if(!subject){setLoading(false);return}
+        setSubjectId(subject.id)
+        const [moduleRows,questionRows]=await Promise.all([listManagedModules(subject.id),listManagedQuestions(subject.id)])
+        if(!active)return
+        setModules(moduleRows);setQuestions(questionRows)
+        const module=moduleRows.find(x=>x.id===saved.moduleId)
+        if(module){setModuleId(module.id);const lectureRows=await listManagedLectures(module.id);if(!active)return;setLectures(lectureRows);const lecture=lectureRows.find(x=>x.id===saved.lectureId);if(lecture)setLectureId(lecture.id)}
+        if(saved.form&&saved.form.subjectId===subject.id)setForm(saved.form)
+        if(Array.isArray(saved.importRows)){setImportRows(saved.importRows);setImportName(typeof saved.importName==='string'?saved.importName:'')}
+        if(saved.typeFilter)setTypeFilter(saved.typeFilter)
+        if(saved.sourceFilter)setSourceFilter(saved.sourceFilter)
+        if(typeof saved.questionQuery==='string')setQuestionQuery(saved.questionQuery)
+      }catch(e){if(active)setError(errorMessage(e))}
+      finally{if(active)setLoading(false)}
+    })()
+    return()=>{active=false}
+  },[identity?.userId,teacherMode])
+
+  useEffect(()=>{
+    if(loading||!draftKey||!identity?.userId)return
+    const snapshot={version:1,userId:identity.userId,courseId,batchId,subjectId,moduleId,lectureId,typeFilter,sourceFilter,questionQuery,form,importRows,importName,updatedAt:Date.now()}
+    try{localStorage.setItem(draftKey,JSON.stringify(snapshot))}catch{/* Storage may be disabled or full; normal page use must continue. */}
+  },[loading,draftKey,identity?.userId,courseId,batchId,subjectId,moduleId,lectureId,typeFilter,sourceFilter,questionQuery,form,importRows,importName])
 
   function changeType(type:AssessmentQuestionType){
     setForm((current)=>current&&({...current,type,options:(type==='single_choice'||type==='multiple_choice')?(current.options.length>=2?current.options:[{text:'',isCorrect:true},{text:'',isCorrect:false}]):current.options}))

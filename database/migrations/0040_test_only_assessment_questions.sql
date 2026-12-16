@@ -166,7 +166,13 @@ begin
       else
         qtype:=(payload->>'question_type')::public.assessment_question_type; qprompt:=payload->>'prompt'; qsubject:=section_row.subject_id;
         qexplanation:=payload->>'explanation'; answer_text:=payload->>'answer_text';
-        numeric_answer:=nullif(payload->>'numeric_answer','')::numeric; tolerance:=coalesce(nullif(payload->>'numeric_tolerance','')::numeric,0);
+        begin
+        numeric_answer:=nullif(payload->>'numeric_answer','')::numeric;
+        tolerance:=coalesce(nullif(payload->>'numeric_tolerance','')::numeric,0);
+      exception
+        when invalid_text_representation or numeric_value_out_of_range then
+          raise exception 'Numeric answer or tolerance is outside the supported range';
+      end;
       end if;
       insert into public.assessment_attempt_questions(
         attempt_id,source_question_id,source_kind,subject_id,section_title,section_position,question_position,question_type,prompt,explanation,

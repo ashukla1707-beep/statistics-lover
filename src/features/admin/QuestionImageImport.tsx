@@ -44,7 +44,7 @@ async function canvasForImage(file:File):Promise<HTMLCanvasElement>{
  context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();return canvas
 }
 async function extractFromFile(file:File,onProgress:(message:string)=>void,language:string):Promise<{text:string;confidence:number}>{
- const worker=await createWorker(language,1,{logger:event=>{if(event.status==='recognizing text')onProgress('Recognizing text… '+Math.round((event.progress??0)*100)+'%');else if(event.status==='loading language traineddata')onProgress('Downloading OCR language data…')}})
+ const worker=await createWorker(language==='eng+hin'?['eng','hin']:language,1,{logger:event=>{if(event.status==='recognizing text')onProgress('Recognizing text… '+Math.round((event.progress??0)*100)+'%');else if(event.status==='loading language traineddata')onProgress('Downloading OCR language data…')}})
  try{
   if(file.type!=='application/pdf'){
    onProgress('Preparing image…')
@@ -55,7 +55,7 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
   pdfjs.GlobalWorkerOptions.workerSrc=new URL('pdfjs-dist/build/pdf.worker.min.mjs',import.meta.url).toString()
   const document=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise
   if(document.numPages>MAX_PDF_PAGES)throw new Error('This PDF has '+document.numPages+' pages. Please split it into files of '+MAX_PDF_PAGES+' pages or fewer.')
-  const pageTexts:string[]=[];let totalConfidence=0,ocrPages=0
+  const pageTexts:string[]=[];let totalConfidence=0
   for(let pageNumber=1;pageNumber<=document.numPages;pageNumber++){
    onProgress('Reading PDF page '+pageNumber+' of '+document.numPages+'…')
    const page=await document.getPage(pageNumber),content=await page.getTextContent()
@@ -67,8 +67,8 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
    else{
     const viewport=page.getViewport({scale:1.8}),canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height)
     const context=canvas.getContext('2d');if(!context)throw new Error('Could not render PDF page '+pageNumber+'.')
-    await page.render({canvas,canvasContext:context,viewport}).promise
-    const result=await worker.recognize(canvas);pageTexts.push(result.data.text);totalConfidence+=(result.data.confidence??40)/100;ocrPages++;canvas.width=0;canvas.height=0
+    await page.render({canvas,viewport}).promise
+    const result=await worker.recognize(canvas);pageTexts.push(result.data.text);totalConfidence+=(result.data.confidence??40)/100;canvas.width=0;canvas.height=0
    }
   }
   return{text:pageTexts.join('\n\n'),confidence:totalConfidence/Math.max(1,document.numPages)}

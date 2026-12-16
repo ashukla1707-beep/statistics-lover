@@ -54,12 +54,12 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
   }
   const pdfjs=await import('pdfjs-dist')
   pdfjs.GlobalWorkerOptions.workerSrc=pdfWorkerUrl
-  const document=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise
-  if(document.numPages>MAX_PDF_PAGES)throw new Error('This PDF has '+document.numPages+' pages. Please split it into files of '+MAX_PDF_PAGES+' pages or fewer.')
+  const pdfDocument=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise
+  if(pdfDocument.numPages>MAX_PDF_PAGES)throw new Error('This PDF has '+pdfDocument.numPages+' pages. Please split it into files of '+MAX_PDF_PAGES+' pages or fewer.')
   const pageTexts:string[]=[];let totalConfidence=0
-  for(let pageNumber=1;pageNumber<=document.numPages;pageNumber++){
+  for(let pageNumber=1;pageNumber<=pdfDocument.numPages;pageNumber++){
    onProgress('Reading PDF page '+pageNumber+' of '+document.numPages+'…')
-   const page=await document.getPage(pageNumber),content=await page.getTextContent()
+   const page=await pdfDocument.getPage(pageNumber),content=await page.getTextContent()
    const items=content.items as Array<{str?:string;transform?:number[]}>
    const lines=new Map<number,{x:number;text:string}[]>()
    for(const item of items){if(!item.str?.trim())continue;const y=Math.round(item.transform?.[5]??0),x=item.transform?.[4]??0;const line=lines.get(y)??[];line.push({x,text:item.str});lines.set(y,line)}
@@ -72,7 +72,7 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
     const result=await worker.recognize(canvas);pageTexts.push(result.data.text);totalConfidence+=(result.data.confidence??40)/100;canvas.width=0;canvas.height=0
    }
   }
-  return{text:pageTexts.join('\n\n'),confidence:totalConfidence/Math.max(1,document.numPages)}
+  return{text:pageTexts.join('\n\n'),confidence:totalConfidence/Math.max(1,pdfDocument.numPages)}
  }finally{await worker.terminate()}
 }
 

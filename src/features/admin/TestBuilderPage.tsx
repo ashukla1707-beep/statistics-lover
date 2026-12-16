@@ -6,11 +6,15 @@ import { AdminSubnav } from './AdminSubnav'
 import { MathContent } from '../../components/math/MathContent'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import { listManagedSubjects, type ManagedSubject } from './contentAdminService'
-import { listManagedQuestions, type ManagedQuestion } from './questionBankService'
+import { listManagedQuestions, saveManagedQuestion, type ManagedQuestion, type AssessmentQuestionType } from './questionBankService'
 import { deleteManagedTest, listManagedTests, saveManagedTest, type AssessmentTestScope, type AssessmentTestStatus, type ManagedTest } from './testBuilderService'
 
 type PlacementDraft={questionId:string;marks:string;negativeMarks:string}
 type SectionDraft={subjectId:string;title:string;instructions:string;durationMinutes:string;questions:PlacementDraft[]}
+type InlineQuestionDraft={
+  sectionIndex:number;type:AssessmentQuestionType;prompt:string;explanation:string;marks:string
+  options:Array<{text:string;isCorrect:boolean}>;answerText:string;numericAnswer:string;numericTolerance:string
+}
 type TestForm={
   id:string|null;batchId:string;scope:AssessmentTestScope;subjectId:string;title:string;description:string;instructions:string
   status:AssessmentTestStatus;durationMinutes:string;maxAttempts:string;shuffleQuestions:boolean;shuffleOptions:boolean;sections:SectionDraft[]
@@ -29,6 +33,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
   const canDelete=identity?.roles.some((r)=>r==='admin'||r==='owner')??false
   const [courses,setCourses]=useState<ManagedCourse[]>([]),[batches,setBatches]=useState<ManagedBatch[]>([]),[subjects,setSubjects]=useState<ManagedSubject[]>([])
   const [tests,setTests]=useState<ManagedTest[]>([]),[banks,setBanks]=useState<Record<string,ManagedQuestion[]>>({})
+  const [inlineQuestion,setInlineQuestion]=useState<InlineQuestionDraft|null>(null)
   const [courseId,setCourseId]=useState(''),[batchId,setBatchId]=useState(''),[form,setForm]=useState<TestForm|null>(null)
   const [bankSourceFilter,setBankSourceFilter]=useState<'all'|'original'|'pyq'>('all'),[pyqYearFilter,setPyqYearFilter]=useState('all')
   const [testQuery,setTestQuery]=useState(''),[testStatusFilter,setTestStatusFilter]=useState<'all'|AssessmentTestStatus>('all')
@@ -102,6 +107,60 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
       return{...current,sections}
     })
   }
+
+  function openInlineQuestion(sectionIndex:number){
+    setInlineQuestion({sectionIndex,type:'single_choice',prompt:'',explanation:'',marks:'1',
+      options:[{text:'',isCorrect:true},{text:'',isCorrect:false},{text:'',isCorrect:false},{text:'',isCorrect:false}],
+      answerText:'',numericAnswer:'',numericTolerance:'0'})
+    setError(null)
+  }
+  function changeInlineType(type:AssessmentQuestionType){
+    setInlineQuestion((current)=>current&&({...current,type,
+      options:type==='single_choice'||type==='multiple_choice'
+        ?(current.options.length>=2?current.options:[{text:'',isCorrect:true},{text:'',isCorrect:false}])
+        :current.options}))
+  }
+  function patchInlineOption(index:number,patch:Partial<{text:string;isCorrect:boolean}>){
+    setInlineQuestion((current)=>{
+      if(!current)return current
+      const options=current.options.map((option,i)=>i===index?{...option,...patch}:option)
+      if(current.type==='single_choice'&&patch.isCorrect)options.forEach((option,i)=>{option.isCorrect=i===index})
+      return{...current,options}
+    })
+  }
+  async function saveInlineQuestion(){
+    if(!inlineQuestion||!form)return
+    const section=form.sections[inlineQuestion.sectionIndex]
+    if(!section)throw new Error('The selected test section is no longer available.')
+    const prompt=inlineQuestion.prompt.trim()
+    if(!prompt)throw new Error('Enter the question before saving.')
+    const options=inlineQuestion.options.map((option,index)=>({text:option.text.trim(),position:index,isCorrect:option.isCorrect})).filter((option)=>option.text)
+    if((inlineQuestion.type==='single_choice'||inlineQuestion.type==='multiple_choice')&&(options.length<2||!options.some((option)=>option.isCorrect))){
+      throw new Error('Add at least two options and mark the correct answer.')
+    }
+    if(inlineQuestion.type==='numeric'&&(inlineQuestion.numericAnswer.trim()===''||!Number.isFinite(Number(inlineQuestion.numericAnswer)))){
+      throw new Error('Enter a valid numeric answer.')
+    }
+    if(inlineQuestion.type==='short_text'&&!inlineQuestion.answerText.trim())throw new Error('Enter the expected answer.')
+    setSaving(true);setError(null);setNotice(null)
+    try{
+      const id=await saveManagedQuestion({
+        id:null,subjectId:section.subjectId,moduleId:null,lectureId:null,type:inlineQuestion.type,difficulty:'medium',
+        source:'original',sourceLabel:'',sourceYear:null,prompt,explanation:inlineQuestion.explanation,
+        marks:Number(inlineQuestion.marks),negativeMarks:0,status:'draft',options,
+        answerText:inlineQuestion.type==='short_text'?inlineQuestion.answerText:'',
+        numericAnswer:inlineQuestion.type==='numeric'?Number(inlineQuestion.numericAnswer):null,
+        numericTolerance:inlineQuestion.type==='numeric'?Number(inlineQuestion.numericTolerance||0):0,
+      })
+      const refreshed=await listManagedQuestions(section.subjectId)
+      const saved=refreshed.find((question)=>question.id===id)
+      setBanks((current)=>({...current,[section.subjectId]:refreshed.filter((question)=>question.status!=='archived')}))
+      if(!saved)throw new Error('The question was saved, but it could not be reloaded into the test builder.')
+      addQuestion(inlineQuestion.sectionIndex,saved)
+      setInlineQuestion(null)
+      setNotice('Question saved as a draft in the Question Bank and added to this test section.')
+    }catch(e){setError(errorMessage(e))}finally{setSaving(false)}
+  }
   async function save(e:FormEvent){
     e.preventDefault();if(!form)return
     setSaving(true);setError(null);setNotice(null)
@@ -151,7 +210,28 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
             <label className="form-field admin-field-wide"><span>Section instructions</span><input value={section.instructions} onChange={(e)=>patchSection(sectionIndex,{instructions:e.target.value})}/></label>
           </div>
           <div className="test-question-layout"><div className="test-selected-questions"><span className="test-builder-label">Selected questions</span>{!section.questions.length&&<p className="admin-empty">No questions selected.</p>}{section.questions.map((placement,qIndex)=>{const q=allBank.find((item)=>item.id===placement.questionId);return <article key={placement.questionId}><div><strong><MathContent content={q?.prompt??'Question'}/></strong><small>{q?`${humanize(q.type)} · ${q.source==='pyq'?`PYQ ${q.sourceYear??''}${q.sourceLabel?` · ${q.sourceLabel}`:''}`:'Original'}`:''}</small></div><label><span>Marks</span><input type="number" min="0.01" step="0.01" value={placement.marks} onChange={(e)=>patchQuestion(sectionIndex,qIndex,{marks:e.target.value})}/></label><label><span>Negative</span><input type="number" min="0" step="0.01" value={placement.negativeMarks} onChange={(e)=>patchQuestion(sectionIndex,qIndex,{negativeMarks:e.target.value})}/></label><button type="button" className="admin-danger-button" onClick={()=>patchSection(sectionIndex,{questions:section.questions.filter((_,i)=>i!==qIndex)})}>Remove</button></article>})}</div>
-          <div className="test-question-bank"><span className="test-builder-label">Question bank</span>{bank.filter((q)=>!selectedIds.has(q.id)).map((q)=><button type="button" className="test-question-choice" key={q.id} onClick={()=>addQuestion(sectionIndex,q)}><strong><MathContent content={q.prompt}/></strong><small>{humanize(q.type)} · {q.marks} marks · {q.source==='pyq'?`PYQ ${q.sourceYear??''}${q.sourceLabel?` · ${q.sourceLabel}`:''}`:'Original'}</small><span>+ Add</span></button>)}</div></div>
+          <div className="test-question-bank"><div className="test-section-heading"><span className="test-builder-label">Question bank</span><button type="button" className="admin-text-button" onClick={()=>openInlineQuestion(sectionIndex)}>+ Create question</button></div>{bank.filter((q)=>!selectedIds.has(q.id)).map((q)=><button type="button" className="test-question-choice" key={q.id} onClick={()=>addQuestion(sectionIndex,q)}><strong><MathContent content={q.prompt}/></strong><small>{humanize(q.type)} · {q.marks} marks · {q.source==='pyq'?`PYQ ${q.sourceYear??''}${q.sourceLabel?` · ${q.sourceLabel}`:''}`:'Original'}</small><span>+ Add</span></button>)}</div></div>
+          {inlineQuestion?.sectionIndex===sectionIndex&&<div className="inline-question-editor admin-panel">
+            <div className="admin-form-subheading"><strong>Create question · saved as draft</strong><button type="button" className="admin-text-button" onClick={()=>setInlineQuestion(null)}>Close</button></div>
+            <div className="admin-form-grid">
+              <label className="form-field"><span>Question type</span><select value={inlineQuestion.type} onChange={(e)=>changeInlineType(e.target.value as AssessmentQuestionType)}><option value="single_choice">Single choice</option><option value="multiple_choice">Multiple choice</option><option value="numeric">Numeric</option><option value="short_text">Short text</option></select></label>
+              <label className="form-field"><span>Default marks</span><input type="number" min="0.01" step="0.01" value={inlineQuestion.marks} onChange={(e)=>setInlineQuestion((current)=>current&&({...current,marks:e.target.value}))}/></label>
+              <label className="form-field admin-field-wide"><span>Question (LaTeX supported)</span><textarea required rows={4} maxLength={10000} value={inlineQuestion.prompt} onChange={(e)=>setInlineQuestion((current)=>current&&({...current,prompt:e.target.value}))}/></label>
+              <div className="math-preview admin-field-wide"><span className="math-preview-label">Preview</span><MathContent content={inlineQuestion.prompt||'Question preview'}/></div>
+              {(inlineQuestion.type==='single_choice'||inlineQuestion.type==='multiple_choice')&&<div className="question-options-editor admin-field-wide">
+                <div className="admin-form-subheading"><strong>Answer options</strong><button type="button" className="admin-text-button" onClick={()=>setInlineQuestion((current)=>current&&({...current,options:[...current.options,{text:'',isCorrect:false}]}))}>+ Add option</button></div>
+                {inlineQuestion.options.map((option,index)=><div className="question-option-draft" key={index}>
+                  <label><input type={inlineQuestion.type==='single_choice'?'radio':'checkbox'} name={inlineQuestion.type==='single_choice'?'inline-correct-option':undefined} checked={option.isCorrect} onChange={(e)=>patchInlineOption(index,{isCorrect:e.target.checked})}/><span>Correct</span></label>
+                  <input value={option.text} placeholder={\`Option \${index+1}\`} onChange={(e)=>patchInlineOption(index,{text:e.target.value})}/>
+                  {inlineQuestion.options.length>2&&<button type="button" className="admin-danger-button" onClick={()=>setInlineQuestion((current)=>current&&({...current,options:current.options.filter((_,i)=>i!==index)}))}>Remove</button>}
+                </div>)}
+              </div>}
+              {inlineQuestion.type==='numeric'&&<><label className="form-field"><span>Correct numeric answer</span><input type="number" step="any" value={inlineQuestion.numericAnswer} onChange={(e)=>setInlineQuestion((current)=>current&&({...current,numericAnswer:e.target.value}))}/></label><label className="form-field"><span>Allowed tolerance ±</span><input type="number" min="0" step="any" value={inlineQuestion.numericTolerance} onChange={(e)=>setInlineQuestion((current)=>current&&({...current,numericTolerance:e.target.value}))}/></label></>}
+              {inlineQuestion.type==='short_text'&&<label className="form-field admin-field-wide"><span>Expected answer</span><textarea rows={3} value={inlineQuestion.answerText} onChange={(e)=>setInlineQuestion((current)=>current&&({...current,answerText:e.target.value}))}/></label>}
+              <label className="form-field admin-field-wide"><span>Explanation (optional)</span><textarea rows={3} maxLength={12000} value={inlineQuestion.explanation} onChange={(e)=>setInlineQuestion((current)=>current&&({...current,explanation:e.target.value}))}/></label>
+            </div>
+            <div className="admin-form-actions"><button type="button" className="button button-small" disabled={saving} onClick={()=>void saveInlineQuestion()}>{saving?'Saving…':'Save and add to section'}</button></div>
+          </div>}
         </section>
       })}</div>
       <div className="admin-form-actions"><button type="button" className="button button-small button-secondary" onClick={addSection}>Add section</button><button className="button button-small" disabled={saving}>{saving?'Saving…':'Save test'}</button></div>

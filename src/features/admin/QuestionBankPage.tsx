@@ -139,7 +139,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
     }
     try{await refresh(subjectId)}catch(e){setError(errorMessage(e))}
     setSaving(false)
-    setNotice(\`Imported \${saved} question(s) as drafts. \${failed.length} failed.\`)
+    setNotice(`Imported \${saved} question(s) as drafts. \${failed.length} failed.`)
     if(failed.length)setError('Could not import CSV row(s): '+failed.join(', ')+'. Correct these rows and retry.')
     else{setImportRows(null);setImportName('')}
   }
@@ -167,7 +167,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
       <label className="form-field"><span>Choose CSV file (max 5 MB, 200 rows)</span><input type="file" accept=".csv,text/csv" disabled={!subjectId||saving} onChange={(e)=>{const file=e.target.files?.[0];if(file)void readImportFile(file);e.currentTarget.value=''}}/></label>
       {importRows&&<div className="question-import-preview"><div className="admin-form-subheading"><strong>{importName}</strong><span>{importRows.filter((r)=>r.valid).length} valid · {importRows.filter((r)=>!r.valid).length} need attention</span></div>
         <div className="question-import-rows">{importRows.map((row)=><div className="question-import-row" key={row.row}><div><strong>Row {row.row} · {humanize(row.type)}</strong><p>{row.prompt||'Missing question text'}</p></div><span className={row.valid?'question-import-valid':'question-import-invalid'}>{row.valid?'Ready':row.issue}</span></div>)}</div>
-        <div className="admin-form-actions"><button type="button" className="button button-small" disabled={saving||!importRows.some((r)=>r.valid)} onClick={()=>void importQuestions()}>{saving?'Importing…':\`Import \${importRows.filter((r)=>r.valid).length} valid questions\`}</button><button type="button" className="admin-text-button" disabled={saving} onClick={()=>{setImportRows(null);setImportName('')}}>Cancel</button></div>
+        <div className="admin-form-actions"><button type="button" className="button button-small" disabled={saving||!importRows.some((r)=>r.valid)} onClick={()=>void importQuestions()}>{saving?'Importing…':`Import \${importRows.filter((r)=>r.valid).length} valid questions`}</button><button type="button" className="admin-text-button" disabled={saving} onClick={()=>{setImportRows(null);setImportName('')}}>Cancel</button></div>
       </div>}
     </section>
     <div className="question-context-grid">

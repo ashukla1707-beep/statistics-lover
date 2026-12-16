@@ -12,7 +12,7 @@ import { listManagedLectures, listManagedModules, listManagedSubjects, type Mana
 import { deleteManagedQuestion, listManagedQuestions, saveManagedQuestion, type AssessmentDifficulty, type AssessmentQuestionSource, type AssessmentQuestionStatus, type AssessmentQuestionType, type ManagedQuestion } from './questionBankService'
 
 type OptionDraft={text:string;isCorrect:boolean}
-type ImportRow={row:number;type:AssessmentQuestionType;prompt:string;explanation:string;marks:number;difficulty:AssessmentDifficulty;options:OptionDraft[];answerText:string;numericAnswer:number|null;valid:boolean;issue:string}
+type ImportRow={row:number;type:AssessmentQuestionType;prompt:string;explanation:string;marks:number;difficulty:AssessmentDifficulty;options:OptionDraft[];answerText:string;numericAnswer:number|null;valid:boolean;issue:string;saved?:boolean}
 type FormState={
   id:string|null;subjectId:string;moduleId:string|null;lectureId:string|null;type:AssessmentQuestionType;difficulty:AssessmentDifficulty
   source:AssessmentQuestionSource;sourceLabel:string;sourceYear:string;prompt:string;explanation:string;marks:string;negativeMarks:string
@@ -33,6 +33,28 @@ function fromQuestion(q:ManagedQuestion):FormState{
     sourceLabel:q.sourceLabel??'',sourceYear:q.sourceYear?.toString()??'',prompt:q.prompt,explanation:q.explanation??'',marks:q.marks.toString(),
     negativeMarks:q.negativeMarks.toString(),status:q.status,options:q.options.length?q.options.map((o)=>({text:o.text,isCorrect:o.isCorrect})):[{text:'',isCorrect:true},{text:'',isCorrect:false}],
     answerText:q.answerText,numericAnswer:q.numericAnswer?.toString()??'',numericTolerance:q.numericTolerance.toString()}
+}
+
+
+async function readZipEntries(file:File):Promise<Map<string,string>>{
+ const bytes=new Uint8Array(await file.arrayBuffer()),view=new DataView(bytes.buffer);let end=-1;
+ for(let i=bytes.length-22;i>=Math.max(0,bytes.length-65558);i--){if(view.getUint32(i,true)===0x06054b50){end=i;break}}
+ if(end<0)throw new Error('Invalid Office document archive.');const count=view.getUint16(end+10,true);let offset=view.getUint32(end+16,true);const out=new Map<string,string>();
+ for(let n=0;n<count;n++){if(view.getUint32(offset,true)!==0x02014b50)throw new Error('Invalid Office document directory.');
+  const method=view.getUint16(offset+10,true),size=view.getUint32(offset+20,true),nl=view.getUint16(offset+28,true),el=view.getUint16(offset+30,true),cl=view.getUint16(offset+32,true),local=view.getUint32(offset+42,true),name=new TextDecoder().decode(bytes.slice(offset+46,offset+46+nl)),ln=view.getUint16(local+26,true),le=view.getUint16(local+28,true),data=bytes.slice(local+30+ln+le,local+30+ln+le+size);
+  if(method===0)out.set(name,new TextDecoder().decode(data));else if(method===8){const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw' as CompressionFormat));out.set(name,await new Response(stream).text())}
+  offset+=46+nl+el+cl;
+ }return out;
+}
+function officeXml(s:string):Document{return new DOMParser().parseFromString(s,'application/xml')}
+function officeText(e:Element):string{return Array.from(e.getElementsByTagNameNS('*','t')).map(x=>x.textContent??'').join('').trim()}
+async function readOfficeMatrix(file:File):Promise<string[][]>{
+ const z=await readZipEntries(file);
+ if(file.name.toLowerCase().endsWith('.docx')){const x=z.get('word/document.xml');if(!x)throw new Error('DOCX document content is missing.');const tables=Array.from(officeXml(x).getElementsByTagNameNS('*','tbl'));if(!tables.length)throw new Error('DOCX import requires a table with the question column headers.');return Array.from(tables[0].getElementsByTagNameNS('*','tr')).map(r=>Array.from(r.getElementsByTagNameNS('*','tc')).map(cell=>Array.from(cell.getElementsByTagNameNS('*','p')).map(p=>Array.from(p.getElementsByTagNameNS('*','t')).map(t=>t.textContent??'').join('')).join('\n').trim())).filter(r=>r.some(Boolean))}
+ const w=z.get('xl/workbook.xml');if(!w)throw new Error('Excel workbook content is missing.');const sh=officeXml(w).getElementsByTagNameNS('*','sheet')[0];if(!sh)throw new Error('Workbook has no worksheet.');
+ const rid=sh.getAttribute('r:id'),rels=z.get('xl/_rels/workbook.xml.rels');let path='xl/worksheets/sheet1.xml';if(rels&&rid){const rel=Array.from(officeXml(rels).getElementsByTagNameNS('*','Relationship')).find(e=>e.getAttribute('Id')===rid),target=rel?.getAttribute('Target');if(target)path=target.startsWith('/')?target.slice(1):target.startsWith('xl/')?target:'xl/'+target}
+ const sx=z.get(path);if(!sx)throw new Error('First worksheet could not be found.');const ss=z.get('xl/sharedStrings.xml'),strings=ss?Array.from(officeXml(ss).getElementsByTagNameNS('*','si')).map(officeText):[];
+ return Array.from(officeXml(sx).getElementsByTagNameNS('*','row')).map(r=>{const a:string[]=[];for(const cell of Array.from(r.getElementsByTagNameNS('*','c'))){const letters=(cell.getAttribute('r')??'A').match(/[A-Z]+/)?.[0]??'A';let col=0;for(const ch of letters)col=col*26+ch.charCodeAt(0)-64;col--;const t=cell.getAttribute('t'),v=cell.getElementsByTagNameNS('*','v')[0]?.textContent??'';a[col]=t==='s'?(strings[Number(v)]??''):t==='inlineStr'?officeText(cell):v}return a.map(v=>v??'')}).filter(r=>r.some(v=>v.trim()));
 }
 
 export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
@@ -87,9 +109,10 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
   async function readImportFile(file:File){
     setError(null);setNotice(null);setImportRows(null);setImportName(file.name)
     try{
-      if(!file.name.toLowerCase().endsWith('.csv'))throw new Error('For this first import release, please upload a CSV file.')
-      if(file.size>5*1024*1024)throw new Error('CSV must be 5 MB or smaller.')
-      const matrix=parseCsv(await file.text())
+      const ext=file.name.toLowerCase().split('.').pop()
+      if(!['csv','xlsx','docx'].includes(ext??''))throw new Error('Supported formats: CSV, Excel (.xlsx), and Word (.docx). Legacy .xls and .doc are not supported.')
+      if(file.size>5*1024*1024)throw new Error('Import file must be 5 MB or smaller.')
+      const matrix=ext==='csv'?parseCsv(await file.text()):await readOfficeMatrix(file)
       if(matrix.length<2)throw new Error('CSV must include a header row and at least one question.')
       const headers=matrix[0].map((h)=>h.trim().toLowerCase())
       const required=['type','prompt','options','correct_answer']
@@ -120,13 +143,13 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
         else if(type==='short_text'&&!answer)issue='Enter a correct answer.'
         return{row:index+2,type,prompt,explanation:column(values,'explanation'),marks,difficulty,options,answerText:type==='short_text'?answer:'',numericAnswer:type==='numeric'?Number(answer):null,valid:!issue,issue}
       })
-      setImportRows(parsed)
-      if(!parsed.some((r)=>r.valid))setError('No valid questions found. Fix the CSV and upload it again.')
+      setImportRows(parsed.map((r)=>({...r,saved:false})))
+      if(!parsed.some((r)=>r.valid))setError('No valid questions found. Fix the file and upload it again.')
     }catch(e){setError(errorMessage(e))}
   }
   async function importQuestions(){
     if(!subjectId||!importRows)return
-    const validRows=importRows.filter((row)=>row.valid)
+    const validRows=importRows.filter((row)=>row.valid&&!row.saved)
     if(!validRows.length)return
     setSaving(true);setError(null);setNotice(null)
     let saved=0;const failed:number[]=[]
@@ -136,13 +159,13 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
           difficulty:row.difficulty,source:'original',sourceLabel:'',sourceYear:null,prompt:row.prompt,explanation:row.explanation,
           marks:row.marks,negativeMarks:0,status:'draft',options:row.options.map((o,position)=>({...o,position})),
           answerText:row.answerText,numericAnswer:row.numericAnswer,numericTolerance:0})
-        saved++
+        saved++;setImportRows(current=>current?.map(item=>item.row===row.row?{...item,saved:true}:item)??null)
       }catch{failed.push(row.row)}
     }
     try{await refresh(subjectId)}catch(e){setError(errorMessage(e))}
     setSaving(false)
-    setNotice(`Imported \${saved} question(s) as drafts. \${failed.length} failed.`)
-    if(failed.length)setError('Could not import CSV row(s): '+failed.join(', ')+'. Correct these rows and retry.')
+    setNotice(`Imported ${saved} question(s) as drafts. ${failed.length} failed.`)
+    if(failed.length)setError('Could not import file row(s): '+failed.join(', ')+'. Retry will submit only unsaved rows.')
     else{setImportRows(null);setImportName('')}
   }
 
@@ -164,12 +187,12 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
     <header className="admin-page-heading"><div><span className="eyebrow">Assessment foundation</span><h1>Question Bank</h1><p>Create reusable questions and protected answer keys. Correct answers never flow through the student-facing tables.</p></div></header>
     {error&&<div className="admin-alert admin-alert-error">{error}</div>}{notice&&<div className="admin-alert admin-alert-success">{notice}</div>}
     <section className="admin-panel question-import-panel">
-      <div className="admin-panel-heading compact"><div><span>Bulk import</span><h2>Import questions from CSV</h2><p>Upload a CSV with one question per row. Imported questions are always saved as drafts.</p></div></div>
+      <div className="admin-panel-heading compact"><div><span>Bulk import</span><h2>Import questions from files</h2><p>Upload CSV, Excel (.xlsx), or a Word (.docx) table. Imported questions are always saved as drafts.</p></div></div>
       <p className="admin-help-text">Required columns: <code>type</code>, <code>prompt</code>, <code>options</code>, <code>correct_answer</code>. Optional: <code>explanation</code>, <code>marks</code>, <code>difficulty</code>. Separate options with |; for multiple-choice, separate multiple correct answers with | too. Types: single_choice, multiple_choice, numeric, short_text.</p>
-      <label className="form-field"><span>Choose CSV file (max 5 MB, 200 rows)</span><input type="file" accept=".csv,text/csv" disabled={!subjectId||saving} onChange={(e)=>{const file=e.target.files?.[0];if(file)void readImportFile(file);e.currentTarget.value=''}}/></label>
-      {importRows&&<div className="question-import-preview"><div className="admin-form-subheading"><strong>{importName}</strong><span>{importRows.filter((r)=>r.valid).length} valid · {importRows.filter((r)=>!r.valid).length} need attention</span></div>
-        <div className="question-import-rows">{importRows.map((row)=><div className="question-import-row" key={row.row}><div><strong>Row {row.row} · {humanize(row.type)}</strong><p>{row.prompt||'Missing question text'}</p></div><span className={row.valid?'question-import-valid':'question-import-invalid'}>{row.valid?'Ready':row.issue}</span></div>)}</div>
-        <div className="admin-form-actions"><button type="button" className="button button-small" disabled={saving||!importRows.some((r)=>r.valid)} onClick={()=>void importQuestions()}>{saving?'Importing…':`Import \${importRows.filter((r)=>r.valid).length} valid questions`}</button><button type="button" className="admin-text-button" disabled={saving} onClick={()=>{setImportRows(null);setImportName('')}}>Cancel</button></div>
+      <label className="form-field"><span>Choose file (CSV, XLSX, DOCX · max 5 MB, 200 rows)</span><input type="file" accept=".csv,.xlsx,.docx,text/csv" disabled={!subjectId||saving} onChange={(e)=>{const file=e.target.files?.[0];if(file)void readImportFile(file);e.currentTarget.value=''}}/></label>
+      {importRows&&<div className="question-import-preview"><div className="admin-form-subheading"><strong>{importName}</strong><span>{importRows.filter((r)=>r.valid&&!r.saved).length} ready · {importRows.filter((r)=>r.saved).length} imported · {importRows.filter((r)=>!r.valid).length} need attention</span></div>
+        <div className="question-import-rows">{importRows.map((row)=><div className="question-import-row" key={row.row}><div><strong>Row {row.row} · {humanize(row.type)}</strong><p>{row.prompt||'Missing question text'}</p></div><span className={row.valid?'question-import-valid':'question-import-invalid'}>{row.saved?'Imported':row.valid?'Ready':row.issue}</span></div>)}</div>
+        <div className="admin-form-actions"><button type="button" className="button button-small" disabled={saving||!importRows.some((r)=>r.valid&&!r.saved)} onClick={()=>void importQuestions()}>{saving?'Importing…':`Import \${importRows.filter((r)=>r.valid).length} valid questions`}</button><button type="button" className="admin-text-button" disabled={saving} onClick={()=>{setImportRows(null);setImportName('')}}>Cancel</button></div>
       </div>}
     </section>
     {subjectId&&identity?.userId&&identity.roles.some((role)=>['teacher','content_manager','admin','owner'].includes(role))&&<><AIQuestionGenerator subjectId={subjectId} moduleId={moduleId||null} lectureId={lectureId||null} subjectTitle={subjects.find((x)=>x.id===subjectId)?.title??'Subject'} existingPrompts={questions.map((q)=>q.prompt)} onSaved={()=>refresh(subjectId)}/><QuestionImageImport subjectId={subjectId} moduleId={moduleId||null} lectureId={lectureId||null} userId={identity.userId} onSaved={()=>refresh(subjectId)}/></>}

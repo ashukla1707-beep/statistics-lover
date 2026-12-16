@@ -7,11 +7,11 @@ import { MathContent } from '../../components/math/MathContent'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import { listManagedSubjects, type ManagedSubject } from './contentAdminService'
 import { listManagedQuestions, saveManagedQuestion, type ManagedQuestion, type AssessmentQuestionType } from './questionBankService'
-import { deleteManagedTest, listManagedTests, saveManagedTest, type AssessmentTestScope, type AssessmentTestStatus, type ManagedTest } from './testBuilderService'
+import { deleteManagedTest, listManagedTests, saveManagedTest, type AssessmentTestScope, type AssessmentTestStatus, type ManagedTest, type TestOnlyQuestion } from './testBuilderService'
 import { AssessmentPrintDocument, type AssessmentPrintMode } from './AssessmentPrintDocument'
 import '../../styles/assessment-print.css'
 
-type PlacementDraft={questionId:string;marks:string;negativeMarks:string}
+type PlacementDraft={questionId:string|null;testOnlyQuestion:TestOnlyQuestion|null;marks:string;negativeMarks:string}
 type SectionDraft={subjectId:string;title:string;instructions:string;durationMinutes:string;questions:PlacementDraft[]}
 type InlineQuestionDraft={
   sectionIndex:number;type:AssessmentQuestionType;prompt:string;explanation:string;marks:string
@@ -27,7 +27,7 @@ const humanize=(v:string)=>v.replaceAll('_',' ').replace(/\b\w/g,(l)=>l.toUpperC
 const errorMessage=(e:unknown)=>e instanceof Error?e.message:'Something went wrong.'
 
 function fromTest(test:ManagedTest):TestForm{
-  return{id:test.id,batchId:test.batchId,scope:test.scope,subjectId:test.subjectId??'',title:test.title,description:test.description??'',instructions:test.instructions??'',status:test.status,durationMinutes:test.durationMinutes?.toString()??'',maxAttempts:test.maxAttempts.toString(),shuffleQuestions:test.shuffleQuestions,shuffleOptions:test.shuffleOptions,sections:test.sections.map((s)=>({subjectId:s.subjectId,title:s.title,instructions:s.instructions??'',durationMinutes:s.durationMinutes?.toString()??'',questions:s.questions.map((q)=>({questionId:q.questionId,marks:q.marks.toString(),negativeMarks:q.negativeMarks.toString()}))}))}
+  return{id:test.id,batchId:test.batchId,scope:test.scope,subjectId:test.subjectId??'',title:test.title,description:test.description??'',instructions:test.instructions??'',status:test.status,durationMinutes:test.durationMinutes?.toString()??'',maxAttempts:test.maxAttempts.toString(),shuffleQuestions:test.shuffleQuestions,shuffleOptions:test.shuffleOptions,sections:test.sections.map((s)=>({subjectId:s.subjectId,title:s.title,instructions:s.instructions??'',durationMinutes:s.durationMinutes?.toString()??'',questions:s.questions.map((q)=>({questionId:q.questionId,testOnlyQuestion:q.testOnlyQuestion,marks:q.marks.toString(),negativeMarks:q.negativeMarks.toString()}))}))}
 }
 
 export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
@@ -49,7 +49,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
       const subjectIds=[...new Set(test.sections.map(section=>section.subjectId))]
       const loaded=await Promise.all(subjectIds.map(async id=>({id,questions:await listManagedQuestions(id)})))
       const printBanks=Object.fromEntries(loaded.map(row=>[row.id,row.questions])) as Record<string,ManagedQuestion[]>
-      const missing=test.sections.flatMap(section=>section.questions.filter(placement=>!(printBanks[section.subjectId]??[]).some(question=>question.id===placement.questionId)))
+      const missing=test.sections.flatMap(section=>section.questions.filter(placement=>!placement.testOnlyQuestion&&!(printBanks[section.subjectId]??[]).some(question=>question.id===placement.questionId)))
       if(missing.length)throw new Error('Some questions or answer keys are unavailable. Check that the test questions still exist in the Question Bank.')
       setPrintDocument({test,mode,banks:printBanks})
     }catch(e){setError(errorMessage(e))}finally{setSaving(false)}
@@ -112,7 +112,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
   function addQuestion(sectionIndex:number,q:ManagedQuestion){
     setForm((current)=>{
       if(!current)return current
-      const sections=current.sections.map((section,index)=>index===sectionIndex?{...section,questions:[...section.questions,{questionId:q.id,marks:q.marks.toString(),negativeMarks:q.negativeMarks.toString()}]}:section)
+      const sections=current.sections.map((section,index)=>index===sectionIndex?{...section,questions:[...section.questions,{questionId:q.id,testOnlyQuestion:null,marks:q.marks.toString(),negativeMarks:q.negativeMarks.toString()}]}:section)
       return{...current,sections}
     })
   }
@@ -173,9 +173,10 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
       const saved=refreshed.find((question)=>question.id===id)
       setBanks((current)=>({...current,[section.subjectId]:refreshed.filter((question)=>question.status!=='archived')}))
       if(!saved)throw new Error('The question was saved, but it could not be reloaded into the test builder.')
-      addQuestion(inlineQuestion.sectionIndex,saved)
+      const extra:TestOnlyQuestion={type:inlineQuestion.type,prompt,explanation:inlineQuestion.explanation.trim(),options:options.map((o)=>({text:o.text,position:o.position,isCorrect:o.isCorrect})),answerText:inlineQuestion.type==='short_text'?inlineQuestion.answerText.trim():'',numericAnswer:inlineQuestion.type==='numeric'?Number(inlineQuestion.numericAnswer):null,numericTolerance:inlineQuestion.type==='numeric'?Number(inlineQuestion.numericTolerance||0):0}
+      setForm((current)=>current?({...current,sections:current.sections.map((s,i)=>i===inlineQuestion.sectionIndex?({...s,questions:[...s.questions,{questionId:null,testOnlyQuestion:extra,marks:inlineQuestion.marks,negativeMarks:'0'}]}):s)}):current)
       setInlineQuestion(null)
-      setNotice('Question saved as a draft in the Question Bank and added to this test section.')
+      setNotice('Extra question added to this test only. It was not saved to the Question Bank.')
     }catch(e){setError(errorMessage(e))}finally{setSaving(false)}
   }
   async function save(e:FormEvent){
@@ -183,7 +184,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
     setSaving(true);setError(null);setNotice(null)
     try{
       if(form.scope==='subject'&&!form.subjectId)throw new Error('Select a subject for the test.')
-      await saveManagedTest({id:form.id,batchId:form.batchId,scope:form.scope,subjectId:form.subjectId||null,title:form.title,description:form.description,instructions:form.instructions,status:form.status,durationMinutes:form.durationMinutes?Number(form.durationMinutes):null,maxAttempts:Number(form.maxAttempts||1),shuffleQuestions:form.shuffleQuestions,shuffleOptions:form.shuffleOptions,sections:form.sections.map((s,position)=>({subjectId:s.subjectId,title:s.title,instructions:s.instructions,position,durationMinutes:s.durationMinutes?Number(s.durationMinutes):null,questions:s.questions.map((q,qPosition)=>({questionId:q.questionId,position:qPosition,marks:Number(q.marks),negativeMarks:Number(q.negativeMarks||0)}))}))})
+      await saveManagedTest({id:form.id,batchId:form.batchId,scope:form.scope,subjectId:form.subjectId||null,title:form.title,description:form.description,instructions:form.instructions,status:form.status,durationMinutes:form.durationMinutes?Number(form.durationMinutes):null,maxAttempts:Number(form.maxAttempts||1),shuffleQuestions:form.shuffleQuestions,shuffleOptions:form.shuffleOptions,sections:form.sections.map((s,position)=>({subjectId:s.subjectId,title:s.title,instructions:s.instructions,position,durationMinutes:s.durationMinutes?Number(s.durationMinutes):null,questions:s.questions.map((q,qPosition)=>({questionId:q.questionId,testOnlyQuestion:q.testOnlyQuestion,position:qPosition,marks:Number(q.marks),negativeMarks:Number(q.negativeMarks||0)}))}))})
       await refresh(form.batchId);setForm(null);setNotice('Test structure saved.')
     }catch(e){setError(errorMessage(e))}finally{setSaving(false)}
   }
@@ -217,7 +218,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
       <div className="test-section-editor-list">{form.sections.map((section,sectionIndex)=>{
         const allBank=(banks[section.subjectId]??[]).filter((q)=>q.status==='published'||q.status==='draft')
         const bank=allBank.filter((q)=>(bankSourceFilter==='all'||q.source===bankSourceFilter)&&(pyqYearFilter==='all'||q.sourceYear===Number(pyqYearFilter)))
-        const selectedIds=new Set(section.questions.map((q)=>q.questionId))
+        const selectedIds=new Set(section.questions.filter((q)=>q.questionId).map((q)=>q.questionId as string))
         return <section className="test-section-editor" key={sectionIndex}>
           <div className="test-section-heading"><strong>Section {sectionIndex+1}</strong><button type="button" className="admin-danger-button" disabled={form.sections.length===1} onClick={()=>setForm((x)=>x&&({...x,sections:x.sections.filter((_,i)=>i!==sectionIndex)}))}>Remove section</button></div>
           <div className="admin-form-grid">
@@ -226,7 +227,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
             <label className="form-field"><span>Section duration (optional)</span><input type="number" min={1} value={section.durationMinutes} onChange={(e)=>patchSection(sectionIndex,{durationMinutes:e.target.value})}/></label>
             <label className="form-field admin-field-wide"><span>Section instructions</span><input value={section.instructions} onChange={(e)=>patchSection(sectionIndex,{instructions:e.target.value})}/></label>
           </div>
-          <div className="test-question-layout"><div className="test-selected-questions"><span className="test-builder-label">Selected questions</span>{!section.questions.length&&<p className="admin-empty">No questions selected.</p>}{section.questions.map((placement,qIndex)=>{const q=allBank.find((item)=>item.id===placement.questionId);return <article key={placement.questionId}><div><strong><MathContent content={q?.prompt??'Question'}/></strong><small>{q?`${humanize(q.type)} · ${q.source==='pyq'?`PYQ ${q.sourceYear??''}${q.sourceLabel?` · ${q.sourceLabel}`:''}`:'Original'}`:''}</small></div><label><span>Marks</span><input type="number" min="0.01" step="0.01" value={placement.marks} onChange={(e)=>patchQuestion(sectionIndex,qIndex,{marks:e.target.value})}/></label><label><span>Negative</span><input type="number" min="0" step="0.01" value={placement.negativeMarks} onChange={(e)=>patchQuestion(sectionIndex,qIndex,{negativeMarks:e.target.value})}/></label><button type="button" className="admin-danger-button" onClick={()=>patchSection(sectionIndex,{questions:section.questions.filter((_,i)=>i!==qIndex)})}>Remove</button></article>})}</div>
+          <div className="test-question-layout"><div className="test-selected-questions"><span className="test-builder-label">Selected questions</span>{!section.questions.length&&<p className="admin-empty">No questions selected.</p>}{section.questions.map((placement,qIndex)=>{const q=allBank.find((item)=>item.id===placement.questionId);const extra=placement.testOnlyQuestion;return <article key={placement.questionId??`extra-${qIndex}`}><div><strong><MathContent content={extra?.prompt??q?.prompt??'Question'}/></strong><small>{extra?`${humanize(extra.type)} · Test-only question`:q?`${humanize(q.type)} · ${q.source==='pyq'?`PYQ ${q.sourceYear??''}${q.sourceLabel?` · ${q.sourceLabel}`:''}`:'Original'}`:''}</small></div><label><span>Marks</span><input type="number" min="0.01" step="0.01" value={placement.marks} onChange={(e)=>patchQuestion(sectionIndex,qIndex,{marks:e.target.value})}/></label><label><span>Negative</span><input type="number" min="0" step="0.01" value={placement.negativeMarks} onChange={(e)=>patchQuestion(sectionIndex,qIndex,{negativeMarks:e.target.value})}/></label><button type="button" className="admin-danger-button" onClick={()=>patchSection(sectionIndex,{questions:section.questions.filter((_,i)=>i!==qIndex)})}>Remove</button></article>})}</div>
           <div className="test-question-bank"><div className="test-section-heading"><span className="test-builder-label">Question bank</span><button type="button" className="admin-text-button" onClick={()=>openInlineQuestion(sectionIndex)}>+ Create question</button></div>{bank.filter((q)=>!selectedIds.has(q.id)).map((q)=><button type="button" className="test-question-choice" key={q.id} onClick={()=>addQuestion(sectionIndex,q)}><strong><MathContent content={q.prompt}/></strong><small>{humanize(q.type)} · {q.marks} marks · {q.source==='pyq'?`PYQ ${q.sourceYear??''}${q.sourceLabel?` · ${q.sourceLabel}`:''}`:'Original'}</small><span>+ Add</span></button>)}</div></div>
           {inlineQuestion?.sectionIndex===sectionIndex&&<div className="inline-question-editor admin-panel">
             <div className="admin-form-subheading"><strong>Create question · saved as draft</strong><button type="button" className="admin-text-button" onClick={()=>setInlineQuestion(null)}>Close</button></div>
@@ -247,7 +248,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
               {inlineQuestion.type==='short_text'&&<label className="form-field admin-field-wide"><span>Expected answer</span><textarea rows={3} value={inlineQuestion.answerText} onChange={(e)=>setInlineQuestion((current)=>current&&({...current,answerText:e.target.value}))}/></label>}
               <label className="form-field admin-field-wide"><span>Explanation (optional)</span><textarea rows={3} maxLength={12000} value={inlineQuestion.explanation} onChange={(e)=>setInlineQuestion((current)=>current&&({...current,explanation:e.target.value}))}/></label>
             </div>
-            <div className="admin-form-actions"><button type="button" className="button button-small" disabled={saving} onClick={()=>void saveInlineQuestion()}>{saving?'Saving…':'Save and add to section'}</button></div>
+            <div className="admin-form-actions"><button type="button" className="button button-small" disabled={saving} onClick={()=>void saveInlineQuestion()}>{saving?'Adding…':'Add to this test'}</button></div>
           </div>}
         </section>
       })}</div>

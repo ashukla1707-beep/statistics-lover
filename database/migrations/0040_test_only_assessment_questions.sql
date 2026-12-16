@@ -121,7 +121,8 @@ alter table public.assessment_attempt_questions
   add column source_kind text not null default 'question_bank',
   add column explanation text;
 alter table public.assessment_attempt_questions
-  add constraint assessment_attempt_questions_source_kind_check check (source_kind in ('question_bank','test_only'));
+  add constraint assessment_attempt_questions_source_kind_check check (source_kind in ('question_bank','test_only')),
+  add constraint assessment_attempt_questions_explanation_length check (explanation is null or char_length(explanation) <= 12000);
 
 create or replace function private.start_assessment_attempt(target_schedule uuid)
 returns uuid language plpgsql security definer set search_path='' as $$

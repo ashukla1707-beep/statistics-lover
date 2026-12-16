@@ -86,7 +86,7 @@ export async function listManagedTests(batchId:string):Promise<ManagedTest[]>{
 }
 
 function validateTestInput(input:{
-  batchId:string;scope:AssessmentTestScope;subjectId:string|null;title:string;durationMinutes:number|null;maxAttempts:number;
+  batchId:string;scope:AssessmentTestScope;subjectId:string|null;title:string;status:AssessmentTestStatus;durationMinutes:number|null;maxAttempts:number;
   sections:Array<{subjectId:string;title:string;durationMinutes:number|null;questions:Array<{questionId:string|null;testOnlyQuestion:TestOnlyQuestion|null;marks:number;negativeMarks:number}>}>
 }){
   if(!input.batchId)throw new Error('Select a batch before saving the test.')

@@ -1,5 +1,7 @@
 import { useEffect,useState } from 'react'
 import { BackLink } from '../../components/ui/BackLink'
+import { ScoreTrendChart } from '../../components/charts/ScoreTrendChart'
+import '../../styles/score-trend-chart.css'
 import { listManagedBatches,listManagedCourses,type ManagedBatch,type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
 import { loadAssessmentTestAnalytics,type TestAnalytics } from './assessmentAnalyticsService'
@@ -33,6 +35,8 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
   useEffect(()=>{let active=true;void listManagedCourses().then(async rows=>{if(!active)return;setCourses(rows);if(rows[0])await chooseCourse(rows[0].id,rows)}).catch(e=>active&&setError(errorMessage(e))).finally(()=>active&&setLoading(false));return()=>{active=false}},[])
 
   const selectedTest=tests.find((test)=>test.id===testId)??null
+  const trendAttempts=analytics?[...analytics.recentAttempts].reverse().slice(-8):[]
+  const trendPoints=trendAttempts.map((attempt)=>({label:'Attempt '+attempt.attemptNumber,percentage:attempt.percentage}))
   return <section className="admin-page assessment-analytics-page"><div className="container admin-shell">
     {teacherMode?<div className="teacher-mode-nav"><BackLink to="/teacher">Teacher workspace</BackLink><span>Assignment-scoped analytics</span></div>:<AdminSubnav active="analytics"/>}
     <header className="admin-page-heading"><div><span className="eyebrow">Assessment intelligence</span><h1>Performance Analytics</h1><p>Review test performance from finalized attempt snapshots, including question accuracy and recent student attempts.</p></div></header>
@@ -50,6 +54,7 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
         <article><span>Highest</span><strong>{pct(analytics.summary.highestPercentage)}</strong><small>Best attempt</small></article>
         <article><span>Lowest</span><strong>{pct(analytics.summary.lowestPercentage)}</strong><small>Lowest scored attempt</small></article>
       </section>
+      {trendPoints.length>0&&<section className="admin-panel analytics-trend-panel"><div className="admin-panel-heading compact"><div><span>Progress over time</span><h2>Recent score trend</h2></div></div><ScoreTrendChart points={trendPoints} description={'Last '+trendPoints.length+' scored attempts, shown oldest to newest. The chart uses the recent-attempt sample.'}/></section>}
       <section className="admin-panel analytics-question-panel"><div className="admin-panel-heading compact"><div><span>Question analysis</span><h2>{selectedTest.title}</h2></div></div>
         {!analytics.questions.length?<p className="admin-empty">No scored question data yet.</p>:<div className="analytics-question-table"><div className="analytics-table-head"><span>Question</span><span>Accuracy</span><span>Answered</span><span>Avg marks</span></div>{analytics.questions.map((q)=><article key={q.questionId}><div><strong>{q.prompt}</strong><small>{humanize(q.type)} · {q.marks} marks</small></div><div className="analytics-accuracy"><span>{pct(q.accuracyPercentage)}</span><div><i style={{width:`${Math.max(0,Math.min(100,q.accuracyPercentage))}%`}} /></div></div><span>{q.answered}/{q.attempts}</span><span>{q.averageAwarded}</span></article>)}</div>}
       </section>

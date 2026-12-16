@@ -71,12 +71,34 @@ export async function listManagedQuestions(subjectId:string):Promise<ManagedQues
   })
 }
 
+function validateQuestionInput(input:{
+  subjectId:string;type:AssessmentQuestionType;source:AssessmentQuestionSource;sourceLabel:string;sourceYear:number|null;
+  prompt:string;explanation:string;marks:number;negativeMarks:number;options:Array<{text:string;position:number;isCorrect:boolean}>;
+  answerText:string;numericAnswer:number|null;numericTolerance:number
+}){
+  if(!input.subjectId)throw new Error('Select a subject for this question.')
+  if(input.prompt.trim().length<2||input.prompt.length>10000)throw new Error('Question must contain between 2 and 10000 characters.')
+  if(input.explanation.length>12000)throw new Error('Explanation cannot exceed 12000 characters.')
+  if(!Number.isFinite(input.marks)||input.marks<=0||!Number.isFinite(input.negativeMarks)||input.negativeMarks<0||input.negativeMarks>input.marks)throw new Error('Marks must be positive and negative marks cannot exceed the marks.')
+  if(input.source==='pyq'&&input.sourceYear!==null&&(!Number.isInteger(input.sourceYear)||input.sourceYear<1900||input.sourceYear>2200))throw new Error('Enter a valid PYQ year between 1900 and 2200.')
+  if(input.sourceLabel.length>180)throw new Error('Source label cannot exceed 180 characters.')
+  if(input.type==='single_choice'||input.type==='multiple_choice'){
+    if(input.options.length<2||input.options.length>1000||input.options.some(o=>!o.text.trim()||o.text.length>5000))throw new Error('Choice questions need 2–1000 valid options.')
+    const correct=input.options.filter(o=>o.isCorrect).length
+    if(correct<1||(input.type==='single_choice'&&correct!==1))throw new Error(input.type==='single_choice'?'Single-choice questions need exactly one correct option.':'Multiple-choice questions need at least one correct option.')
+  }else if(input.type==='numeric'){
+    if(input.numericAnswer===null||!Number.isFinite(input.numericAnswer)||!Number.isFinite(input.numericTolerance)||input.numericTolerance<0)throw new Error('Enter a valid numeric answer and non-negative tolerance.')
+  }else if(input.type==='short_text'&&!input.answerText.trim())throw new Error('Enter the expected text answer.')
+  if(input.answerText.length>5000)throw new Error('Expected answer cannot exceed 5000 characters.')
+}
+
 export async function saveManagedQuestion(input:{
   id:string|null;subjectId:string;moduleId:string|null;lectureId:string|null;type:AssessmentQuestionType
   difficulty:AssessmentDifficulty;source:AssessmentQuestionSource;sourceLabel:string;sourceYear:number|null
   prompt:string;explanation:string;marks:number;negativeMarks:number;status:AssessmentQuestionStatus
   options:Array<{text:string;position:number;isCorrect:boolean}>;answerText:string;numericAnswer:number|null;numericTolerance:number
 }){
+  validateQuestionInput(input)
   const {data,error}=await requireSupabase().rpc('save_assessment_question',{
     target_question:input.id,target_subject:input.subjectId,target_module:input.moduleId,target_lecture:input.lectureId,
     target_type:input.type,target_difficulty:input.difficulty,target_source:input.source,target_source_label:input.sourceLabel.trim()||null,

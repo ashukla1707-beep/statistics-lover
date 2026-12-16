@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { MathContent } from '../../components/math/MathContent'
 import { requireSupabase } from '../../services/supabase/client'
 import { saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
+import '../../styles/question-image-import.css'
 
 type ExtractedOption={text:string;is_correct:boolean}
 type ExtractedQuestion={question_type:AssessmentQuestionType;prompt:string;options:ExtractedOption[];answer_text:string|null;numeric_answer:number|null;explanation:string;confidence:number;review_note:string}

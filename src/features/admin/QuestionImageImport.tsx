@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { createWorker } from 'tesseract.js'
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { MathContent } from '../../components/math/MathContent'
 import { saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
 import '../../styles/question-image-import.css'
@@ -52,7 +53,7 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
    return{text:result.data.text,confidence:(result.data.confidence??45)/100}
   }
   const pdfjs=await import('pdfjs-dist')
-  pdfjs.GlobalWorkerOptions.workerSrc=new URL('pdfjs-dist/build/pdf.worker.min.mjs',import.meta.url).toString()
+  pdfjs.GlobalWorkerOptions.workerSrc=pdfWorkerUrl
   const document=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise
   if(document.numPages>MAX_PDF_PAGES)throw new Error('This PDF has '+document.numPages+' pages. Please split it into files of '+MAX_PDF_PAGES+' pages or fewer.')
   const pageTexts:string[]=[];let totalConfidence=0
@@ -124,6 +125,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
    {questions.map((q,index)=><article className="question-extraction-card" key={index}>
     <div className="question-tags"><span>Question {index+1}</span><span>{q.question_type.replaceAll('_',' ')}</span>{q.saved&&<span>Imported</span>}<span>OCR confidence {Math.round(q.confidence*100)}%</span></div>
     {q.review_note&&<p className="question-review-warning">{q.review_note}</p>}
+    <label className="form-field"><span>Question type</span><select value={q.question_type} onChange={e=>patch(index,{question_type:e.target.value as AssessmentQuestionType})}><option value="single_choice">Single choice</option><option value="multiple_choice">Multiple choice</option><option value="numeric">Numeric</option><option value="short_text">Short text</option></select></label>
     <label className="form-field"><span>Question text (correct OCR and formulas here)</span><textarea rows={4} value={q.prompt} onChange={e=>patch(index,{prompt:e.target.value})}/></label>
     <div className="math-preview"><span className="math-preview-label">Math preview</span><MathContent content={q.prompt}/></div>
     {(q.question_type==='single_choice'||q.question_type==='multiple_choice')&&<div className="question-options-editor">{q.options.map((o,oi)=><div className="question-option-draft" key={oi}><label><input type={q.question_type==='single_choice'?'radio':'checkbox'} name={'extracted-correct-'+index} checked={o.is_correct} onChange={()=>patch(index,{options:q.options.map((option,i)=>({...option,is_correct:q.question_type==='single_choice'?i===oi:(i===oi?!option.is_correct:option.is_correct)}))})}/><span>Correct answer</span></label><input value={o.text} onChange={e=>patch(index,{options:q.options.map((option,i)=>i===oi?{...option,text:e.target.value}:option)})}/></div>)}</div>}

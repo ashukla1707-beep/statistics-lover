@@ -6,7 +6,7 @@ import { AdminSubnav } from './AdminSubnav'
 import { MathContent } from '../../components/math/MathContent'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import { listManagedSubjects, type ManagedSubject } from './contentAdminService'
-import { listManagedQuestions, saveManagedQuestion, type ManagedQuestion, type AssessmentQuestionType } from './questionBankService'
+import { listManagedQuestions, type ManagedQuestion, type AssessmentQuestionType } from './questionBankService'
 import { deleteManagedTest, listManagedTests, saveManagedTest, type AssessmentTestScope, type AssessmentTestStatus, type ManagedTest, type TestOnlyQuestion } from './testBuilderService'
 import { AssessmentPrintDocument, type AssessmentPrintMode } from './AssessmentPrintDocument'
 import '../../styles/assessment-print.css'
@@ -161,18 +161,6 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
     if(inlineQuestion.type==='short_text'&&!inlineQuestion.answerText.trim()){setError('Enter the expected answer.');return}
     setSaving(true);setError(null);setNotice(null)
     try{
-      const id=await saveManagedQuestion({
-        id:null,subjectId:section.subjectId,moduleId:null,lectureId:null,type:inlineQuestion.type,difficulty:'medium',
-        source:'original',sourceLabel:'',sourceYear:null,prompt,explanation:inlineQuestion.explanation,
-        marks:Number(inlineQuestion.marks),negativeMarks:0,status:'draft',options,
-        answerText:inlineQuestion.type==='short_text'?inlineQuestion.answerText:'',
-        numericAnswer:inlineQuestion.type==='numeric'?Number(inlineQuestion.numericAnswer):null,
-        numericTolerance:inlineQuestion.type==='numeric'?Number(inlineQuestion.numericTolerance||0):0,
-      })
-      const refreshed=await listManagedQuestions(section.subjectId)
-      const saved=refreshed.find((question)=>question.id===id)
-      setBanks((current)=>({...current,[section.subjectId]:refreshed.filter((question)=>question.status!=='archived')}))
-      if(!saved)throw new Error('The question was saved, but it could not be reloaded into the test builder.')
       const extra:TestOnlyQuestion={type:inlineQuestion.type,prompt,explanation:inlineQuestion.explanation.trim(),options:options.map((o)=>({text:o.text,position:o.position,isCorrect:o.isCorrect})),answerText:inlineQuestion.type==='short_text'?inlineQuestion.answerText.trim():'',numericAnswer:inlineQuestion.type==='numeric'?Number(inlineQuestion.numericAnswer):null,numericTolerance:inlineQuestion.type==='numeric'?Number(inlineQuestion.numericTolerance||0):0}
       setForm((current)=>current?({...current,sections:current.sections.map((s,i)=>i===inlineQuestion.sectionIndex?({...s,questions:[...s.questions,{questionId:null,testOnlyQuestion:extra,marks:inlineQuestion.marks,negativeMarks:'0'}]}):s)}):current)
       setInlineQuestion(null)

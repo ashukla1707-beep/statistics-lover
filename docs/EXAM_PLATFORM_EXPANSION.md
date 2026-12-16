@@ -62,4 +62,4 @@ Build a first-party examination workflow inspired by common online exam platform
 - The inspected question/test schema and save RPCs do not show a fixed 10-question cap. Question Bank uses pagination (20 per page), which is not a storage limit. Continue tracing the actual reported 10-question behavior through the remaining UI and database paths before changing constraints.
 - Existing attempt snapshots preserve question prompt and options, so rich mathematical content must be included in snapshots to ensure old attempts remain immutable and render consistently.
 - The current web package does not yet declare a math-rendering dependency. Select and lock a compatible renderer before implementing rendered previews; do not rely on a fragile browser CDN.
-- AI image extraction and generation require a server-side provider configuration. The provider key must be configured directly as a Supabase Edge Function secret when that phase is ready.
+- PDF/image question extraction is browser-local and does not require a provider API key, Storage bucket, Edge Function or database migration.

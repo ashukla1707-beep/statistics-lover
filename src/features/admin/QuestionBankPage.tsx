@@ -9,6 +9,7 @@ import { listManagedLectures, listManagedModules, listManagedSubjects, type Mana
 import { deleteManagedQuestion, listManagedQuestions, saveManagedQuestion, type AssessmentDifficulty, type AssessmentQuestionSource, type AssessmentQuestionStatus, type AssessmentQuestionType, type ManagedQuestion } from './questionBankService'
 
 type OptionDraft={text:string;isCorrect:boolean}
+type ImportRow={row:number;type:AssessmentQuestionType;prompt:string;explanation:string;marks:number;difficulty:AssessmentDifficulty;options:OptionDraft[];answerText:string;numericAnswer:number|null;valid:boolean;issue:string}
 type FormState={
   id:string|null;subjectId:string;moduleId:string|null;lectureId:string|null;type:AssessmentQuestionType;difficulty:AssessmentDifficulty
   source:AssessmentQuestionSource;sourceLabel:string;sourceYear:string;prompt:string;explanation:string;marks:string;negativeMarks:string
@@ -40,6 +41,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
   const [courseId,setCourseId]=useState(''),[batchId,setBatchId]=useState(''),[subjectId,setSubjectId]=useState(''),[moduleId,setModuleId]=useState(''),[lectureId,setLectureId]=useState('')
   const [typeFilter,setTypeFilter]=useState<'all'|AssessmentQuestionType>('all'),[sourceFilter,setSourceFilter]=useState<'all'|AssessmentQuestionSource>('all'),[questionQuery,setQuestionQuery]=useState('')
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null)
+  const [importRows,setImportRows]=useState<ImportRow[]|null>(null),[importName,setImportName]=useState('')
 
   const visible=useMemo(()=>{const query=questionQuery.trim().toLowerCase();return questions.filter((q)=>(!moduleId||q.moduleId===moduleId||q.moduleId===null)&&(!lectureId||q.lectureId===lectureId||q.lectureId===null)&&(typeFilter==='all'||q.type===typeFilter)&&(sourceFilter==='all'||q.source===sourceFilter)&&(!query||[q.prompt,q.explanation??'',q.sourceLabel??'',q.sourceYear?.toString()??''].some((value)=>value.toLowerCase().includes(query))))},[questions,moduleId,lectureId,typeFilter,sourceFilter,questionQuery])
   const questionPager=useCollectionPagination(visible,20,`${subjectId}|${moduleId}|${lectureId}|${typeFilter}|${sourceFilter}|${questionQuery}`)
@@ -64,6 +66,82 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
       return{...current,options}
     })
   }
+
+  function parseCsv(text:string):string[][]{
+    const rows:string[][]=[];let row:string[]=[];let cell='';let quoted=false
+    for(let i=0;i<text.length;i++){
+      const ch=text[i]
+      if(quoted){if(ch==='"'&&text[i+1]==='"'){cell+='"';i++}else if(ch==='"')quoted=false;else cell+=ch}
+      else if(ch==='"')quoted=true
+      else if(ch===','){row.push(cell);cell=''}
+      else if(ch==='\n'){row.push(cell);if(row.some((v)=>v.trim()))rows.push(row);row=[];cell=''}
+      else if(ch!=='\r')cell+=ch
+    }
+    if(quoted)throw new Error('CSV contains an unclosed quoted field.')
+    row.push(cell);if(row.some((v)=>v.trim()))rows.push(row)
+    return rows
+  }
+  async function readImportFile(file:File){
+    setError(null);setNotice(null);setImportRows(null);setImportName(file.name)
+    try{
+      if(!file.name.toLowerCase().endsWith('.csv'))throw new Error('For this first import release, please upload a CSV file.')
+      if(file.size>5*1024*1024)throw new Error('CSV must be 5 MB or smaller.')
+      const matrix=parseCsv(await file.text())
+      if(matrix.length<2)throw new Error('CSV must include a header row and at least one question.')
+      const headers=matrix[0].map((h)=>h.trim().toLowerCase())
+      const required=['type','prompt','options','correct_answer']
+      const missing=required.filter((h)=>!headers.includes(h))
+      if(missing.length)throw new Error('Missing required CSV columns: '+missing.join(', '))
+      if(matrix.length-1>200)throw new Error('Import is limited to 200 questions per batch. Split the file into smaller CSV files.')
+      const column=(row:string[],name:string)=>row[headers.indexOf(name)]?.trim()??''
+      const parsed=matrix.slice(1).map((values,index)=>{
+        const rawType=column(values,'type').toLowerCase().replaceAll(' ','_')
+        const type=types.includes(rawType as AssessmentQuestionType)?rawType as AssessmentQuestionType:'single_choice'
+        const prompt=column(values,'prompt')
+        const answer=column(values,'correct_answer')
+        const optionsText=column(values,'options')
+        const options=optionsText?optionsText.split('|').map((text)=>({text:text.trim(),isCorrect:text.trim()===answer})).filter((o)=>o.text):[]
+        const marksText=column(values,'marks')||'1',marks=Number(marksText)
+        const difficultyRaw=column(values,'difficulty').toLowerCase()
+        const difficulty=difficulties.includes(difficultyRaw as AssessmentDifficulty)?difficultyRaw as AssessmentDifficulty:'medium'
+        let issue=''
+        if(!types.includes(rawType as AssessmentQuestionType))issue='Unsupported question type.'
+        else if(prompt.length<2||prompt.length>10000)issue='Question must be 2–10,000 characters.'
+        else if(!Number.isFinite(marks)||marks<=0)issue='Marks must be a positive number.'
+        else if(type==='single_choice'||type==='multiple_choice'){
+          if(options.length<2)issue='Add at least two pipe-separated options.'
+          else if(!options.some((o)=>o.isCorrect))issue='Correct answer must exactly match one option.'
+          else if(type==='single_choice'&&options.filter((o)=>o.isCorrect).length!==1)issue='Single-choice questions need exactly one correct option.'
+        }else if(type==='numeric'&&!Number.isFinite(Number(answer)))issue='Correct answer must be numeric.'
+        else if(type==='short_text'&&!answer)issue='Enter a correct answer.'
+        return{row:index+2,type,prompt,explanation:column(values,'explanation'),marks,difficulty,options,answerText:type==='short_text'?answer:'',numericAnswer:type==='numeric'?Number(answer):null,valid:!issue,issue}
+      })
+      setImportRows(parsed)
+      if(!parsed.some((r)=>r.valid))setError('No valid questions found. Fix the CSV and upload it again.')
+    }catch(e){setError(errorMessage(e))}
+  }
+  async function importQuestions(){
+    if(!subjectId||!importRows)return
+    const validRows=importRows.filter((row)=>row.valid)
+    if(!validRows.length)return
+    setSaving(true);setError(null);setNotice(null)
+    let saved=0;const failed:number[]=[]
+    for(const row of validRows){
+      try{
+        await saveManagedQuestion({id:null,subjectId,moduleId:moduleId||null,lectureId:lectureId||null,type:row.type,
+          difficulty:row.difficulty,source:'original',sourceLabel:'',sourceYear:null,prompt:row.prompt,explanation:row.explanation,
+          marks:row.marks,negativeMarks:0,status:'draft',options:row.options.map((o,position)=>({...o,position})),
+          answerText:row.answerText,numericAnswer:row.numericAnswer,numericTolerance:0})
+        saved++
+      }catch{failed.push(row.row)}
+    }
+    try{await refresh(subjectId)}catch(e){setError(errorMessage(e))}
+    setSaving(false)
+    setNotice(\`Imported \${saved} question(s) as drafts. \${failed.length} failed.\`)
+    if(failed.length)setError('Could not import CSV row(s): '+failed.join(', ')+'. Correct these rows and retry.')
+    else{setImportRows(null);setImportName('')}
+  }
+
   async function save(e:FormEvent){
     e.preventDefault();if(!form)return
     setSaving(true);setError(null);setNotice(null)
@@ -81,6 +159,15 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
     {teacherMode?<div className="teacher-mode-nav"><BackLink to="/teacher">Teacher workspace</BackLink><span>Subject-scoped access</span></div>:<AdminSubnav active="questions"/>}
     <header className="admin-page-heading"><div><span className="eyebrow">Assessment foundation</span><h1>Question Bank</h1><p>Create reusable questions and protected answer keys. Correct answers never flow through the student-facing tables.</p></div></header>
     {error&&<div className="admin-alert admin-alert-error">{error}</div>}{notice&&<div className="admin-alert admin-alert-success">{notice}</div>}
+    <section className="admin-panel question-import-panel">
+      <div className="admin-panel-heading compact"><div><span>Bulk import</span><h2>Import questions from CSV</h2><p>Upload a CSV with one question per row. Imported questions are always saved as drafts.</p></div></div>
+      <p className="admin-help-text">Required columns: <code>type</code>, <code>prompt</code>, <code>options</code>, <code>correct_answer</code>. Optional: <code>explanation</code>, <code>marks</code>, <code>difficulty</code>. Separate multiple-choice options with |. Types: single_choice, multiple_choice, numeric, short_text.</p>
+      <label className="form-field"><span>Choose CSV file (max 5 MB, 200 rows)</span><input type="file" accept=".csv,text/csv" disabled={!subjectId||saving} onChange={(e)=>{const file=e.target.files?.[0];if(file)void readImportFile(file);e.currentTarget.value=''}}/></label>
+      {importRows&&<div className="question-import-preview"><div className="admin-form-subheading"><strong>{importName}</strong><span>{importRows.filter((r)=>r.valid).length} valid · {importRows.filter((r)=>!r.valid).length} need attention</span></div>
+        <div className="question-import-rows">{importRows.map((row)=><div className="question-import-row" key={row.row}><div><strong>Row {row.row} · {humanize(row.type)}</strong><p>{row.prompt||'Missing question text'}</p></div><span className={row.valid?'question-import-valid':'question-import-invalid'}>{row.valid?'Ready':row.issue}</span></div>)}</div>
+        <div className="admin-form-actions"><button type="button" className="button button-small" disabled={saving||!importRows.some((r)=>r.valid)} onClick={()=>void importQuestions()}>{saving?'Importing…':\`Import \${importRows.filter((r)=>r.valid).length} valid questions\`}</button><button type="button" className="admin-text-button" disabled={saving} onClick={()=>{setImportRows(null);setImportName('')}}>Cancel</button></div>
+      </div>}
+    </section>
     <div className="question-context-grid">
       <label className="form-field"><span>Course</span><select value={courseId} disabled={loading||!courses.length} onChange={(e)=>void chooseCourse(e.target.value)}>{courses.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
       <label className="form-field"><span>Batch</span><select value={batchId} disabled={!batches.length} onChange={(e)=>void chooseBatch(e.target.value)}>{batches.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>

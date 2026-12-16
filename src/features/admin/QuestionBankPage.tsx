@@ -5,6 +5,7 @@ import { listManagedBatches, listManagedCourses, type ManagedBatch, type Managed
 import { AdminSubnav } from './AdminSubnav'
 import { MathContent } from '../../components/math/MathContent'
 import '../../styles/question-import.css'
+import { QuestionImageImport } from './QuestionImageImport'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import { listManagedLectures, listManagedModules, listManagedSubjects, type ManagedLecture, type ManagedModule, type ManagedSubject } from './contentAdminService'
 import { deleteManagedQuestion, listManagedQuestions, saveManagedQuestion, type AssessmentDifficulty, type AssessmentQuestionSource, type AssessmentQuestionStatus, type AssessmentQuestionType, type ManagedQuestion } from './questionBankService'
@@ -170,6 +171,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
         <div className="admin-form-actions"><button type="button" className="button button-small" disabled={saving||!importRows.some((r)=>r.valid)} onClick={()=>void importQuestions()}>{saving?'Importing…':`Import \${importRows.filter((r)=>r.valid).length} valid questions`}</button><button type="button" className="admin-text-button" disabled={saving} onClick={()=>{setImportRows(null);setImportName('')}}>Cancel</button></div>
       </div>}
     </section>
+    {subjectId&&identity?.userId&&identity.roles.some((role)=>['teacher','content_manager','admin','owner'].includes(role))&&<QuestionImageImport subjectId={subjectId} moduleId={moduleId||null} lectureId={lectureId||null} userId={identity.userId} onSaved={()=>refresh(subjectId)}/>}
     <div className="question-context-grid">
       <label className="form-field"><span>Course</span><select value={courseId} disabled={loading||!courses.length} onChange={(e)=>void chooseCourse(e.target.value)}>{courses.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
       <label className="form-field"><span>Batch</span><select value={batchId} disabled={!batches.length} onChange={(e)=>void chooseBatch(e.target.value)}>{batches.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>

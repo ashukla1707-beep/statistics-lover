@@ -38,9 +38,9 @@ Build a first-party examination workflow inspired by common online exam platform
 1. **Foundation:** audit existing assessment flows and constraints; introduce a shared mathematical-content model/rendering approach; verify there is no database question-count cap; improve manual authoring.
 2. **Inline test authoring and import:** create/edit questions from Test Builder; bulk import with validation and deduplication.
 3. **Image extraction:** upload printed/handwritten source images or PDFs, extract text/math, preserve originals, and provide a review queue.
-4. **AI generation:** generate question drafts with strict schema validation and human approval.
+4. **AI generation:** generation UI and authenticated Edge Function added on the feature branch; provider setup, runtime validation and end-to-end testing remain pending. Output is editable, duplicate-checked and saved as drafts only.
 5. **Student exam UX:** strengthen question palette, review states, autosave/resume and mathematical rendering.
-6. **Analytics:** extend attempt analytics to topic-level insights and time-based metrics where the data supports them.
+6. **Analytics:** existing released-result and question-level analytics extended with chronological score trends for student and staff views, using existing RPC data. Module-level insights and timing metrics remain future work where snapshot data supports them.
 7. **PDF output:** export papers, keys and solutions with stable equation layout.
 
 ## Technical and safety boundaries

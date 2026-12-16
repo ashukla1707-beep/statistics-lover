@@ -71,7 +71,7 @@ export async function listManagedTests(batchId:string):Promise<ManagedTest[]>{
   const qMap=new Map(((qData??[]) as QRow[]).map((q)=>[q.id,q]))
   const placementMap=new Map<string,ManagedTestQuestion[]>()
   for(const p of placements){
-    const q=qMap.get(p.question_id)
+    const q=p.question_id?qMap.get(p.question_id):undefined
     const extra=p.test_only_question as any
     placementMap.set(p.section_id,[...(placementMap.get(p.section_id)??[]),{id:p.id,questionId:p.question_id,testOnlyQuestion:extra?{
       type:extra.question_type,prompt:extra.prompt,explanation:extra.explanation??'',options:(extra.options??[]).map((o:any,i:number)=>({text:o.text,position:o.position??i,isCorrect:Boolean(o.is_correct??o.isCorrect)})),

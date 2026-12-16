@@ -111,8 +111,23 @@ begin
        and tolerance_text !~ '^[+]?(0*([0-9]+([.][0-9]*)?|[.][0-9]+))([eE][+]?[0-9]+)?$' then
       raise exception 'Numeric tolerance must be a non-negative number';
     end if;
-    if tolerance_text is not null and tolerance_text::numeric < 0 then
-      raise exception 'Numeric tolerance cannot be negative';
+    if tolerance_text is not null then
+      begin
+        if tolerance_text::numeric < 0 then
+          raise exception 'Numeric tolerance cannot be negative';
+        end if;
+        perform numeric_answer_text::numeric;
+      exception
+        when numeric_value_out_of_range or invalid_text_representation then
+          raise exception 'Numeric answer or tolerance is outside the supported range';
+      end;
+    else
+      begin
+        perform numeric_answer_text::numeric;
+      exception
+        when numeric_value_out_of_range or invalid_text_representation then
+          raise exception 'Numeric answer is outside the supported range';
+      end;
     end if;
 
   elsif question_type = 'short_text' then

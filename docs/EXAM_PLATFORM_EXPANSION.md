@@ -17,10 +17,10 @@ Build a first-party examination workflow inspired by common online exam platform
 ### Import and AI authoring
 - Bulk import currently supports CSV, Excel (.xlsx) and Word (.docx) files with a preview, row-level validation and safe retry of only unsaved rows; legacy .xls/.doc and direct PDF table import remain unsupported. All imported questions are saved as drafts.
 - Image/PDF extraction for printed and handwritten questions.
+- AI question generation has been intentionally removed from scope; teachers create questions manually or import them from supported files.
 - Extract question text, options, tables and mathematical expressions; produce editable LaTeX.
 - Preserve original source images and extraction confidence/diagnostics for staff review.
 - Never auto-publish extracted/generated content. Require staff review and explicit save.
-- AI question generation from selected syllabus scope, topic, difficulty, question type and quantity, with editable output and duplicate checks.
 
 ### Test authoring and delivery
 - Compose tests from reusable bank questions or create new questions inline without leaving Test Builder.

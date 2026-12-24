@@ -32,6 +32,16 @@ const messageForShareError = (code: string | null) => {
 }
 
 function readSavedContext(userId: string, teacherMode: boolean): SavedQuestionContext {
+  try {
+    const raw = localStorage.getItem(`statistics-lover:question-import-context:v1:${userId}`)
+      ?? sessionStorage.getItem(`statistics-lover:question-import-context:v1:${userId}`)
+    if (raw) {
+      const parsed = JSON.parse(raw) as SavedQuestionContext
+      if (parsed?.userId === userId) return parsed
+    }
+  } catch {
+    // Fall back to the last Question Bank selection.
+  }
   const keys = teacherMode
     ? [
         `statistics-lover:question-bank:v1:${userId}:teacher`,
@@ -120,6 +130,15 @@ export function QuestionImportPage() {
     })()
     return () => { active = false }
   }, [identity?.userId, teacherMode])
+
+  useEffect(() => {
+    if (loading || !identity?.userId) return
+    const key = `statistics-lover:question-import-context:v1:${identity.userId}`
+    const snapshot: SavedQuestionContext = { userId: identity.userId, courseId, batchId, subjectId, moduleId, lectureId }
+    const serialized = JSON.stringify(snapshot)
+    try { localStorage.setItem(key, serialized) } catch { /* Session fallback below. */ }
+    try { sessionStorage.setItem(key, serialized) } catch { /* Storage may be unavailable in private browsing. */ }
+  }, [loading, identity?.userId, courseId, batchId, subjectId, moduleId, lectureId])
 
   async function chooseCourse(id: string) {
     setCourseId(id)

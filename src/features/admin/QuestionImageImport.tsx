@@ -65,8 +65,11 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
  }).filter(q=>q.prompt.length>=3).slice(0,100)
 }
 
+function isPdfSource(file:File){return file.type.toLowerCase()==='application/pdf'||/\\.pdf$/i.test(file.name)}
+function imageMimeType(file:File){const extension=file.name.toLowerCase().split('.').pop();return extension==='png'?'image/png':extension==='webp'?'image/webp':'image/jpeg'}
 async function canvasForImage(file:File):Promise<HTMLCanvasElement>{
- const bitmap=await createImageBitmap(file),scale=Math.min(2,2400/bitmap.width,2400/bitmap.height),canvas=document.createElement('canvas')
+ const imageBlob=file.type.startsWith('image/')?file:new Blob([file],{type:imageMimeType(file)})
+ const bitmap=await createImageBitmap(imageBlob),scale=Math.min(2,2400/bitmap.width,2400/bitmap.height),canvas=document.createElement('canvas')
  canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale))
  const context=canvas.getContext('2d');if(!context)throw new Error('Your browser could not prepare this image.')
  context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();return canvas
@@ -74,7 +77,7 @@ async function canvasForImage(file:File):Promise<HTMLCanvasElement>{
 async function extractFromFile(file:File,onProgress:(message:string)=>void,language:string):Promise<{text:string;confidence:number}>{
  const worker=await createWorker(language==='eng+hin'?['eng','hin']:language,1,{logger:event=>{if(event.status==='recognizing text')onProgress('Recognizing text… '+Math.round((event.progress??0)*100)+'%');else if(event.status==='loading language traineddata')onProgress('Downloading OCR language data…')}})
  try{
-  if(file.type!=='application/pdf'){
+  if(!isPdfSource(file)){
    onProgress('Preparing image…')
    const canvas=await canvasForImage(file),result=await worker.recognize(canvas)
    return{text:result.data.text,confidence:(result.data.confidence??45)/100}
@@ -110,12 +113,13 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  const fileRef=useRef<File|null>(null)
  const restoringRef=useRef(false)
  const localFileKey='question-image:'+subjectId+':'+(moduleId??'')+':'+(lectureId??'')
- const sharedImportId=new URLSearchParams(window.location.search).get('sharedImportId')
+ const sharedImportIdRef=useRef<string|null>(new URLSearchParams(window.location.search).get('sharedImportId'))
  useEffect(()=>{
   let active=true
   fileRef.current=null
   restoringRef.current=false
   setFile(null)
+  const sharedImportId=sharedImportIdRef.current
   const clearShareId=()=>{
    const url=new URL(window.location.href)
    url.searchParams.delete('sharedImportId')
@@ -167,7 +171,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
    window.removeEventListener('focus',restoreWhenResumed)
    document.removeEventListener('visibilitychange',restoreWhenResumed)
   }
- },[localFileKey,sharedImportId])
+ },[localFileKey])
  async function extract(){
   if(!file)return
   setBusy(true);setError('');setMessage('Preparing local OCR…')

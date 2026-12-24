@@ -13,7 +13,7 @@ const MAX_PDF_PAGES=30
 const ALLOWED=new Set(['application/pdf','image/jpeg','image/png','image/webp'])
 function isSupportedSourceFile(file:File):boolean{
  const mime=file.type.toLowerCase()
- const extensionAllowed=/\\.(pdf|jpe?g|png|webp)$/i.test(file.name)
+ const extensionAllowed=/\.(pdf|jpe?g|png|webp)$/i.test(file.name)
  return ALLOWED.has(mime)||extensionAllowed
 }
 const LOCAL_IMPORT_DB='statistics-lover-local-imports'

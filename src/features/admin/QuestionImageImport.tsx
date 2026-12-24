@@ -75,13 +75,21 @@ async function canvasForImage(file:File):Promise<HTMLCanvasElement>{
  context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();return canvas
 }
 async function extractFromFile(file:File,onProgress:(message:string)=>void,language:string):Promise<{text:string;confidence:number}>{
- const worker=await createWorker(language==='eng+hin'?['eng','hin']:language,1,{logger:event=>{if(event.status==='recognizing text')onProgress('Recognizing text… '+Math.round((event.progress??0)*100)+'%');else if(event.status==='loading language traineddata')onProgress('Downloading OCR language data…')}})
+ let worker:Awaited<ReturnType<typeof createWorker>>|null=null
+ const getOcrWorker=async()=>{
+  if(!worker)worker=await createWorker(language==='eng+hin'?['eng','hin']:language,1,{logger:event=>{
+   if(event.status==='recognizing text')onProgress('Recognizing text… '+Math.round((event.progress??0)*100)+'%')
+   else if(event.status==='loading language traineddata')onProgress('Downloading OCR language data…')
+  }})
+  return worker
+ }
  try{
   if(!isPdfSource(file)){
    onProgress('Preparing image…')
-   const canvas=await canvasForImage(file),result=await worker.recognize(canvas)
+   const canvas=await canvasForImage(file),result=await (await getOcrWorker()).recognize(canvas)
    return{text:result.data.text,confidence:(result.data.confidence??45)/100}
   }
+  onProgress('Opening PDF…')
   const pdfjs=await import('pdfjs-dist')
   pdfjs.GlobalWorkerOptions.workerSrc=pdfWorkerUrl
   const pdfDoc=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise
@@ -89,21 +97,23 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
   const pageTexts:string[]=[];let totalConfidence=0
   for(let pageNumber=1;pageNumber<=pdfDoc.numPages;pageNumber++){
    onProgress('Reading PDF page '+pageNumber+' of '+pdfDoc.numPages+'…')
-   const page=await pdfDoc.getPage(pageNumber),content=await page.getTextContent()
-   const items=content.items as Array<{str?:string;transform?:number[]}>
+   const page=await pdfDoc.getPage(pageNumber),textContent=await page.getTextContent()
+   const items=textContent.items as Array<{str?:string;transform?:number[]}>
    const lines=new Map<number,{x:number;text:string}[]>()
    for(const item of items){if(!item.str?.trim())continue;const y=Math.round(item.transform?.[5]??0),x=item.transform?.[4]??0;const line=lines.get(y)??[];line.push({x,text:item.str});lines.set(y,line)}
    const directText=Array.from(lines.entries()).sort((a,b)=>b[0]-a[0]).map(([,line])=>line.sort((a,b)=>a.x-b.x).map(part=>part.text).join(' ')).join('\n').trim()
-   if(directText.length>=45){pageTexts.push(directText);totalConfidence+=0.92}
-   else{
-    const viewport=page.getViewport({scale:1.8}),canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height)
-    const context=canvas.getContext('2d');if(!context)throw new Error('Could not render PDF page '+pageNumber+'.')
-    await page.render({canvas,viewport}).promise
-    const result=await worker.recognize(canvas);pageTexts.push(result.data.text);totalConfidence+=(result.data.confidence??40)/100;canvas.width=0;canvas.height=0
-   }
+   if(directText.length>=45){pageTexts.push(directText);totalConfidence+=0.98;continue}
+   onProgress('Scanning page '+pageNumber+' with OCR…')
+   const viewport=page.getViewport({scale:1.8}),canvas=document.createElement('canvas')
+   canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height)
+   const context=canvas.getContext('2d');if(!context)throw new Error('Could not render PDF page '+pageNumber+'.')
+   await page.render({canvas,viewport}).promise
+   const result=await (await getOcrWorker()).recognize(canvas)
+   pageTexts.push(result.data.text);totalConfidence+=(result.data.confidence??40)/100
+   canvas.width=0;canvas.height=0
   }
   return{text:pageTexts.join('\n\n'),confidence:totalConfidence/Math.max(1,pdfDoc.numPages)}
- }finally{await worker.terminate()}
+ }finally{if(worker)await worker.terminate()}
 }
 
 export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props){

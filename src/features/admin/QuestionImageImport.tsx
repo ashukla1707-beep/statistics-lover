@@ -110,29 +110,47 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  const fileRef=useRef<File|null>(null)
  const restoringRef=useRef(false)
  const localFileKey='question-image:'+subjectId+':'+(moduleId??'')+':'+(lectureId??'')
+ const sharedImportId=new URLSearchParams(window.location.search).get('sharedImportId')
  useEffect(()=>{
   let active=true
   fileRef.current=null
   restoringRef.current=false
   setFile(null)
+  const clearShareId=()=>{
+   const url=new URL(window.location.href)
+   url.searchParams.delete('sharedImportId')
+   window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash)
+  }
+  const applyRestoredFile=async(restored:File,source:'shared'|'local')=>{
+   if(!active)return
+   if(restored.size>MAX_FILE_BYTES||!isSupportedSourceFile(restored)){
+    setMessage('The received file is not supported. Choose a PDF, JPG, PNG or WebP file up to 20 MB.')
+    return
+   }
+   if(source==='shared'){
+    try{await storeLocalFile(localFileKey,restored);await removeLocalFile('shared:'+sharedImportId).catch(()=>undefined)}catch{
+     setError('The file arrived from Android Files, but local recovery could not be saved. You can still extract it now.')
+    }
+    clearShareId()
+   }
+   fileRef.current=restored
+   setFile(restored)
+   try{if(fileInputRef.current){const transfer=new DataTransfer();transfer.items.add(restored);fileInputRef.current.files=transfer.files}}catch{/* The File remains usable in component state if the browser blocks input restoration. */}
+   setMessage((source==='shared'?'Received from Android Files: ':'File restored from this device: ')+restored.name+'. Tap Extract questions to continue.')
+  }
   const restore=async()=>{
    if(fileRef.current||restoringRef.current)return
    restoringRef.current=true
    setFileRestoring(true)
    try{
-    const restored=await restoreLocalFile(localFileKey)
-    if(!active||!restored)return
-    if(restored.size>MAX_FILE_BYTES||!isSupportedSourceFile(restored)){
-     void removeLocalFile(localFileKey).catch(()=>undefined)
-     setMessage('The saved import file is no longer supported. Please choose it again.')
-     return
+    if(sharedImportId){
+     const shared=await restoreLocalFile('shared:'+sharedImportId)
+     if(shared){await applyRestoredFile(shared,'shared');return}
     }
-    fileRef.current=restored
-    setFile(restored)
-    try{if(fileInputRef.current){const transfer=new DataTransfer();transfer.items.add(restored);fileInputRef.current.files=transfer.files}}catch{/* The restored File remains usable even if this browser does not allow repopulating the picker. */}
-    setMessage('File restored from this device: '+restored.name+'. Tap Extract questions to continue.')
+    const restored=await restoreLocalFile(localFileKey)
+    if(restored)await applyRestoredFile(restored,'local')
    }catch{
-    if(active)setMessage('Could not restore the saved file from this device. Please choose the file again.')
+    if(active)setMessage('Could not restore the file from this device. Please share or choose the file again.')
    }finally{
     restoringRef.current=false
     if(active)setFileRestoring(false)
@@ -149,7 +167,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
    window.removeEventListener('focus',restoreWhenResumed)
    document.removeEventListener('visibilitychange',restoreWhenResumed)
   }
- },[localFileKey])
+ },[localFileKey,sharedImportId])
  async function extract(){
   if(!file)return
   setBusy(true);setError('');setMessage('Preparing local OCR…')

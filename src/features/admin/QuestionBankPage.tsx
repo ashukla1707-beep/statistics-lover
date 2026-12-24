@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { BackLink } from '../../components/ui/BackLink'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
 import { MathContent } from '../../components/math/MathContent'
 import '../../styles/question-import.css'
-import { QuestionImageImport } from './QuestionImageImport'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import { listManagedLectures, listManagedModules, listManagedSubjects, type ManagedLecture, type ManagedModule, type ManagedSubject } from './contentAdminService'
 import { deleteManagedQuestion, listManagedQuestions, saveManagedQuestion, type AssessmentDifficulty, type AssessmentQuestionSource, type AssessmentQuestionStatus, type AssessmentQuestionType, type ManagedQuestion } from './questionBankService'
@@ -250,7 +250,9 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
         <div className="admin-form-actions"><button type="button" className="button button-small" disabled={saving||!importRows.some((r)=>r.valid&&!r.saved)} onClick={()=>void importQuestions()}>{saving?'Importing…':'Import '+importRows.filter((r)=>r.valid&&!r.saved).length+' questions'}</button><button type="button" className="admin-text-button" disabled={saving} onClick={()=>{setImportRows(null);setImportName('')}}>Cancel</button></div>
       </div>}
     </section>
-    {subjectId&&identity?.userId&&identity.roles.some((role)=>['teacher','content_manager','admin','owner'].includes(role))&&<><QuestionImageImport subjectId={subjectId} moduleId={moduleId||null} lectureId={lectureId||null} onSaved={()=>refresh(subjectId)}/></>}
+    <section className="admin-panel question-import-entry">
+      <div className="admin-panel-heading compact"><div><span>PDF and image import</span><h2>Use the dedicated import workspace</h2><p>Choose a source file, extract its questions locally, review each answer, and save them to the selected subject.</p></div><Link to="/question-import" className="button button-small">Open import workspace</Link></div>
+    </section>
     <div className="question-context-grid">
       <label className="form-field"><span>Course</span><select value={courseId} disabled={loading||!courses.length} onChange={(e)=>void chooseCourse(e.target.value)}>{courses.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
       <label className="form-field"><span>Batch</span><select value={batchId} disabled={!batches.length} onChange={(e)=>void chooseBatch(e.target.value)}>{batches.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>

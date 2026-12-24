@@ -87,7 +87,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
         if(!active)return
         setCourses(rows)
         let saved:Partial<{courseId:string;batchId:string;subjectId:string;moduleId:string;lectureId:string;typeFilter:'all'|AssessmentQuestionType;sourceFilter:'all'|AssessmentQuestionSource;questionQuery:string;form:FormState|null;importRows:ImportRow[]|null;importName:string}>={}
-        try{const raw=localStorage.getItem(draftKey!);if(raw){const parsed=JSON.parse(raw);if(parsed?.version===1&&parsed?.userId===identity.userId)saved=parsed}}catch{/* Ignore unavailable or malformed local drafts. */}
+        try{const raw=localStorage.getItem(draftKey!)??sessionStorage.getItem(draftKey!);if(raw){const parsed=JSON.parse(raw);if(parsed?.version===1&&parsed?.userId===identity.userId)saved=parsed}}catch{/* Ignore unavailable or malformed local drafts. */}
         const course=rows.find(x=>x.id===saved.courseId)??rows[0]
         if(!course||!active)return
         setCourseId(course.id)
@@ -118,7 +118,21 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
   useEffect(()=>{
     if(loading||!draftKey||!identity?.userId)return
     const snapshot={version:1,userId:identity.userId,courseId,batchId,subjectId,moduleId,lectureId,typeFilter,sourceFilter,questionQuery,form,importRows,importName,updatedAt:Date.now()}
-    try{localStorage.setItem(draftKey,JSON.stringify(snapshot))}catch{/* Storage may be disabled or full; normal page use must continue. */}
+    const persistSnapshot=()=>{
+      const serialized=JSON.stringify(snapshot)
+      try{localStorage.setItem(draftKey,serialized)}catch{/* Fall back to session storage when persistent storage is unavailable. */}
+      try{sessionStorage.setItem(draftKey,serialized)}catch{/* The in-memory page state can still continue when storage is unavailable. */}
+    }
+    persistSnapshot()
+    const persistWhenHidden=()=>{if(document.visibilityState==='hidden')persistSnapshot()}
+    window.addEventListener('pagehide',persistSnapshot)
+    window.addEventListener('beforeunload',persistSnapshot)
+    document.addEventListener('visibilitychange',persistWhenHidden)
+    return()=>{
+      window.removeEventListener('pagehide',persistSnapshot)
+      window.removeEventListener('beforeunload',persistSnapshot)
+      document.removeEventListener('visibilitychange',persistWhenHidden)
+    }
   },[loading,draftKey,identity?.userId,courseId,batchId,subjectId,moduleId,lectureId,typeFilter,sourceFilter,questionQuery,form,importRows,importName])
 
   function changeType(type:AssessmentQuestionType){

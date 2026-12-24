@@ -11,6 +11,11 @@ type Props={subjectId:string;moduleId:string|null;lectureId:string|null;onSaved:
 const MAX_FILE_BYTES=20*1024*1024
 const MAX_PDF_PAGES=30
 const ALLOWED=new Set(['application/pdf','image/jpeg','image/png','image/webp'])
+function isSupportedSourceFile(file:File):boolean{
+ const mime=file.type.toLowerCase()
+ const extensionAllowed=/\\.(pdf|jpe?g|png|webp)$/i.test(file.name)
+ return ALLOWED.has(mime)||extensionAllowed
+}
 const LOCAL_IMPORT_DB='statistics-lover-local-imports'
 const LOCAL_IMPORT_STORE='files'
 function openLocalImportDb():Promise<IDBDatabase>{
@@ -102,20 +107,48 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  const [file,setFile]=useState<File|null>(null),[questions,setQuestions]=useState<ExtractedQuestion[]>([])
  const [busy,setBusy]=useState(false),[filePersisting,setFilePersisting]=useState(false),[fileRestoring,setFileRestoring]=useState(true),[message,setMessage]=useState(''),[error,setError]=useState(''),[language,setLanguage]=useState('eng')
  const fileInputRef=useRef<HTMLInputElement|null>(null)
+ const fileRef=useRef<File|null>(null)
+ const restoringRef=useRef(false)
  const localFileKey='question-image:'+subjectId+':'+(moduleId??'')+':'+(lectureId??'')
  useEffect(()=>{
   let active=true
-  setFileRestoring(true)
-  void restoreLocalFile(localFileKey).then(restored=>{
-   if(!active)return
-   if(!restored){setFile(null);return}
-   if(restored.size>MAX_FILE_BYTES||!ALLOWED.has(restored.type)){void removeLocalFile(localFileKey).catch(()=>undefined);setFile(null);setMessage('The saved import file is no longer supported. Please choose it again.');return}
-   setFile(restored)
-   try{if(fileInputRef.current){const transfer=new DataTransfer();transfer.items.add(restored);fileInputRef.current.files=transfer.files}}catch{/* The restored File remains usable even if this browser does not allow repopulating the picker. */}
-   setMessage('File restored from this device: '+restored.name+'. Tap Extract questions to continue.')
-  }).catch(()=>{if(active)setMessage('Could not restore the saved file from this device. Please choose the file again.')})
-  .finally(()=>{if(active)setFileRestoring(false)})
-  return()=>{active=false}
+  fileRef.current=null
+  restoringRef.current=false
+  setFile(null)
+  const restore=async()=>{
+   if(fileRef.current||restoringRef.current)return
+   restoringRef.current=true
+   setFileRestoring(true)
+   try{
+    const restored=await restoreLocalFile(localFileKey)
+    if(!active||!restored)return
+    if(restored.size>MAX_FILE_BYTES||!isSupportedSourceFile(restored)){
+     void removeLocalFile(localFileKey).catch(()=>undefined)
+     setMessage('The saved import file is no longer supported. Please choose it again.')
+     return
+    }
+    fileRef.current=restored
+    setFile(restored)
+    try{if(fileInputRef.current){const transfer=new DataTransfer();transfer.items.add(restored);fileInputRef.current.files=transfer.files}}catch{/* The restored File remains usable even if this browser does not allow repopulating the picker. */}
+    setMessage('File restored from this device: '+restored.name+'. Tap Extract questions to continue.')
+   }catch{
+    if(active)setMessage('Could not restore the saved file from this device. Please choose the file again.')
+   }finally{
+    restoringRef.current=false
+    if(active)setFileRestoring(false)
+   }
+  }
+  const restoreWhenResumed=()=>{if(document.visibilityState==='visible')void restore()}
+  void restore()
+  window.addEventListener('pageshow',restoreWhenResumed)
+  window.addEventListener('focus',restoreWhenResumed)
+  document.addEventListener('visibilitychange',restoreWhenResumed)
+  return()=>{
+   active=false
+   window.removeEventListener('pageshow',restoreWhenResumed)
+   window.removeEventListener('focus',restoreWhenResumed)
+   document.removeEventListener('visibilitychange',restoreWhenResumed)
+  }
  },[localFileKey])
  async function extract(){
   if(!file)return
@@ -146,18 +179,18 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
     await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type:q.question_type,difficulty:'medium',source:'original',sourceLabel:'',sourceYear:null,prompt:q.prompt.trim(),explanation:q.explanation||'',marks:1,negativeMarks:0,status:'draft',options:q.options.map((o,position)=>({text:o.text.trim(),position,isCorrect:o.is_correct})),answerText:q.question_type==='short_text'?q.answer_text||'':'',numericAnswer:q.question_type==='numeric'?q.numeric_answer:null,numericTolerance:0})
     savedNow++;setQuestions(rows=>rows.map((item,i)=>i===index?{...item,saved:true}:item))
    }
-   await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Saved '+savedNow+' reviewed question(s) as drafts. Your source file was processed in this browser and was not uploaded.')
+   await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Saved '+savedNow+' reviewed question(s) as drafts. Your source file was processed in this browser and was not uploaded.')
   }catch(e){setError(errorText(e));const totalSaved=questions.filter(q=>q.saved).length+savedNow;setMessage(totalSaved?'Saved '+totalSaved+' question(s). Retry will submit only the remaining unsaved questions.':'')}
   finally{setBusy(false)}
  }
  return <section className="admin-panel question-image-import">
   <div className="admin-panel-heading compact"><div><span>Free local OCR</span><h2>Extract questions from image or PDF</h2><p>Text-based PDF extraction and on-device OCR for scanned pages and images.</p></div></div>
   <p className="admin-help-text">Files up to 20 MB. Processing happens in this browser; files are not sent to an AI service or uploaded for extraction. OCR may misread handwriting, symbols and equations. Review all content before saving.</p>
-  <div className="form-field question-file-picker"><span>Question source file</span><input ref={fileInputRef} className="question-file-input-native" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={busy||fileRestoring} onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setQuestions([]);setError('');setFile(selected);setFilePersisting(false);if(!selected){setMessage('No file selected.');return}if(!ALLOWED.has(selected.type)||selected.size>MAX_FILE_BYTES){setMessage('');return}setMessage('File selected: '+selected.name);void storeLocalFile(localFileKey,selected).catch(err=>setError('The file is selected and can still be processed, but local recovery could not be saved: '+errorText(err)));}}/><button type="button" className="button button-small question-file-choose" disabled={busy||fileRestoring} onClick={()=>fileInputRef.current?.click()}>Choose PDF / Image</button><p className="admin-help-text">On Android, choose a file from Downloads, Images or your device storage.</p></div>
-  {file&&<p>{file.name} · {(file.size/1024/1024).toFixed(2)} MB</p>}
+  <div className="form-field question-file-picker"><span>Question source file</span><input ref={fileInputRef} className="question-file-input-native" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={busy||fileRestoring} onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setQuestions([]);setError('');fileRef.current=selected;setFile(selected);if(!selected){setFilePersisting(false);setMessage('No file selected.');void removeLocalFile(localFileKey).catch(()=>undefined);return}if(!isSupportedSourceFile(selected)||selected.size>MAX_FILE_BYTES){setFilePersisting(false);setMessage('');return}setFilePersisting(true);setMessage('File selected: '+selected.name+' · saving a recovery copy on this device…');void storeLocalFile(localFileKey,selected).then(()=>{if(fileRef.current===selected)setMessage('File selected: '+selected.name)}).catch(err=>{if(fileRef.current===selected)setError('The file is selected and can still be processed, but local recovery could not be saved: '+errorText(err))}).finally(()=>{if(fileRef.current===selected)setFilePersisting(false)});}}/><button type="button" className="button button-small question-file-choose" disabled={busy||fileRestoring} onClick={()=>fileInputRef.current?.click()}>Choose PDF / Image</button><p className="admin-help-text">On Android, choose a file from Downloads, Images or your device storage. If the browser returns to this page, the selection is saved locally for recovery.</p></div>
+  {file&&<p>{file.name} · {(file.size/1024/1024).toFixed(2)} MB{filePersisting?' · Saving recovery copy…':''}</p>}
   <label className="form-field"><span>OCR language</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>
-  <button type="button" className="button button-small" disabled={!file||busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!ALLOWED.has(file.type)} onClick={()=>void extract()}>{fileRestoring?'Restoring file…':filePersisting?'Saving file…':busy?'Processing…':'Extract questions'}</button>
-  {file&&(!ALLOWED.has(file.type)||file.size>MAX_FILE_BYTES)&&<p className="admin-alert admin-alert-error">Choose PDF, JPG, PNG or WebP up to 20 MB.</p>}
+  <button type="button" className="button button-small" disabled={!file||busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!isSupportedSourceFile(file)} onClick={()=>void extract()}>{fileRestoring?'Restoring file…':filePersisting?'Saving file…':busy?'Processing…':'Extract questions'}</button>
+  {file&&(!isSupportedSourceFile(file)||file.size>MAX_FILE_BYTES)&&<p className="admin-alert admin-alert-error">Choose PDF, JPG, PNG or WebP up to 20 MB.</p>}
   {message&&<p className="admin-alert admin-alert-success">{message}</p>}{error&&<p className="admin-alert admin-alert-error">{error}</p>}
   {questions.length>0&&<div className="question-extraction-review"><div className="admin-form-subheading"><strong>Review extracted questions</strong><span>{questions.length} item(s)</span></div>
    {questions.map((q,index)=><article className="question-extraction-card" key={index}>
@@ -171,7 +204,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
     {q.question_type==='short_text'&&<label className="form-field"><span>Expected answer (required)</span><textarea rows={2} value={q.answer_text??''} onChange={e=>patch(index,{answer_text:e.target.value})}/></label>}
     <label className="form-field"><span>Explanation (optional)</span><textarea rows={2} value={q.explanation??''} onChange={e=>patch(index,{explanation:e.target.value})}/></label>
    </article>)}
-   <div className="admin-form-actions"><button type="button" className="button button-small" disabled={busy||!questions.some(q=>!q.saved)} onClick={()=>void saveReviewed()}>{busy?'Saving…':'Save '+questions.filter(q=>!q.saved).length+' remaining questions as drafts'}</button><button type="button" className="admin-text-button" disabled={busy} onClick={()=>{setQuestions([]);setFile(null);if(fileInputRef.current)fileInputRef.current.value='';void removeLocalFile(localFileKey).catch(()=>undefined);setMessage('Selected file and extraction draft cleared from this device.')}}>Discard extraction</button></div>
+   <div className="admin-form-actions"><button type="button" className="button button-small" disabled={busy||!questions.some(q=>!q.saved)} onClick={()=>void saveReviewed()}>{busy?'Saving…':'Save '+questions.filter(q=>!q.saved).length+' remaining questions as drafts'}</button><button type="button" className="admin-text-button" disabled={busy} onClick={()=>{setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';void removeLocalFile(localFileKey).catch(()=>undefined);setMessage('Selected file and extraction draft cleared from this device.')}}>Discard extraction</button></div>
   </div>}
  </section>
 }

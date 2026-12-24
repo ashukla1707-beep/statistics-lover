@@ -65,7 +65,7 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
  }).filter(q=>q.prompt.length>=3).slice(0,100)
 }
 
-function isPdfSource(file:File){return file.type.toLowerCase()==='application/pdf'||/\\.pdf$/i.test(file.name)}
+function isPdfSource(file:File){return file.type.toLowerCase()==='application/pdf'||/\.pdf$/i.test(file.name)}
 function imageMimeType(file:File){const extension=file.name.toLowerCase().split('.').pop();return extension==='png'?'image/png':extension==='webp'?'image/webp':'image/jpeg'}
 async function canvasForImage(file:File):Promise<HTMLCanvasElement>{
  const imageBlob=file.type.startsWith('image/')?file:new Blob([file],{type:imageMimeType(file)})

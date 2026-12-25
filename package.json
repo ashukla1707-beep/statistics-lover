@@ -17,8 +17,7 @@
     "react-dom": "19.2.0",
     "react-router-dom": "7.18.4",
     "pdfjs-dist": "6.5.438",
-    "tesseract.js": "7.0.0",
-    "@sotaocr/paddleocr-vl-webgpu": "github:glebkudr/paddleocr-vl-webgpu#f7d2f8aa40639497e1dbd95f2f8793e664b90758"
+    "tesseract.js": "7.0.0"
   },
   "devDependencies": {
     "@eslint/js": "9.39.1",

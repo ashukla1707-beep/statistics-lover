@@ -411,7 +411,6 @@ function splitLegacyQuestionText(text:string,confidence:number):ExtractedQuestio
  })
  const chunks:Array<{lines:string[];page:number|null;number:number|null}>=[]
  if(starts.length){
-  if(starts[0]>0)chunks.push({lines:lines.slice(0,starts[0]),page:linesWithPages[0]?.page??null,number:null})
   starts.forEach((start,index)=>{
    const next=starts[index+1]??lines.length
    const rawNumber=lines[start].match(/^(?:(?:Q(?:uestion)?\s*)?(\d{1,3})\s*[.)]|\s*(\d{1,3})\s*[-:])/i)
@@ -421,8 +420,11 @@ function splitLegacyQuestionText(text:string,confidence:number):ExtractedQuestio
 
  return chunks.map(chunk=>{
   const clean=chunk.lines.join('\n').replace(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)-:]\s*)/i,'').trim()
-  const rows=clean.split('\n')
-  const marker=/^\s*(?:\(([A-D])\)|([A-D])[.)])(?:\s+|$)/i
+  const rows=clean.split('\n').flatMap(line=>{
+   const labelCount=(line.match(/(?:\\([A-D]\\)|(?:^|\\s)[A-D][.)])(?=\\s|$)/gi)??[]).length
+   return labelCount>=2?line.replace(/\\s+(?=(?:\\([A-D]\\)|[A-D][.)])\\s)/gi,'\n').split('\n'): [line]
+  })
+  const marker=/^\\s*(?:\\(([A-D])\\)|([A-D])[.)])(?:\\s+|$)/i
   const optionStarts:number[]=[]
   rows.forEach((line,index)=>{if(marker.test(line))optionStarts.push(index)})
   const options:ExtractedOption[]=[]
@@ -477,42 +479,64 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
  try{
   if(!isPdfSource(file)){
    onProgress('Preparing image…')
-   const canvas=await canvasForImage(file),result=await (await getOcrWorker()).recognize(canvas)
-   return{text:result.data.text,confidence:(result.data.confidence??45)/100}
+   const canvas=await canvasForImage(file)
+   try{
+    const result=await(await getOcrWorker()).recognize(canvas)
+    return{text:result.data.text,confidence:(result.data.confidence??45)/100}
+   }finally{canvas.width=0;canvas.height=0}
   }
+
   onProgress('Opening PDF…')
   const pdfjs=await import('pdfjs-dist')
   pdfjs.GlobalWorkerOptions.workerSrc=pdfWorkerUrl
   const pdfDoc=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise
-  if(pdfDoc.numPages>MAX_PDF_PAGES)throw new Error('This PDF has '+pdfDoc.numPages+' pages. Please split it into files of '+MAX_PDF_PAGES+' pages or fewer.')
-  const pageTexts:string[]=[];let totalConfidence=0
-  for(let pageNumber=1;pageNumber<=pdfDoc.numPages;pageNumber++){
-   onProgress('Reading PDF page '+pageNumber+' of '+pdfDoc.numPages+'…')
-   const page=await pdfDoc.getPage(pageNumber)
-   const structuredPage=page as unknown as PdfPageWithStructure
-   const [structTree,textContent]=await Promise.all([
-    structuredPage.getStructTree().catch(()=>null),
-    structuredPage.getTextContent({enableMarkedContent:true})
-   ])
-   const items=textContent.items
-   const formulaMap=collectFormulaMap(structTree)
-   const taggedText=taggedTextFromPdfItems(items,formulaMap)
-   const directText=(taggedText?.text??plainTextFromPdfItems(items)).trim()
-   if(directText.length>=45){pageTexts.push('[[PAGE:'+pageNumber+']]\n'+directText);totalConfidence+=taggedText?1:0.95;page.cleanup();continue}
-   onProgress('Scanning page '+pageNumber+' with OCR…')
-   const viewport=page.getViewport({scale:1.8}),canvas=document.createElement('canvas')
-   canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height)
-   const context=canvas.getContext('2d');if(!context)throw new Error('Could not render PDF page '+pageNumber+'.')
-   await page.render({canvas,viewport}).promise
-   const result=await (await getOcrWorker()).recognize(canvas)
-   pageTexts.push('[[PAGE:'+pageNumber+']]\n'+result.data.text);totalConfidence+=(result.data.confidence??40)/100
-   canvas.width=0;canvas.height=0;page.cleanup()
-  }
-  const text=pageTexts.join('\n\n')
-  const pageCount=pdfDoc.numPages
-  await pdfDoc.destroy()
-  return{text,confidence:totalConfidence/Math.max(1,pageCount)}
- }finally{if(workerState.current)await workerState.current.terminate()}
+  try{
+   if(pdfDoc.numPages>MAX_PDF_PAGES){
+    throw new Error('This PDF has '+pdfDoc.numPages+' pages. Please split it into files of '+MAX_PDF_PAGES+' pages or fewer.')
+   }
+   const pageTexts:string[]=[]
+   let totalConfidence=0
+   for(let pageNumber=1;pageNumber<=pdfDoc.numPages;pageNumber++){
+    onProgress('Reading PDF page '+pageNumber+' of '+pdfDoc.numPages+'…')
+    const page=await pdfDoc.getPage(pageNumber)
+    try{
+     const structuredPage=page as unknown as PdfPageWithStructure
+     const [structTree,textContent]=await Promise.all([
+      structuredPage.getStructTree().catch(()=>null),
+      structuredPage.getTextContent({enableMarkedContent:true}),
+     ])
+     const items=textContent.items
+     const formulaMap=collectFormulaMap(structTree)
+     const taggedText=taggedTextFromPdfItems(items,formulaMap)
+     const directText=(taggedText?.text??plainTextFromPdfItems(items)).trim()
+     if(directText.length>=45){
+      pageTexts.push('[[PAGE:'+pageNumber+']]\n'+directText)
+      totalConfidence+=taggedText?1:0.95
+      continue
+     }
+     onProgress('Scanning page '+pageNumber+' with OCR…')
+     const viewport=page.getViewport({scale:1.8})
+     const canvas=document.createElement('canvas')
+     canvas.width=Math.ceil(viewport.width)
+     canvas.height=Math.ceil(viewport.height)
+     const context=canvas.getContext('2d')
+     if(!context)throw new Error('Could not render PDF page '+pageNumber+'.')
+     await page.render({canvas,viewport}).promise
+     try{
+      const result=await(await getOcrWorker()).recognize(canvas)
+      pageTexts.push('[[PAGE:'+pageNumber+']]\n'+result.data.text)
+      totalConfidence+=(result.data.confidence??40)/100
+     }finally{canvas.width=0;canvas.height=0}
+    }finally{page.cleanup()}
+   }
+   return{
+    text:pageTexts.join('\n\n'),
+    confidence:totalConfidence/Math.max(1,pdfDoc.numPages),
+   }
+  }finally{await pdfDoc.destroy().catch(()=>undefined)}
+ }finally{
+  if(workerState.current)await workerState.current.terminate()
+ }
 }
 
 export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props){

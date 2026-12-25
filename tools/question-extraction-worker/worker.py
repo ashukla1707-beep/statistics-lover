@@ -91,7 +91,7 @@ def process_job(job: dict[str, Any]) -> None:
             "status": "completed",
             "result_text": text,
             "page_count": page_count,
-            "completed_at": "now()",
+            "completed_at": datetime.now(timezone.utc).isoformat(),
             "error_message": None,
         }).eq("id", job_id).execute()
     except Exception as error:

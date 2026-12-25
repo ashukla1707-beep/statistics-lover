@@ -52,7 +52,7 @@ function mapScript(value:string,map:Record<string,string>){return Array.from(val
 
 function toLatexExpression(value:string):string{
  let result=value
- const symbols:Record<string,string>={'𝑋':'X','𝑌':'Y','𝑍':'Z','𝑊':'W','𝑉':'V','𝑁':'N','𝑇':'T','𝑀':'M','𝑥':'x','𝑦':'y','𝑖':'i','𝑛':'n','𝑚':'m','𝑒':'e','𝑓':'f','𝐹':'F','𝑡':'t','𝛼':'\\\\alpha','𝜃':'\\\\theta','𝜎':'\\\\sigma','𝜇':'\\\\mu','𝜒':'\\\\chi','𝜖':'\\\\epsilon','∑':'\\\\sum','√':'\\\\sqrt','∞':'\\\\infty','≤':'\\\\leq','≥':'\\\\geq','≠':'\\\\ne','−':'-','×':'\\\\times'}
+ const symbols:Record<string,string>={'𝑋':'X','𝑌':'Y','𝑍':'Z','𝑊':'W','𝑉':'V','𝑁':'N','𝑇':'T','𝑀':'M','𝑥':'x','𝑦':'y','𝑖':'i','𝑛':'n','𝑚':'m','𝑒':'e','𝑓':'f','𝐹':'F','𝑡':'t','𝛼':'\\alpha','𝜃':'\\theta','𝜎':'\\sigma','𝜇':'\\mu','𝜒':'\\chi','𝜖':'\\epsilon','∑':'\\sum','√':'\\sqrt','∞':'\\infty','≤':'\\leq','≥':'\\geq','≠':'\\ne','−':'-','×':'\\times'}
  for(const [from,to] of Object.entries(symbols))result=result.replaceAll(from,to)
  result=result.replace(/[₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ᵢₘₙ]+/g,script=>'_{'+Array.from(script).map(char=>({'₀':'0','₁':'1','₂':'2','₃':'3','₄':'4','₅':'5','₆':'6','₇':'7','₈':'8','₉':'9','₊':'+','₋':'-','₌':'=','ᵢ':'i','ₘ':'m','ₙ':'n'}[char]??char)).join('')+'}')
  result=result.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁱⁿᵐ]+/g,script=>'^{'+Array.from(script).map(char=>({'⁰':'0','¹':'1','²':'2','³':'3','⁴':'4','⁵':'5','⁶':'6','⁷':'7','⁸':'8','⁹':'9','⁺':'+','⁻':'-','⁼':'=','⁽':'(','⁾':')','ⁱ':'i','ⁿ':'n','ᵐ':'m'}[char]??char)).join('')+'}')
@@ -152,7 +152,7 @@ function reconstructPdfPageText(items:PdfTextItem[]):string{
   const numerator=rowText(top.items.filter(item=>!topPrefix.includes(item)))
   const denominator=rowText(bottom.items.filter(item=>!bottomPrefix.includes(item)))
   if(!numerator||!denominator)continue
-  const fraction='\\\\('+(prefix?toLatexExpression(prefix)+' ':'')+'\\\\frac{'+toLatexExpression(numerator)+'}{'+toLatexExpression(denominator)+'}\\\\)'
+  const fraction='\\('+(prefix?toLatexExpression(prefix)+' ':'')+'\\frac{'+toLatexExpression(numerator)+'}{'+toLatexExpression(denominator)+'}\\)'
   const x0=Math.min(top.x0,bottom.x0),x1=Math.max(top.x1,bottom.x1)
   fractions.push({y:(top.y+bottom.y)/2,items:[{text:fraction,x:x0,y:(top.y+bottom.y)/2,width:x1-x0,size:mainSize}],x0,x1,center:(x0+x1)/2,text:fraction})
   removed.add(top);removed.add(bottom)

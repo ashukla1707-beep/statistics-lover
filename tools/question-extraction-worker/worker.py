@@ -3,10 +3,15 @@ import time
 import socket
 import traceback
 import threading
+import platform
+import uuid
+from pathlib import Path
+from importlib.metadata import version, PackageNotFoundError
 from datetime import datetime, timezone
 from typing import Any
 
 import fitz
+import psutil
 from dotenv import load_dotenv
 from paddleocr import PaddleOCR
 from supabase import create_client, Client
@@ -15,8 +20,39 @@ load_dotenv()
 
 SUPABASE_URL = os.environ["SUPABASE_URL"]
 SUPABASE_SERVICE_ROLE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
-WORKER_ID = os.environ.get("WORKER_ID", socket.gethostname())[:120]
+WORKER_OWNER_USER_ID = os.environ["WORKER_OWNER_USER_ID"]
 WORKER_NAME = os.environ.get("WORKER_NAME", socket.gethostname())[:160]
+
+def load_or_create_worker_id() -> str:
+    configured = os.environ.get("WORKER_ID", "").strip()
+    if configured:
+        return configured[:120]
+    config_dir = Path.home() / ".statistics-lover-worker"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    identity_file = config_dir / "worker-id.txt"
+    if identity_file.exists():
+        value = identity_file.read_text(encoding="utf-8").strip()
+        if value:
+            return value[:120]
+    value = str(uuid.uuid4())
+    identity_file.write_text(value, encoding="utf-8")
+    return value
+
+WORKER_ID = load_or_create_worker_id()
+PLATFORM = platform.system() + " " + platform.release()
+ARCHITECTURE = platform.machine()
+PROCESSOR = (platform.processor() or platform.machine())[:200]
+MEMORY_GB = round(psutil.virtual_memory().total / (1024 ** 3), 2)
+
+def package_version(name: str) -> str | None:
+    try:
+        return version(name)
+    except PackageNotFoundError:
+        return None
+
+MODEL_NAME = os.environ.get("MODEL_NAME", "PaddleOCR CPU")
+MODEL_VERSION = package_version("paddleocr") or "unknown"
+CAPABILITIES = ["pdf-text", "scanned-ocr", "cpu", "page-markers"]
 POLL_SECONDS = int(os.environ.get("POLL_SECONDS", "5"))
 MAX_PAGES = int(os.environ.get("MAX_PAGES", "100"))
 OCR_DPI = int(os.environ.get("OCR_DPI", "180"))
@@ -28,10 +64,18 @@ ocr = PaddleOCR(use_angle_cls=True, lang="en", use_gpu=False, show_log=False)
 def heartbeat(status: str) -> None:
     supabase.table("question_extraction_workers").upsert({
         "worker_id": WORKER_ID,
+        "owner_user_id": WORKER_OWNER_USER_ID,
         "worker_name": WORKER_NAME,
         "status": status,
         "last_seen": datetime.now(timezone.utc).isoformat(),
-        "version": "0.1.0",
+        "version": "0.2.0",
+        "platform": PLATFORM[:80],
+        "architecture": ARCHITECTURE[:80],
+        "processor": PROCESSOR,
+        "memory_gb": MEMORY_GB,
+        "model_name": MODEL_NAME,
+        "model_version": MODEL_VERSION,
+        "capabilities": CAPABILITIES,
     }).execute()
 
 
@@ -123,6 +167,11 @@ def main() -> None:
     heartbeat("idle")
     while True:
         try:
+            device = supabase.table("question_extraction_workers").select("disabled_at").eq("worker_id", WORKER_ID).maybe_single().execute().data
+            if not device or device.get("disabled_at") is not None:
+                print(f"Worker {WORKER_NAME} ({WORKER_ID}) is disabled or no longer registered. Stopping.")
+                heartbeat("idle")
+                return
             claimed = supabase.rpc("claim_question_extraction_job", {
                 "target_worker": WORKER_ID,
             }).execute().data

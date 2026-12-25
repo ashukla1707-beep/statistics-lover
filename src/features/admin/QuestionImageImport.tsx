@@ -50,18 +50,37 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
  const chunks:string[]=[]
  if(starts.length){if(starts[0]>0)chunks.push(lines.slice(0,starts[0]).join('\n'));starts.forEach((start,i)=>chunks.push(lines.slice(start,starts[i+1]??lines.length).join('\n')))}
  else chunks.push(lines.join('\n'))
- return chunks.map((chunk)=>{
-  const optionLines=chunk.split('\n'),options:ExtractedOption[]=[]
-  const promptLines:string[]=[]
-  for(const line of optionLines){
-   const match=line.match(/^\s*(?:\(([A-D])\)|\[([A-D])\]|([A-D])[.)])\s*(.+)$/i)
-   if(match&&options.length<8)options.push({text:match[4].trim(),is_correct:false})
-   else promptLines.push(line)
+ return chunks.map(chunk=>{
+  const cleanChunk=chunk.replace(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)-:]\s*)/i,'').trim()
+  // PDF.js often returns two-column MCQ options on the same text line.
+  // Detect both "(A) text" and "A. text" / "A) text" markers.
+  const marker=/\(\s*([A-D])\s*\)|(?:^|\s)([A-D])[.)]\s*/gi
+  const matches=[...cleanChunk.matchAll(marker)]
+  const options:ExtractedOption[]=[]
+  let prompt=cleanChunk
+  if(matches.length>=2&&matches.length<=8){
+   const first=matches[0].index??0
+   prompt=cleanChunk.slice(0,first).trim()
+   matches.forEach((match,index)=>{
+    const label=match[1]??match[2]
+    const start=(match.index??0)+match[0].length
+    const end=matches[index+1]?.index??cleanChunk.length
+    const optionText=cleanChunk.slice(start,end).trim().replace(/\s+/g,' ')
+    if(label&&optionText)options.push({text:optionText,is_correct:false})
+   })
   }
-  let prompt=promptLines.join('\n').replace(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)-:]\s*)/i,'').trim()
-  if(!prompt)prompt=chunk.trim()
+  if(options.length<2){
+   const optionLines=cleanChunk.split('\n'),promptLines:string[]=[]
+   for(const line of optionLines){
+    const match=line.match(/^\s*(?:\(([A-D])\)|([A-D])[.)])\s*(.+)$/i)
+    if(match&&options.length<8)options.push({text:match[3].trim(),is_correct:false})
+    else promptLines.push(line)
+   }
+   prompt=promptLines.join('\n').trim()
+  }
+  if(!prompt)prompt=cleanChunk
   const type:AssessmentQuestionType=options.length>=2?'single_choice':'short_text'
-  return{question_type:type,prompt,options,answer_text:null,numeric_answer:null,explanation:'',confidence:Math.max(0,Math.min(1,confidence)),review_note:options.length>=2?'OCR found options, but no correct answer is assumed. Select the correct answer manually.':'Check wording, symbols and formulas. Add the expected answer before saving.',saved:false}
+  return{question_type:type,prompt,options,answer_text:null,numeric_answer:null,explanation:'',confidence:Math.max(0,Math.min(1,confidence)),review_note:options.length>=2?'MCQ detected. Select the correct answer manually; the importer never guesses the answer key.':'Check wording, symbols and formulas. Add the expected answer before saving.',saved:false}
  }).filter(q=>q.prompt.length>=3).slice(0,100)
 }
 
@@ -209,9 +228,9 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
   {message&&<p className="admin-alert admin-alert-success">{message}</p>}{error&&<p className="admin-alert admin-alert-error">{error}</p>}
   {questions.length>0&&<div className="question-extraction-review"><div className="admin-form-subheading"><strong>Review extracted questions</strong><span>{questions.length} item(s)</span></div>
    {questions.map((q,index)=><article className="question-extraction-card" key={index}>
-    <div className="question-tags"><span>Question {index+1}</span><span>{q.question_type.replaceAll('_',' ')}</span>{q.saved&&<span>Imported</span>}<span>OCR confidence {Math.round(q.confidence*100)}%</span></div>
+    <div className="question-tags"><span>Question {index+1}</span><span>{q.question_type==='single_choice'?'MCQ · single correct':q.question_type==='multiple_choice'?'MCQ · multiple correct':q.question_type.replaceAll('_',' ')}</span>{q.saved&&<span>Imported</span>}<span>OCR confidence {Math.round(q.confidence*100)}%</span></div>
     {q.review_note&&<p className="question-review-warning">{q.review_note}</p>}
-    <label className="form-field"><span>Question type</span><select value={q.question_type} onChange={e=>patch(index,{question_type:e.target.value as AssessmentQuestionType})}><option value="single_choice">Single choice</option><option value="multiple_choice">Multiple choice</option><option value="numeric">Numeric</option><option value="short_text">Short text</option></select></label>
+    <label className="form-field"><span>Question type</span><select value={q.question_type} onChange={e=>patch(index,{question_type:e.target.value as AssessmentQuestionType})}><option value="single_choice">MCQ — one correct answer</option><option value="multiple_choice">MCQ — multiple correct answers</option><option value="numeric">Numeric</option><option value="short_text">Short text</option></select></label>
     <label className="form-field"><span>Question text (correct OCR and formulas here)</span><textarea rows={4} value={q.prompt} onChange={e=>patch(index,{prompt:e.target.value})}/></label>
     <div className="math-preview"><span className="math-preview-label">Math preview</span><MathContent content={q.prompt}/></div>
     {(q.question_type==='single_choice'||q.question_type==='multiple_choice')&&<div className="question-options-editor">{q.options.map((o,oi)=><div className="question-option-draft" key={oi}><label><input type={q.question_type==='single_choice'?'radio':'checkbox'} name={'extracted-correct-'+index} checked={o.is_correct} onChange={()=>patch(index,{options:q.options.map((option,i)=>({...option,is_correct:q.question_type==='single_choice'?i===oi:(i===oi?!option.is_correct:option.is_correct)}))})}/><span>Correct answer</span></label><input value={o.text} onChange={e=>patch(index,{options:q.options.map((option,i)=>i===oi?{...option,text:e.target.value}:option)})}/></div>)}</div>}

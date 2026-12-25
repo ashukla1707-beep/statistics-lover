@@ -43,24 +43,30 @@ async function removeLocalFile(key:string):Promise<void>{
 const errorText=(e:unknown)=>e instanceof Error?e.message:'Could not process this file.'
 
 
-type SharedWorkerStatus={online:boolean;workerName:string|null;lastSeen:string|null}
+type SharedWorkerDevice={
+ worker_id:string;worker_name:string;status:'idle'|'busy';last_seen:string;
+ platform:string;architecture:string;processor:string|null;memory_gb:number|null;
+ model_name:string;model_version:string|null;capabilities:string[];disabled_at:string|null;
+}
 type SharedExtractionResult={text:string;pageCount:number}
 const SHARED_WORKER_ONLINE_WINDOW_MS=90_000
 const SHARED_JOB_TIMEOUT_MS=15*60_000
 const wait=(milliseconds:number)=>new Promise(resolve=>window.setTimeout(resolve,milliseconds))
 
-async function checkSharedWorkerStatus():Promise<SharedWorkerStatus>{
- const cutoff=new Date(Date.now()-SHARED_WORKER_ONLINE_WINDOW_MS).toISOString()
- const {data,error}=await requireSupabase()
-  .from('question_extraction_workers')
-  .select('worker_id,worker_name,last_seen,status')
-  .gte('last_seen',cutoff)
-  .limit(1)
+function isSharedWorkerOnline(worker:SharedWorkerDevice):boolean{
+ return !worker.disabled_at&&Date.now()-Date.parse(worker.last_seen)<SHARED_WORKER_ONLINE_WINDOW_MS
+}
+
+async function checkSharedWorkerStatus():Promise<{ownerUserId:string;devices:SharedWorkerDevice[]}>{
+ const client=requireSupabase()
+ const {data:userResult,error:userError}=await client.auth.getUser()
+ if(userError||!userResult.user)throw new Error('Sign in again to view your registered extraction computers.')
+ const {data,error}=await client.from('question_extraction_workers')
+  .select('worker_id,worker_name,status,last_seen,platform,architecture,processor,memory_gb,model_name,model_version,capabilities,disabled_at')
+  .eq('owner_user_id',userResult.user.id)
+  .order('last_seen',{ascending:false})
  if(error)throw error
- const worker=data?.[0]
- return worker
-  ?{online:true,workerName:worker.worker_name,lastSeen:worker.last_seen}
-  :{online:false,workerName:null,lastSeen:null}
+ return{ownerUserId:userResult.user.id,devices:(data??[]) as SharedWorkerDevice[]}
 }
 
 async function extractPdfOnSharedComputer(
@@ -72,7 +78,8 @@ async function extractPdfOnSharedComputer(
  const {data:userResult,error:userError}=await client.auth.getUser()
  if(userError||!userResult.user)throw new Error('Sign in again before using the shared extraction computer.')
  const status=await checkSharedWorkerStatus()
- if(!status.online)throw new Error('The shared extraction computer is offline. Start its worker program on the host computer and try again.')
+ const onlineDevices=status.devices.filter(isSharedWorkerOnline)
+ if(!onlineDevices.length)throw new Error('No registered extraction computer is online. Start one of your registered worker programs, then refresh the device list.')
 
  const jobId=crypto.randomUUID()
  const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-100)||'question-paper.pdf'
@@ -678,7 +685,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  const [file,setFile]=useState<File|null>(null),[questions,setQuestions]=useState<ExtractedQuestion[]>(()=>initialReview?.questions??[])
  const [busy,setBusy]=useState(false),[saveProgress,setSaveProgress]=useState(''),[filePersisting,setFilePersisting]=useState(false),[fileRestoring,setFileRestoring]=useState(true),[message,setMessage]=useState(()=>initialReview?.questions.length?'Restored '+initialReview.questions.length+' reviewed question(s) from this device.':'')
  const [error,setError]=useState(''),[language,setLanguage]=useState(()=>initialReview?.language??'eng')
- const [extractionMode,setExtractionMode]=useState<'local'|'shared'>('local'),[sharedWorkerStatus,setSharedWorkerStatus]=useState<SharedWorkerStatus|null>(null),[checkingSharedWorker,setCheckingSharedWorker]=useState(false)
+ const [extractionMode,setExtractionMode]=useState<'local'|'shared'>('shared'),[sharedWorkers,setSharedWorkers]=useState<SharedWorkerDevice[]>([]),[sharedOwnerUserId,setSharedOwnerUserId]=useState<string|null>(null),[checkingSharedWorker,setCheckingSharedWorker]=useState(false),[updatingWorkerId,setUpdatingWorkerId]=useState<string|null>(null)
  const fileInputRef=useRef<HTMLInputElement|null>(null)
  const fileRef=useRef<File|null>(null)
  const restoringRef=useRef(false)
@@ -752,15 +759,31 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  async function checkSharedComputer(){
   setCheckingSharedWorker(true);setError('')
   try{
-   const status=await checkSharedWorkerStatus()
-   setSharedWorkerStatus(status)
-   setMessage(status.online
-    ?'Shared computer is online: '+(status.workerName??'Extraction worker')+'.'
-    :'Shared computer is offline. Start its worker program to enable remote extraction.')
+   const result=await checkSharedWorkerStatus()
+   setSharedOwnerUserId(result.ownerUserId)
+   setSharedWorkers(result.devices)
+   const online=result.devices.filter(isSharedWorkerOnline)
+   setMessage(online.length
+    ?online.length+' of '+result.devices.length+' registered extraction computer(s) online. Jobs are assigned automatically.'
+    :'No extraction computer is online. Start one of your registered worker programs.')
   }catch(e){
-   setSharedWorkerStatus({online:false,workerName:null,lastSeen:null})
-   setError('Could not check the shared computer: '+errorText(e))
+   setSharedWorkers([])
+   setError('Could not load registered extraction computers: '+errorText(e))
   }finally{setCheckingSharedWorker(false)}
+ }
+ async function toggleSharedWorker(workerId:string,disable:boolean){
+  setUpdatingWorkerId(workerId);setError('')
+  try{
+   const client=requireSupabase()
+   const {error}=await client.from('question_extraction_workers')
+    .update({disabled_at:disable?new Date().toISOString():null})
+    .eq('worker_id',workerId)
+    .eq('owner_user_id',sharedOwnerUserId)
+   if(error)throw error
+   await checkSharedComputer()
+   setMessage(disable?'Extraction computer disabled. It will stop receiving jobs.':'Extraction computer enabled. It can receive jobs when online.')
+  }catch(e){setError('Could not update extraction computer: '+errorText(e))}
+  finally{setUpdatingWorkerId(null)}
  }
  async function extract(){
   if(!file)return
@@ -818,12 +841,12 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
   <div className="admin-panel-heading compact"><div><span>Two extraction methods</span><h2>Extract questions from image or PDF</h2><p>Choose local processing or your shared extraction computer.</p></div></div>
   <p className="admin-help-text">Local device mode keeps the PDF in this browser. Shared computer mode uploads the PDF to a private queue and sends it to your own connected worker; the worker deletes the uploaded file after processing. No paid AI API is used.</p>
   <div className="extraction-mode-picker" role="group" aria-label="Extraction method">
-   <button type="button" className={'extraction-mode-card'+(extractionMode==='local'?' active':'')} aria-pressed={extractionMode==='local'} disabled={busy} onClick={()=>{setExtractionMode('local');setSharedWorkerStatus(null);setError('');setMessage('Local mode selected. The PDF will stay on this device.')}}>
+   <button type="button" className={'extraction-mode-card'+(extractionMode==='local'?' active':'')} aria-pressed={extractionMode==='local'} disabled={busy} onClick={()=>{setExtractionMode('local');setSharedWorkers([]);setError('');setMessage('Local mode selected. The PDF will stay on this device.')}}>
     <strong><span aria-hidden="true">⌂</span> Local device</strong>
     <small>Use this device's browser CPU. PDF stays on this device; no upload.</small>
     <span className="extraction-mode-default">Default</span>
    </button>
-   <button type="button" className={'extraction-mode-card'+(extractionMode==='shared'?' active':'')} aria-pressed={extractionMode==='shared'} disabled={busy} onClick={()=>{setExtractionMode('shared');setSharedWorkerStatus(null);setError('');setMessage('Shared computer mode selected. Check whether your worker is online.')}}>
+   <button type="button" className={'extraction-mode-card'+(extractionMode==='shared'?' active':'')} aria-pressed={extractionMode==='shared'} disabled={busy} onClick={()=>{setExtractionMode('shared');setSharedWorkers([]);setError('');setMessage('Shared computer mode selected. Check whether your worker is online.')}}>
     <strong><span aria-hidden="true">▣</span> Shared computer</strong>
     <small>Send a PDF to your private CPU worker through Supabase.</small>
     <span className="extraction-mode-default">Uses connected host computer</span>

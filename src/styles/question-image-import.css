@@ -19,3 +19,8 @@
 .shared-extraction-online{margin:0;color:var(--success-text,#15803d);font-weight:600}
 .shared-extraction-offline{margin:0;color:var(--warning-text,#9a3412);font-weight:600}
 @media(max-width:560px){.extraction-mode-picker{grid-template-columns:1fr}.extraction-mode-card{padding:.85rem}}
+
+.local-extraction-panel{display:grid;gap:.65rem;padding:1rem;margin:.8rem 0;border:1px solid var(--border-color,#cbd5e1);border-radius:.75rem;background:var(--surface-muted,#f8fafc)}
+.local-extraction-panel>strong{font-size:.98rem}
+.local-extraction-panel .form-field{margin:.1rem 0}
+.local-extraction-panel .admin-help-text{margin:0}

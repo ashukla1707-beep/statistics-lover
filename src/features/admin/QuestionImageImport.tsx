@@ -65,6 +65,8 @@ async function checkLocalModelDevice():Promise<ModelDeviceCheck>{
  const diagnostics=await import('@sotaocr/paddleocr-vl-webgpu/diagnostics')
  const result=await diagnostics.diagnoseBrowser()
  const hardReasons:string[]=[]
+ const cacheNames='caches' in globalThis?await caches.keys().catch(()=>[]):[]
+ const cached=cacheNames.some(name=>name.startsWith('sotaocr-free-ocr-'))
  if(!result.webgpu)hardReasons.push('This browser does not expose WebGPU.')
  if(!result.adapter)hardReasons.push('No compatible WebGPU graphics adapter was found.')
  if(!result.shaderF16)hardReasons.push('The graphics adapter does not support shader-f16, which this model requires.')
@@ -72,12 +74,10 @@ async function checkLocalModelDevice():Promise<ModelDeviceCheck>{
     (result.maxStorageBufferBindingSize!==null&&result.maxStorageBufferBindingSize<diagnostics.MIN_STORAGE_BUFFER_BYTES)){
   hardReasons.push('The graphics adapter does not provide the minimum GPU buffer sizes required by the model.')
  }
- if(result.storageAvailableBytes!==null&&result.storageAvailableBytes<diagnostics.MIN_STORAGE_BYTES){
+ if(!cached&&result.storageAvailableBytes!==null&&result.storageAvailableBytes<diagnostics.MIN_STORAGE_BYTES){
   hardReasons.push('This device has less than 2.5 GB of available browser storage. Free at least 2.5 GB and check again.')
  }
  const memoryWarning=result.deviceMemoryGB===null||result.deviceMemoryGB<MODEL_RECOMMENDED_MEMORY_GB
- const cacheNames='caches' in globalThis?await caches.keys().catch(()=>[]):[]
- const cached=cacheNames.some(name=>name.startsWith('sotaocr-free-ocr-'))
  let storagePersistent:boolean|null=null
  try{storagePersistent=await navigator.storage?.persisted?.()??null}catch{storagePersistent=null}
  return{
@@ -415,7 +415,7 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
    review_note:(options.length>=2?'MCQ detected. ':'')+answerNote,
    saved:false,
    source_number:Number(header.match?.[1]),
-   source_pages:sourcePages,
+   source_pages:sourcePages.slice(0,1),
    extraction_source:'model',
   }
  }).filter(question=>question.prompt.length>=3).slice(0,100)

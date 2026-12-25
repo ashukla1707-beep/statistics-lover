@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createWorker } from 'tesseract.js'
+import tesseractWorkerUrl from 'tesseract.js/dist/worker.min.js?url'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { MathContent } from '../../components/math/MathContent'
 import { saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
@@ -470,10 +471,21 @@ async function canvasForImage(file:File):Promise<HTMLCanvasElement>{
 async function extractFromFile(file:File,onProgress:(message:string)=>void,language:string):Promise<{text:string;confidence:number}>{
  const workerState:{current:Awaited<ReturnType<typeof createWorker>>|null}={current:null}
  const getOcrWorker=async()=>{
-  if(!workerState.current)workerState.current=await createWorker(language==='eng+hin'?['eng','hin']:language,1,{logger:event=>{
-   if(event.status==='recognizing text')onProgress('Recognizing text… '+Math.round((event.progress??0)*100)+'%')
-   else if(event.status==='loading language traineddata')onProgress('Downloading OCR language data…')
-  }})
+  if(!workerState.current){
+   const corePath=new URL(import.meta.env.BASE_URL+'ocr-core/',window.location.origin).href
+   workerState.current=await createWorker(language==='eng+hin'?['eng','hin']:language,1,{
+    workerPath:tesseractWorkerUrl,
+    workerBlobURL:false,
+    corePath,
+    langPath:'https://tessdata.projectnaptha.com/4.0.0',
+    cacheMethod:'write',
+    logger:event=>{
+     if(event.status==='recognizing text')onProgress('Recognizing text… '+Math.round((event.progress??0)*100)+'%')
+     else if(event.status==='loading language traineddata')onProgress('Downloading OCR language data…')
+     else if(event.status==='loading tesseract core')onProgress('Loading local OCR engine…')
+    },
+   })
+  }
   return workerState.current
  }
  try{
@@ -489,7 +501,8 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
   onProgress('Opening PDF…')
   const pdfjs=await import('pdfjs-dist')
   pdfjs.GlobalWorkerOptions.workerSrc=pdfWorkerUrl
-  const pdfDoc=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise
+  const loadingTask=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())})
+  const pdfDoc=await loadingTask.promise
   try{
    if(pdfDoc.numPages>MAX_PDF_PAGES){
     throw new Error('This PDF has '+pdfDoc.numPages+' pages. Please split it into files of '+MAX_PDF_PAGES+' pages or fewer.')
@@ -533,7 +546,7 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
     text:pageTexts.join('\n\n'),
     confidence:totalConfidence/Math.max(1,pdfDoc.numPages),
    }
-  }finally{await pdfDoc.destroy().catch(()=>undefined)}
+  }finally{await loadingTask.destroy().catch(()=>undefined)}
  }finally{
   if(workerState.current)await workerState.current.terminate()
  }

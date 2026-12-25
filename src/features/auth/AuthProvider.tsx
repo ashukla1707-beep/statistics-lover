@@ -75,9 +75,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
       return
     }
 
-    const sameUser = current.identity?.userId === session.user.id
+    const sameUser = current.identity?.userId === session.user.id || current.session?.user.id === session.user.id
 
-    if (sameUser) {
+    if (sameUser && current.identity) {
       // Update the tokens while retaining the current page and identity.
       publishSnapshot({
         ...current,
@@ -86,10 +86,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
       })
       if (!forceIdentityRefresh) return
     } else {
-      // Only a genuine first login or account switch should gate the app.
+      // If the session is known but identity hydration is still in progress,
+      // continue loading identity without clearing an already mounted page.
       publishSnapshot({
         ...current,
-        status: 'booting',
+        status: current.identity ? current.status : 'booting',
         session,
         error: null,
       })
@@ -141,13 +142,16 @@ export function AuthProvider({ children }: PropsWithChildren) {
       if (!active) return
       authEventSeen.current = true
 
+      // A transient failed token refresh must not blank an existing signed-in page.
+      // Supabase will emit SIGNED_OUT separately if the session is actually ended.
+      if (event === 'TOKEN_REFRESHED' && !session && snapshotRef.current.identity) return
+
       // Leave Supabase's auth callback before running profile queries. The
       // Supabase client holds an internal auth lock while this callback runs.
       window.setTimeout(() => {
         if (!active) return
-        // USER_UPDATED is the only automatic same-user event here that needs
-        // profile/role data reloaded. TOKEN_REFRESHED and INITIAL_SESSION merely
-        // update/confirm the session and must not unmount authenticated routes.
+        // Only a profile update needs rehydration. Token refresh and repeated
+        // signed-in notifications update the token but keep the page mounted.
         void hydrateSession(session, event === 'USER_UPDATED')
       }, 0)
     })

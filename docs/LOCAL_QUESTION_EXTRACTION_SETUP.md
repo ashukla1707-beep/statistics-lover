@@ -1,59 +1,64 @@
-# Local question extraction
+# Statistics Lover question extraction
 
-Statistics Lover performs PDF and image extraction in the user's browser. There is no OpenAI API, paid OCR endpoint, hosted inference backend or per-page extraction charge.
+Statistics Lover provides two extraction modes in the existing Question Bank. Both create editable review cards and use the normal draft-saving workflow.
 
-## PDF workflow: PaddleOCR-VL WebGPU
+## 1. Local device (default)
 
-1. Select a PDF in the existing Question Bank page.
-2. Click **Check device compatibility**. The page checks WebGPU, a compatible adapter, `shader-f16`, GPU buffer limits, device memory and available browser storage.
-3. If compatible, the teacher starts **Download model & extract**. No model weights are downloaded before this explicit action.
-4. On first use, the browser downloads approximately 2.04 GB of pinned PaddleOCR-VL 1.6 WebGPU model assets from the public Hugging Face model repository. The browser package caches assets using the Cache API; later uses on that same browser profile can reuse the cache.
-5. PDF.js renders each page to a canvas and the local PaddleOCR-VL engine runs OCR through WebGPU. The PDF bytes and rendered pages stay in the browser.
-6. The local question parser separates question headings/options and produces editable review cards. Teachers review every formula, option and answer key before saving draft questions to Supabase.
+The selected PDF or image remains in the current browser.
 
-The model runtime is distributed by `@sotaocr/paddleocr-vl-webgpu`. Its code and model artifacts are Apache-2.0 according to the upstream third-party notices. The integration uses only the inference engine and browser diagnostics. It does not use the separately licensed full SotaOCR document pipeline.
+### Digital PDFs
+- PDF.js reads selectable text directly from the PDF.
+- Text is extracted one page at a time.
+- MathML embedded in tagged/accessible PDFs is converted to LaTeX where supported.
+- Page markers are preserved so reviewers can compare extracted questions with source pages.
 
-## Device requirements
+### Scanned PDFs and images
+- Tesseract.js performs OCR in the browser.
+- English, Hindi, and English + Hindi are supported.
+- OCR language assets may be downloaded by the browser on first use and then cached.
+- PDF and image contents are not uploaded for OCR.
 
-- A secure HTTPS browser with WebGPU.
-- A WebGPU adapter supporting `shader-f16` and the minimum buffer limits.
-- Approximately 2.5 GB of available browser storage for the first download and cache.
-- 8 GB of device memory is recommended. Devices with unknown or lower memory can show a warning and require an explicit “Try anyway” confirmation; inference may fail from memory pressure.
-- The model download is about 2.04 GB and needs an internet connection once per browser profile/device.
-- Model files are cached per device/browser; they are not shared between a teacher's phone, Mac and laptop.
-- Browser storage may be evicted by the browser or user. If that happens, model assets will be downloaded again.
+### Limits
+- Maximum input size: 20 MB.
+- Maximum PDF length: 30 pages.
+- PDF pages are processed sequentially to limit memory use.
+- No WebGPU, GPU, large model download, OpenAI API key, or paid extraction endpoint is required.
+- OCR quality depends on scan quality, font, layout, language and mathematical notation. Tesseract is not a dedicated maths formula recognizer. Review equations, options and answer keys carefully.
 
-The compatibility screen is a best-effort capability check. It cannot guarantee that a browser, GPU driver or operating system will remain stable during a large inference workload.
+## 2. Shared computer
 
-## Limits
+The selected PDF is uploaded to the private Supabase Storage bucket question-imports, and a job is added to the private question_extraction_jobs queue. A computer controlled by the Statistics Lover owner runs the worker in tools/question-extraction-worker.
 
-- Local model PDF limit: 20 pages per extraction.
-- Source file limit: 20 MB.
-- Model page inference runs sequentially to reduce peak memory use.
-- The first model download is large; model loading and page processing may take several minutes depending on device and network.
-- The current integration uses PaddleOCR-VL's page-level OCR task plus our own question/option parser. It is not the upstream full-document layout pipeline. Mathematics formulas, diagrams and question boundaries still require teacher review.
-- When WebGPU is unavailable or the device is incompatible, a **basic local extraction** fallback is offered. It uses PDF.js/Tesseract and is less accurate for mathematical layouts.
-- Single uploaded images continue to use local Tesseract.js OCR.
+The worker claims a queued job through a restricted RPC, downloads the PDF using a service-role key stored only in the worker's local .env, uses PyMuPDF to read selectable text first, and uses open-source PaddleOCR on CPU for pages with little selectable text. It stores page-tagged extracted text, then deletes the uploaded source PDF.
 
-## Dependencies
+The browser receives the result, runs the same question parser and deletes the completed job row after retrieval. Failed jobs are retained for up to seven days; an active worker purges older terminal jobs when claiming new work. A job that becomes stale during processing is requeued after three minutes without a job heartbeat.
 
-- `@sotaocr/paddleocr-vl-webgpu`: local PaddleOCR-VL 1.6 inference with Rust/WASM/WebGPU.
-- `pdfjs-dist`: local PDF page counting and rendering.
-- `tesseract.js`: local OCR fallback for images and basic PDF fallback.
-- `katex` / `MathContent`: local mathematical formula rendering.
+### Host requirements
+- Windows, macOS or Linux computer that can stay powered on and connected while jobs are processed.
+- Python 3.10 or 3.11 on 64-bit hardware. Linux x86-64 is the most straightforward PaddlePaddle CPU installation; wheel availability varies by platform.
+- 8 GB RAM recommended for multi-page documents.
+- Outbound HTTPS to Supabase; no inbound public port is required.
+- A Supabase service-role key stored only in the worker's local .env. Never put it in Vercel, VITE variables, browser code or Git.
+
+See tools/question-extraction-worker/README.md for installation and startup instructions.
+
+The worker is online when its heartbeat is newer than 90 seconds. Keep it running; if offline, jobs wait until it reconnects. It uses CPU and requires no GPU rental or per-request AI API charges. The host computer supplies processing power, electricity and internet.
+
+## Common parsing and review
+
+Both modes use the same question parser. It detects common question numbers and A-D option labels, groups multi-line option text where possible, preserves page markers, and does not assume a correct answer without an explicit key. Detected options default to single-correct MCQ for review; teachers must change the type when the source is multiple-correct.
+
+Review every question, option, formula and answer key before saving as a draft. The parser is heuristic; unusual layouts, two-column pages, diagrams and mathematical formula OCR still need manual correction.
 
 ## Privacy and cost
 
-The source PDF is never sent to OpenAI, MegaExams, Supabase Storage or another extraction server. The model files are downloaded from the public model host, but that transfer does not include the user's question paper. The question content is only written to the Statistics Lover database when the teacher chooses to save reviewed drafts.
+- Local device: files stay in the current browser and are not sent to the shared worker or an AI API.
+- Shared computer: PDFs are uploaded to private Supabase Storage and removed by the worker after processing. The service-role key stays on the host computer. Completed result text is deleted after browser retrieval; abandoned failed jobs are purged after seven days when the worker is active.
+- No OpenAI API, MegaExams API, paid OCR API, rented GPU or per-question AI fee is required.
+- Ordinary Supabase quotas, network bandwidth, computer electricity and internet costs still apply.
 
-There is no per-extraction API fee. First-time download uses internet bandwidth and local storage, and inference uses the user's own CPU/GPU, memory, power and device. Supabase remains responsible for normal account, question-bank and application data synchronisation.
-
-## Model attribution and license
-
-- Browser inference package: `@sotaocr/paddleocr-vl-webgpu`, Apache License 2.0.
-- Model: PaddleOCR-VL 1.6 WebGPU deployment artifacts, upstream source and license details are recorded in the package's `THIRD_PARTY_NOTICES.md`.
-- The model is hosted in the public Hugging Face repository `glebkudr/PaddleOCR-VL-1.6-WebGPU`.
-
-## Review requirements
-
-Local model extraction is a drafting aid, not a correctness guarantee. Teachers must review every question, formula, option and answer key. No question is published automatically.
+## Database migrations
+- 0043_shared_question_extraction_workers.sql: private job queue, worker registry, restricted claim function, private PDF bucket and RLS policies.
+- 0044_harden_shared_question_extraction_jobs.sql: owner/file-path constraint and stale-job recovery.
+- 0045_index_shared_question_extraction_scope.sql: foreign-key indexes.
+- 0046_extraction_result_retention.sql: owner cleanup policy and terminal-job retention.

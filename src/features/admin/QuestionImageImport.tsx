@@ -43,136 +43,6 @@ async function removeLocalFile(key:string):Promise<void>{
 const errorText=(e:unknown)=>e instanceof Error?e.message:'Could not process this file.'
 
 
-type ModelDeviceCheck={
- compatible:boolean
- reasons:string[]
- deviceMemoryGB:number|null
- availableStorageBytes:number|null
- shaderF16:boolean
- webgpu:boolean
- cached:boolean
- storagePersistent:boolean|null
- memoryWarning:boolean
-}
-type ModelProgress={message:string;percent:number|null}
-const MODEL_RECOMMENDED_MEMORY_GB=8
-const MODEL_REQUIRED_STORAGE_BYTES=2_500_000_000
-const MODEL_DOWNLOAD_BYTES=2_038_286_862
-
-function formatBytes(value:number):string{
- if(value<1024*1024)return Math.round(value/1024)+' KB'
- return (value/(1024*1024*1024)).toFixed(2)+' GB'
-}
-async function checkLocalModelDevice():Promise<ModelDeviceCheck>{
- const diagnostics=await import('@sotaocr/paddleocr-vl-webgpu/diagnostics')
- let storagePersistent:boolean|null=null
- try{
-  if(navigator.storage?.persisted)storagePersistent=await navigator.storage.persisted()
-  if(storagePersistent!==true&&navigator.storage?.persist){
-   storagePersistent=await navigator.storage.persist()
-  }
- }catch{storagePersistent=null}
- const result=await diagnostics.diagnoseBrowser()
- const cacheNames='caches' in globalThis?await caches.keys().catch(()=>[]):[]
- const cached=cacheNames.some(name=>name.startsWith('sotaocr-free-ocr-'))
- let availableStorageBytes=result.storageAvailableBytes
- try{
-  const estimate=await navigator.storage?.estimate?.()
-  if(typeof estimate?.quota==='number'&&typeof estimate.usage==='number'){
-   availableStorageBytes=Math.max(0,estimate.quota-estimate.usage)
-  }
- }catch{/* Use the model diagnostics estimate when StorageManager is unavailable. */}
- const hardReasons:string[]=[]
- if(!result.webgpu)hardReasons.push('This browser does not expose WebGPU.')
- if(!result.adapter)hardReasons.push('No compatible WebGPU graphics adapter was found.')
- if(!result.shaderF16)hardReasons.push('The graphics adapter does not support shader-f16, which this model requires.')
- if((result.maxBufferSize!==null&&result.maxBufferSize<diagnostics.MIN_BUFFER_BYTES)||
-    (result.maxStorageBufferBindingSize!==null&&result.maxStorageBufferBindingSize<diagnostics.MIN_STORAGE_BUFFER_BYTES)){
-  hardReasons.push('The graphics adapter does not provide the minimum GPU buffer sizes required by the model.')
- }
- const requiredStorageBytes=MODEL_DOWNLOAD_BYTES+128*1024*1024
- if(!cached&&availableStorageBytes!==null&&availableStorageBytes<requiredStorageBytes){
-  hardReasons.push('Available browser storage is '+formatBytes(availableStorageBytes)+'. This model needs about '+formatBytes(requiredStorageBytes)+' free, including download overhead. Increase this site\'s browser storage or clear space used by this site, then check again.')
- }
- const memoryWarning=result.deviceMemoryGB===null||result.deviceMemoryGB<MODEL_RECOMMENDED_MEMORY_GB||(!cached&&availableStorageBytes===null)||(result.jsHeapLimitBytes!==null&&result.jsHeapLimitBytes<MODEL_REQUIRED_STORAGE_BYTES)
- return{
-  compatible:hardReasons.length===0,
-  reasons:hardReasons,
-  deviceMemoryGB:result.deviceMemoryGB,
-  availableStorageBytes,
-  shaderF16:result.shaderF16,
-  webgpu:result.webgpu&&result.adapter,
-  cached,
-  storagePersistent,
-  memoryWarning,
- }
-}
-
-type ModelPdfResult={text:string;pageCount:number}
-async function extractPdfWithLocalModel(
- file:File,
- onProgress:(progress:ModelProgress)=>void,
-):Promise<ModelPdfResult>{
- const pdfjs=await import('pdfjs-dist')
- pdfjs.GlobalWorkerOptions.workerSrc=pdfWorkerUrl
- const loadingTask=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())})
- const pdf=await loadingTask.promise
- let engine:Awaited<ReturnType<typeof import('@sotaocr/paddleocr-vl-webgpu').createPaddleOcrVlEngine>>|null=null
- const pageTexts:string[]=[]
- try{
-  if(pdf.numPages<1||pdf.numPages>MAX_MODEL_PDF_PAGES){
-   throw new Error('The local vision model supports up to '+MAX_MODEL_PDF_PAGES+' PDF pages per extraction. This file has '+pdf.numPages+' pages.')
-  }
-  if(navigator.storage?.persist){
-   try{await navigator.storage.persist()}catch{/* Persistent storage is best-effort. */}
-  }
-  onProgress({message:'Preparing the local vision model…',percent:0})
-  const model=await import('@sotaocr/paddleocr-vl-webgpu')
-  engine=await model.createPaddleOcrVlEngine()
-  for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
-   const page=await pdf.getPage(pageNumber)
-   const baseViewport=page.getViewport({scale:1})
-   const scale=Math.min(2,1800/baseViewport.width,2400/baseViewport.height)
-   const viewport=page.getViewport({scale})
-   const canvas=document.createElement('canvas')
-   canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height)
-   const context=canvas.getContext('2d',{alpha:false})
-   if(!context)throw new Error('Could not render PDF page '+pageNumber+'.')
-   context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height)
-   await page.render({canvas,viewport}).promise
-   onProgress({message:'Reading PDF page '+pageNumber+' of '+pdf.numPages+' on this device…',percent:Math.round(((pageNumber-1)/pdf.numPages)*100)})
-   const result=await engine.recognizeCanvas(canvas,{
-    task:'ocr',
-    maxGeneratedTokens:1024,
-    onProgress:update=>{
-     if(update.kind==='download'){
-      const loaded=update.modelLoadedBytes??0
-      const total=update.modelTotalBytes??MODEL_DOWNLOAD_BYTES
-      const percent=total>0?Math.min(99,Math.round(loaded/total*100)):null
-      onProgress({
-       message:update.fromPersistentCache?'Loading cached model…':'Downloading model '+(update.asset??'weights')+'… '+formatBytes(loaded)+' / '+formatBytes(total),
-       percent,
-      })
-     }else{
-      onProgress({message:'Model is reading page '+pageNumber+': '+(update.detail??update.stage??'processing…'),percent:Math.round(((pageNumber-1)/pdf.numPages)*100)})
-     }
-    },
-   })
-   const pageText=(result.text??'').replace(/^OCR:\s*/i,'').trim()
-   if(pageText)pageTexts.push('[[PAGE:'+pageNumber+']]\n'+pageText)
-   canvas.width=0;canvas.height=0
-   page.cleanup()
-   onProgress({message:'Completed page '+pageNumber+' of '+pdf.numPages+'.',percent:Math.round((pageNumber/pdf.numPages)*100)})
-  }
-  const text=pageTexts.join('\n\n').trim()
-  if(!text)throw new Error('The local model could not read text from this PDF. Try a clearer scan or use basic local extraction.')
-  return{text,pageCount:pdf.numPages}
- }finally{
-  if(engine)await engine.dispose().catch(()=>undefined)
-  await loadingTask.destroy().catch(()=>undefined)
- }
-}
-
 function normalizeText(value:string){return value.replace(/\r/g,'').replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
 function hasReadablePdfText(value:string):boolean{
  const text=value.trim()
@@ -722,8 +592,6 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  const [file,setFile]=useState<File|null>(null),[questions,setQuestions]=useState<ExtractedQuestion[]>(()=>initialReview?.questions??[])
  const [busy,setBusy]=useState(false),[saveProgress,setSaveProgress]=useState(''),[filePersisting,setFilePersisting]=useState(false),[fileRestoring,setFileRestoring]=useState(true),[message,setMessage]=useState(()=>initialReview?.questions.length?'Restored '+initialReview.questions.length+' reviewed question(s) from this device.':'')
  const [error,setError]=useState(''),[language,setLanguage]=useState(()=>initialReview?.language??'eng')
- const [deviceCheck,setDeviceCheck]=useState<ModelDeviceCheck|null>(null),[checkingDevice,setCheckingDevice]=useState(false)
- const [allowLimitedDevice,setAllowLimitedDevice]=useState(false),[modelProgress,setModelProgress]=useState<ModelProgress|null>(null)
  const fileInputRef=useRef<HTMLInputElement|null>(null)
  const fileRef=useRef<File|null>(null)
  const restoringRef=useRef(false)
@@ -794,19 +662,6 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
    document.removeEventListener('visibilitychange',restoreWhenResumed)
   }
  },[localFileKey])
- async function checkDevice(){
-  setCheckingDevice(true);setError('');setMessage('Checking WebGPU, graphics features, memory and local storage…')
-  try{
-   const result=await checkLocalModelDevice()
-   setDeviceCheck(result)
-   setAllowLimitedDevice(false)
-   setModelProgress(null)
-   setMessage(result.compatible?'Device check complete. '+(result.cached?'A model cache from a previous download was found.':'The local model is ready to download when you start extraction.'):'This device cannot currently run the local vision model.')
-  }catch(e){
-   setDeviceCheck(null)
-   setError('Could not check this browser: '+errorText(e))
-  }finally{setCheckingDevice(false)}
- }
  async function extractFromBasicPdf(){
   if(!file||!isPdfSource(file))return
   setBusy(true);setError('');setMessage('Using basic local PDF text extraction…')
@@ -820,34 +675,13 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  }
  async function extract(){
   if(!file)return
-  setBusy(true);setError('');setModelProgress(null)
+  setBusy(true);setError('');setMessage('Preparing lightweight local OCR…')
   try{
-   if(isPdfSource(file)){
-    if(!deviceCheck){
-     setBusy(false)
-     await checkDevice()
-     return
-    }
-    if(!deviceCheck.compatible)throw new Error('This device does not meet the local vision model requirements. Use basic local extraction or try another device.')
-    if(deviceCheck.memoryWarning&&!allowLimitedDevice)throw new Error('This device has less than the recommended 8 GB RAM, or the browser cannot report its memory. Confirm “Try anyway” after reviewing the warning.')
-    setMessage('Starting on-device PaddleOCR-VL. Your PDF stays in this browser.')
-    const result=await extractPdfWithLocalModel(file,setModelProgress)
-    const extracted=splitIntoQuestions(result.text,0.82).map(question=>({
-     ...question,
-     extraction_source:'model' as const,
-     review_note:(question.review_note?question.review_note+' ':'')+'Read by the local PaddleOCR-VL model. Verify mathematical notation and answer keys against the source PDF.',
-    }))
-    if(!extracted.length)throw new Error('The local model read the pages but no question boundaries were detected. Try basic local extraction or inspect the page text manually.')
-    setQuestions(extracted)
-    setMessage('Locally extracted '+extracted.length+' possible question(s) from '+result.pageCount+' PDF page(s). No PDF was sent to a server. Review all questions, formulas, options and answer keys before saving.')
-   }else{
-    setMessage('Preparing local OCR…')
-    const result=await extractFromFile(file,setMessage,language)
-    const extracted=splitIntoQuestions(result.text,result.confidence).map(question=>({...question,extraction_source:'local' as const}))
-    if(!extracted.length)throw new Error('No clear question text was detected. Try a sharper image.')
-    setQuestions(extracted)
-    setMessage('Extracted '+extracted.length+' possible question(s) locally. Review every question and enter correct answers; none are guessed.')
-   }
+   const result=await extractFromFile(file,setMessage,language)
+   const extracted=splitIntoQuestions(result.text,result.confidence).map(question=>({...question,extraction_source:'local' as const}))
+   if(!extracted.length)throw new Error('No clear question boundaries were detected. Check the extracted text manually or try a clearer PDF.')
+   setQuestions(extracted)
+   setMessage('Extracted '+extracted.length+' possible question(s) locally. No PDF was uploaded. Review every formula, option and answer key before saving.')
   }catch(e){setError(errorText(e));setMessage('')}finally{setBusy(false)}
  }
  function patch(index:number,patch:Partial<ExtractedQuestion>){setQuestions(rows=>rows.map((q,i)=>i===index?{...q,...patch}:q))}
@@ -868,41 +702,22 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
     await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type:q.question_type,difficulty:'medium',source:'original',sourceLabel:'',sourceYear:null,prompt:q.prompt.trim(),explanation:q.explanation||'',marks:1,negativeMarks:0,status:'draft',options:q.options.map((o,position)=>({text:o.text.trim(),position,isCorrect:o.is_correct})),answerText:q.question_type==='short_text'?q.answer_text||'':'',numericAnswer:q.question_type==='numeric'?q.numeric_answer:null,numericTolerance:0})
     savedNow++;setQuestions(rows=>rows.map((item,i)=>i===index?{...item,saved:true}:item))
    }
-   await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Successfully saved '+savedNow+' question(s) as drafts. You can complete their answer keys later. '+(questions.some(question=>question.extraction_source==='model')?'The PDF was processed locally with PaddleOCR-VL; no PDF was uploaded.':'The file was processed locally in this browser.'))
+   await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Successfully saved '+savedNow+' question(s) as drafts. You can complete their answer keys later. '+'The file was processed locally in this browser.')
   }catch(e){setError(errorText(e));const totalSaved=questions.filter(q=>q.saved).length+savedNow;setMessage(totalSaved?'Saved '+totalSaved+' question(s). Retry will submit only the remaining unsaved questions.':'')}
   finally{setBusy(false);setSaveProgress('')}
  }
  return <section className="admin-panel question-image-import">
   <div className="admin-panel-heading compact"><div><span>Private on-device processing</span><h2>Extract questions from image or PDF</h2><p>PDF vision model runs on this device. No paid API or server-side PDF processing.</p></div></div>
-  <p className="admin-help-text">PDFs are processed locally with the open-source PaddleOCR-VL browser model. The model downloads once (about 2.04 GB) and is cached on this device for later use. Your PDF stays in this browser. Uploaded images continue to use local Tesseract OCR. Review every formula, option and answer key before saving.</p>
-  <div className="form-field question-file-picker"><span>Question source file</span><input ref={fileInputRef} className="question-file-input-native" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={busy||fileRestoring} onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setQuestions([]);setError('');setDeviceCheck(null);setAllowLimitedDevice(false);setModelProgress(null);fileRef.current=selected;setFile(selected);if(!selected){setFilePersisting(false);setMessage('No file selected.');void removeLocalFile(localFileKey).catch(()=>undefined);return}if(!isSupportedSourceFile(selected)||selected.size>MAX_FILE_BYTES){setFilePersisting(false);setMessage('');return}setFilePersisting(true);setMessage('File selected: '+selected.name+' · saving a recovery copy on this device…');void storeLocalFile(localFileKey,selected).then(()=>{if(fileRef.current===selected)setMessage('File selected: '+selected.name)}).catch(err=>{if(fileRef.current===selected)setError('The file is selected and can still be processed, but local recovery could not be saved: '+errorText(err))}).finally(()=>{if(fileRef.current===selected)setFilePersisting(false)});}}/><button type="button" className="button button-small question-file-choose" disabled={busy||fileRestoring} onClick={()=>fileInputRef.current?.click()}>Choose PDF / Image</button><p className="admin-help-text">On Android, choose a file from Downloads, Images or your device storage. If the browser returns to this page, the selection is saved locally for recovery.</p></div>
+  <p className="admin-help-text">PDF text is read directly where available. Scanned PDF pages and images use lightweight Tesseract OCR in this browser. OCR language data is downloaded once and cached; no 2 GB vision model or WebGPU is required. Mathematical notation can be imperfect, so review every question before saving.</p>
+  <div className="form-field question-file-picker"><span>Question source file</span><input ref={fileInputRef} className="question-file-input-native" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={busy||fileRestoring} onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setQuestions([]);setError('');fileRef.current=selected;setFile(selected);if(!selected){setFilePersisting(false);setMessage('No file selected.');void removeLocalFile(localFileKey).catch(()=>undefined);return}if(!isSupportedSourceFile(selected)||selected.size>MAX_FILE_BYTES){setFilePersisting(false);setMessage('');return}setFilePersisting(true);setMessage('File selected: '+selected.name+' · saving a recovery copy on this device…');void storeLocalFile(localFileKey,selected).then(()=>{if(fileRef.current===selected)setMessage('File selected: '+selected.name)}).catch(err=>{if(fileRef.current===selected)setError('The file is selected and can still be processed, but local recovery could not be saved: '+errorText(err))}).finally(()=>{if(fileRef.current===selected)setFilePersisting(false)});}}/><button type="button" className="button button-small question-file-choose" disabled={busy||fileRestoring} onClick={()=>fileInputRef.current?.click()}>Choose PDF / Image</button><p className="admin-help-text">Files stay on this device. On Android, choose a file from Downloads, Images or device storage.</p></div>
   {file&&<p>{file.name} · {(file.size/1024/1024).toFixed(2)} MB{filePersisting?' · Saving recovery copy…':''}</p>}
-  {file&&isPdfSource(file)&&<div className="local-model-check">
-   {!deviceCheck&&<button type="button" className="button button-small" disabled={checkingDevice||busy} onClick={()=>void checkDevice()}>{checkingDevice?'Checking this device…':'Check device compatibility'}</button>}
-   {deviceCheck&&<div className="local-model-status">
-    <strong>{deviceCheck.compatible?(deviceCheck.memoryWarning?'Compatible with caution':'Compatible with local AI'):'Not compatible with this model'}</strong>
-    <span>WebGPU: {deviceCheck.webgpu?'available':'not available'} · shader-f16: {deviceCheck.shaderF16?'available':'not available'}</span>
-    <span>Device memory: {deviceCheck.deviceMemoryGB===null?'not reported':deviceCheck.deviceMemoryGB+' GB'} · 8 GB recommended</span>
-    <span>Available browser storage: {deviceCheck.availableStorageBytes===null?'not reported':formatBytes(deviceCheck.availableStorageBytes)} · 2.5 GB required</span>
-    <span>Model size: about 2.04 GB · {deviceCheck.cached?'a previous model cache was found':'first use requires a one-time download'}</span>
-    {deviceCheck.storagePersistent===false&&<span className="question-review-warning">The browser has not granted persistent storage. It may clear cached model files when storage is low.</span>}
-    {deviceCheck.reasons.map(reason=><span className="question-review-warning" key={reason}>{reason}</span>)}
-    {deviceCheck.compatible&&deviceCheck.memoryWarning&&<label className="question-ai-consent"><input type="checkbox" checked={allowLimitedDevice} disabled={busy} onChange={e=>setAllowLimitedDevice(e.target.checked)}/><span><strong>Try on this device anyway</strong><small>Device memory or available storage is below the recommendation, or the browser cannot report it. The model may fail to load.</small></span></label>}
-    <div className="local-model-actions">
-     <button type="button" className="button button-small" disabled={!deviceCheck.compatible||busy||(deviceCheck.memoryWarning&&!allowLimitedDevice)||filePersisting||fileRestoring} onClick={()=>void extract()}>{busy?(modelProgress?.message??'Running local model…'):deviceCheck.cached?'Run cached local model':'Download model & extract'}</button>
-     <button type="button" className="admin-text-button" disabled={checkingDevice||busy} onClick={()=>{setDeviceCheck(null);setAllowLimitedDevice(false);setModelProgress(null)}}>Check again</button>
-    </div>
-    {!deviceCheck.compatible&&<button type="button" className="button button-small" disabled={busy||filePersisting||fileRestoring} onClick={()=>void extractFromBasicPdf()}>Use basic local extraction instead</button>}
-   </div>}
-   {modelProgress&&<div className="local-model-progress"><span>{modelProgress.message}</span>{modelProgress.percent!==null&&<progress max="100" value={modelProgress.percent}/>}</div>}
-  </div>}
-  {file&&!isPdfSource(file)&&<label className="form-field"><span>OCR language</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>}
-  {file&&!isPdfSource(file)&&<button type="button" className="button button-small" disabled={busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!isSupportedSourceFile(file)} onClick={()=>void extract()}>{fileRestoring?'Restoring file…':filePersisting?'Saving file…':busy?'Processing…':'Extract image locally'}</button>}
+  {file&&<label className="form-field"><span>OCR language</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>}
+  {file&&<button type="button" className="button button-small" disabled={busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!isSupportedSourceFile(file)} onClick={()=>void extract()}>{fileRestoring?'Restoring file…':filePersisting?'Saving file…':busy?'Processing…':'Extract PDF / Image locally'}</button>}
   {file&&(!isSupportedSourceFile(file)||file.size>MAX_FILE_BYTES)&&<p className="admin-alert admin-alert-error">Choose PDF, JPG, PNG or WebP up to 20 MB.</p>}
   {message&&<p className="admin-alert admin-alert-success">{message}</p>}{error&&<p className="admin-alert admin-alert-error" role="alert">{error}</p>}{saveProgress&&<p className="admin-help-text" role="status">{saveProgress}</p>}
   {questions.length>0&&<div className="question-extraction-review"><div className="admin-form-subheading"><strong>Review extracted questions</strong><span>{questions.length} item(s)</span></div>
    {questions.map((q,index)=><article className="question-extraction-card" key={index}>
-    <div className="question-tags"><span>Question {q.source_number??index+1}</span><span>{q.question_type==='single_choice'?'MCQ · single correct':q.question_type==='multiple_choice'?'MCQ · multiple correct':q.question_type.replaceAll('_',' ')}</span>{q.source_pages?.length===1&&<span>PDF page {q.source_pages[0]}</span>}{q.source_pages&&q.source_pages.length>1&&<span>PDF pages {q.source_pages.join(', ')}</span>}{q.saved&&<span>Imported</span>}<span>{q.extraction_source==='model'?'Local AI confidence':'OCR confidence'} {Math.round(q.confidence*100)}%</span></div>
+    <div className="question-tags"><span>Question {q.source_number??index+1}</span><span>{q.question_type==='single_choice'?'MCQ · single correct':q.question_type==='multiple_choice'?'MCQ · multiple correct':q.question_type.replaceAll('_',' ')}</span>{q.source_pages?.length===1&&<span>PDF page {q.source_pages[0]}</span>}{q.source_pages&&q.source_pages.length>1&&<span>PDF pages {q.source_pages.join(', ')}</span>}{q.saved&&<span>Imported</span>}<span>OCR confidence {Math.round(q.confidence*100)}%</span></div>
     {q.review_note&&<p className="question-review-warning">{q.review_note}</p>}
     <label className="form-field"><span>Question type</span><select value={q.question_type} onChange={e=>patch(index,{question_type:e.target.value as AssessmentQuestionType})}><option value="single_choice">MCQ — one correct answer</option><option value="multiple_choice">MCQ — multiple correct answers</option><option value="numeric">Numeric</option><option value="short_text">Short text</option></select></label>
     <label className="form-field"><span>Question text (correct OCR and formulas here)</span><textarea rows={4} value={q.prompt} onChange={e=>patch(index,{prompt:e.target.value})}/></label>

@@ -2,6 +2,7 @@ import os
 import time
 import socket
 import traceback
+import threading
 from datetime import datetime, timezone
 from typing import Any
 
@@ -40,6 +41,7 @@ def extract_pdf(pdf_bytes: bytes) -> tuple[str, int]:
         raise ValueError(f"PDF must contain 1 to {MAX_PAGES} pages; received {document.page_count}.")
 
     page_blocks: list[str] = []
+    total_pages = document.page_count
     for page_index, page in enumerate(document, start=1):
         text = page.get_text("text", sort=True).strip()
         if len(text) < 40:
@@ -67,6 +69,17 @@ def extract_pdf(pdf_bytes: bytes) -> tuple[str, int]:
 def process_job(job: dict[str, Any]) -> None:
     job_id = job["id"]
     file_path = job["file_path"]
+    stop_heartbeat = threading.Event()
+
+    def keep_worker_online() -> None:
+        while not stop_heartbeat.wait(25):
+            try:
+                heartbeat("busy")
+            except Exception as heartbeat_error:
+                print(f"Worker heartbeat failed: {heartbeat_error}")
+
+    heartbeat_thread = threading.Thread(target=keep_worker_online, daemon=True)
+    heartbeat_thread.start()
     try:
         heartbeat("busy")
         download = supabase.storage.from_("question-imports").download(file_path)
@@ -91,6 +104,8 @@ def process_job(job: dict[str, Any]) -> None:
         print(f"Job {job_id} failed: {message}")
         traceback.print_exc()
     finally:
+        stop_heartbeat.set()
+        heartbeat_thread.join(timeout=2)
         try:
             supabase.storage.from_("question-imports").remove([file_path])
         except Exception as cleanup_error:

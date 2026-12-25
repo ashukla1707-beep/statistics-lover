@@ -69,7 +69,7 @@ export function StudentTestAttemptPage(){
 
   useEffect(()=>{
     if(!payload)return
-    try{window.localStorage.setItem('assessment-review:'+payload.attempt.id,JSON.stringify(markedForReview))}catch{}
+    try{window.localStorage.setItem('assessment-review:'+payload.attempt.id,JSON.stringify(markedForReview))}catch{/* Review markers remain available in component state. */}
   },[markedForReview,payload?.attempt.id])
 
   useEffect(()=>{

@@ -85,8 +85,8 @@ function validateQuestionInput(input:{
   if(input.type==='single_choice'||input.type==='multiple_choice'){
     if(input.options.length<2||input.options.length>1000||input.options.some(o=>!o.text.trim()||o.text.length>5000))throw new Error('Choice questions need 2–1000 valid options.')
     const correct=input.options.filter(o=>o.isCorrect).length
-    if(correct<1||(input.type==='single_choice'&&correct!==1))throw new Error(input.type==='single_choice'?'Single-choice questions need exactly one correct option.':'Multiple-choice questions need at least one correct option.')
-  }else if(input.type==='numeric'){
+    if(input.status!=='draft'&&(correct<1||(input.type==='single_choice'&&correct!==1)))throw new Error(input.type==='single_choice'?'Published single-choice questions need exactly one correct option.':'Published multiple-choice questions need at least one correct option.')
+  }else if(input.type==='numeric'&&input.status!=='draft'){
     if(input.numericAnswer===null||!Number.isFinite(input.numericAnswer)||!Number.isFinite(input.numericTolerance)||input.numericTolerance<0)throw new Error('Enter a valid numeric answer and non-negative tolerance.')
   }else if(input.type==='short_text'&&!input.answerText.trim())throw new Error('Enter the expected text answer.')
   if(input.answerText.length>5000)throw new Error('Expected answer cannot exceed 5000 characters.')
@@ -103,7 +103,7 @@ export async function saveManagedQuestion(input:{
     target_question:input.id,target_subject:input.subjectId,target_module:input.moduleId,target_lecture:input.lectureId,
     target_type:input.type,target_difficulty:input.difficulty,target_source:input.source,target_source_label:input.sourceLabel.trim()||null,
     target_source_year:input.source==='pyq'?input.sourceYear:null,target_prompt:input.prompt,target_explanation:input.explanation.trim()||null,
-    target_marks:input.marks,target_negative_marks:input.negativeMarks,target_status:input.status,target_options:input.options,
+    target_marks:input.marks,target_negative_marks:input.negativeMarks,target_status:input.status,target_options:input.options.map(option=>({text:option.text,position:option.position,is_correct:option.isCorrect})),
     target_answer_text:input.type==='short_text'?input.answerText:null,target_numeric_answer:input.type==='numeric'?input.numericAnswer:null,
     target_numeric_tolerance:input.type==='numeric'?input.numericTolerance:0,
   })

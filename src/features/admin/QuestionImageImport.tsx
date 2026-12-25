@@ -515,17 +515,6 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
    setError('Could not check the shared computer: '+errorText(e))
   }finally{setCheckingSharedWorker(false)}
  }
- async function extractLocally(){
-  if(!file||!isPdfSource(file))return
-  setBusy(true);setError('');setMessage('Extracting PDF locally…')
-  try{
-   const result=await extractFromFile(file,setMessage,language)
-   const extracted=splitIntoQuestions(result.text,result.confidence).map(question=>({...question,extraction_source:'local' as const}))
-   if(!extracted.length)throw new Error('Local extraction did not find clear question boundaries in this PDF. The PDF may be scanned, image-heavy or use an unsupported layout.')
-   setQuestions(extracted)
-   setMessage('Local extraction found '+extracted.length+' possible question(s). Text extraction is preferred for digital PDFs; scanned pages are processed with local OCR. Mathematical layouts may need manual correction.')
-  }catch(e){setError(errorText(e));setMessage('')}finally{setBusy(false)}
- }
  async function extract(){
   if(!file)return
   setBusy(true);setError('');setMessage('')
@@ -584,10 +573,10 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
   <div className="extraction-mode-picker" role="group" aria-label="Extraction method">
    <button type="button" className={'extraction-mode-card'+(extractionMode==='local'?' active':'')} aria-pressed={extractionMode==='local'} disabled={busy} onClick={()=>{setExtractionMode('local');setSharedWorkerStatus(null);setError('');setMessage('Local mode selected. The PDF will stay on this device.')}}>
     <strong><span aria-hidden="true">⌂</span> Local device</strong>
-    <small>Use this device's browser, CPU and compatible GPU. No PDF upload.</small>
+    <small>Use this device's browser CPU. PDF stays on this device; no upload.</small>
     <span className="extraction-mode-default">Default</span>
    </button>
-   <button type="button" className={'extraction-mode-card'+(extractionMode==='shared'?' active':'')} aria-pressed={extractionMode==='shared'} disabled={busy} onClick={()=>{setExtractionMode('shared');setDeviceCheck(null);setAllowLimitedDevice(false);setError('');setMessage('Shared computer mode selected. Check whether your worker is online.')}}>
+   <button type="button" className={'extraction-mode-card'+(extractionMode==='shared'?' active':'')} aria-pressed={extractionMode==='shared'} disabled={busy} onClick={()=>{setExtractionMode('shared');setSharedWorkerStatus(null);setError('');setMessage('Shared computer mode selected. Check whether your worker is online.')}}>
     <strong><span aria-hidden="true">▣</span> Shared computer</strong>
     <small>Send a PDF to your private CPU worker through Supabase.</small>
     <span className="extraction-mode-default">Uses your computer</span>

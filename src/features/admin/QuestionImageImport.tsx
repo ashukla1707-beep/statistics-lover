@@ -65,7 +65,10 @@ function rowText(items:PositionedToken[]):string{
  return items.slice().sort((a,b)=>a.x-b.x).map(item=>item.text).join(' ').replace(/\s+/g,' ').replace(/\s+([,.;:)\]])/g,'$1').replace(/([(\[])\s+/g,'$1').trim()
 }
 function isMathRow(value:string):boolean{
- return /[=+−×÷∑√≤≥∫𝑋𝑌𝑍𝑊𝑉𝑁𝑇𝑀𝑥𝑦𝛼𝜃𝜎𝜇𝜒]/.test(value)
+ const words=value.toLowerCase().match(/[a-z]{2,}/g)??[]
+ const allowed=new Set(['log','var','lim','sqrt','gamma','exp','sin','cos','tan','min','max','chi','cdf','pdf'])
+ if(words.some(word=>!allowed.has(word)))return false
+ return /[=+−×÷∑√≤≥∫𝑋𝑌𝑍𝑊𝑉𝑁𝑇𝑀𝑥𝑦𝑈𝑒𝑖𝑛𝑚𝛼𝜃𝜎𝜇𝜒]/.test(value)
 }
 function isNumericFractionRow(value:string):boolean{return /^\s*[\d\s.,()+-]+\s*$/.test(value)&&/\d/.test(value)}
 function rowCenter(items:PositionedToken[]):number{
@@ -140,7 +143,7 @@ function reconstructPdfPageText(items:PdfTextItem[]):string{
    if(bottom===top||removed.has(bottom))return false
    const gap=top.y-bottom.y
    if(gap<9||gap>27||Math.abs(rowCenter(top.items)-rowCenter(bottom.items))>8)return false
-   return (isNumericFractionRow(top.text)&&isNumericFractionRow(bottom.text))||(isMathRow(top.text)&&isMathRow(bottom.text))
+   return (isNumericFractionRow(top.text)&&(isNumericFractionRow(bottom.text)||isMathRow(bottom.text)))||(isMathRow(top.text)&&isMathRow(bottom.text))
   })
   if(!candidates.length)continue
   candidates.sort((a,b)=>

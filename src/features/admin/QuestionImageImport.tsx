@@ -44,44 +44,71 @@ function normalizeText(value:string){return value.replace(/\r/g,'').replace(/[\t
 function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
  const text=normalizeText(raw)
  if(!text)return[]
+ // This exam's headings are "Question 1 Answer-A", not "Question 1.".
+ // Split on question headers first so one page can never become one giant question.
+ const header=/Question\s*(\d{1,3})\s*(?:Answer\s*[-:]\s*([A-D])|Answer\s*[-:]\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*\(\s*NAT\s*\))?/gi
+ const matches=[...text.matchAll(header)]
+ if(!matches.length)return splitLegacyQuestionText(text,confidence)
+ return matches.map((match,index)=>{
+  const start=match.index??0
+  const end=matches[index+1]?.index??text.length
+  const headerEnd=start+match[0].length
+  const answerLetter=(match[2]??'').toUpperCase()
+  const natValue=match[3]
+  let body=text.slice(headerEnd,end).trim()
+  // Remove page furniture that can appear between question blocks.
+  body=body.replace(/^\s*(?:Test Series[- ]?\d+|Page\s+\d+)\s*/i,'').trim()
+  const marker=/(?:^|\s)(?:\(\s*([A-D])\s*\)|([A-D])[.)])\s*/gi
+  const optionMatches=[...body.matchAll(marker)]
+  const options:ExtractedOption[]=[]
+  let prompt=body
+  if(optionMatches.length>=2&&optionMatches.length<=8){
+   const first=optionMatches[0].index??0
+   prompt=body.slice(0,first).trim()
+   optionMatches.forEach((optionMatch,optionIndex)=>{
+    const label=(optionMatch[1]??optionMatch[2]??'').toUpperCase()
+    const optionStart=(optionMatch.index??0)+optionMatch[0].length
+    const optionEnd=optionMatches[optionIndex+1]?.index??body.length
+    const optionText=body.slice(optionStart,optionEnd).trim().replace(/\s+/g,' ')
+    if(optionText)options.push({text:optionText,is_correct:label===answerLetter})
+   })
+  }
+  const numericAnswer=natValue?Number(natValue):null
+  const questionType:AssessmentQuestionType=natValue?'numeric':options.length>=2?'single_choice':'short_text'
+  const keyNote=answerLetter?'Answer key read from PDF: '+answerLetter+'. Verify it before publishing.':natValue?'Numerical answer read from PDF: '+natValue+'. Verify it before publishing.':'No answer key was found in the question heading.'
+  return{
+   question_type:questionType,
+   prompt:prompt||body,
+   options,
+   answer_text:null,
+   numeric_answer:numericAnswer,
+   explanation:'',
+   confidence:Math.max(0,Math.min(1,confidence)),
+   review_note:(options.length>=2?'MCQ detected. ':'')+keyNote,
+   saved:false
+  }
+ }).filter(question=>question.prompt.length>=3).slice(0,100)
+}
+
+function splitLegacyQuestionText(text:string,confidence:number):ExtractedQuestion[]{
  const lines=text.split('\n').map(line=>line.trim()).filter(Boolean)
  const starts:number[]=[]
  lines.forEach((line,index)=>{if(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)]|\d{1,3}\s*[-:])\s*/i.test(line))starts.push(index)})
  const chunks:string[]=[]
- if(starts.length){if(starts[0]>0)chunks.push(lines.slice(0,starts[0]).join('\n'));starts.forEach((start,i)=>chunks.push(lines.slice(start,starts[i+1]??lines.length).join('\n')))}
+ if(starts.length){if(starts[0]>0)chunks.push(lines.slice(0,starts[0]).join('\n'));starts.forEach((start,index)=>chunks.push(lines.slice(start,starts[index+1]??lines.length).join('\n')))}
  else chunks.push(lines.join('\n'))
  return chunks.map(chunk=>{
-  const cleanChunk=chunk.replace(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)-:]\s*)/i,'').trim()
-  // PDF.js often returns two-column MCQ options on the same text line.
-  // Detect both "(A) text" and "A. text" / "A) text" markers.
-  const marker=/\(\s*([A-D])\s*\)|(?:^|\s)([A-D])[.)]\s*/gi
-  const matches=[...cleanChunk.matchAll(marker)]
+  const clean=chunk.replace(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)-:]\s*)/i,'').trim()
+  const marker=/(?:^|\s)(?:\(\s*([A-D])\s*\)|([A-D])[.)])\s*/gi
+  const matches=[...clean.matchAll(marker)]
   const options:ExtractedOption[]=[]
-  let prompt=cleanChunk
+  let prompt=clean
   if(matches.length>=2&&matches.length<=8){
-   const first=matches[0].index??0
-   prompt=cleanChunk.slice(0,first).trim()
-   matches.forEach((match,index)=>{
-    const label=match[1]??match[2]
-    const start=(match.index??0)+match[0].length
-    const end=matches[index+1]?.index??cleanChunk.length
-    const optionText=cleanChunk.slice(start,end).trim().replace(/\s+/g,' ')
-    if(label&&optionText)options.push({text:optionText,is_correct:false})
-   })
+   prompt=clean.slice(0,matches[0].index??0).trim()
+   matches.forEach((match,index)=>{const from=(match.index??0)+match[0].length;const to=matches[index+1]?.index??clean.length;const optionText=clean.slice(from,to).trim().replace(/\s+/g,' ');if(optionText)options.push({text:optionText,is_correct:false})})
   }
-  if(options.length<2){
-   const optionLines=cleanChunk.split('\n'),promptLines:string[]=[]
-   for(const line of optionLines){
-    const match=line.match(/^\s*(?:\(([A-D])\)|([A-D])[.)])\s*(.+)$/i)
-    if(match&&options.length<8)options.push({text:match[3].trim(),is_correct:false})
-    else promptLines.push(line)
-   }
-   prompt=promptLines.join('\n').trim()
-  }
-  if(!prompt)prompt=cleanChunk
-  const type:AssessmentQuestionType=options.length>=2?'single_choice':'short_text'
-  return{question_type:type,prompt,options,answer_text:null,numeric_answer:null,explanation:'',confidence:Math.max(0,Math.min(1,confidence)),review_note:options.length>=2?'MCQ detected. Select the correct answer manually; the importer never guesses the answer key.':'Check wording, symbols and formulas. Add the expected answer before saving.',saved:false}
- }).filter(q=>q.prompt.length>=3).slice(0,100)
+  return{question_type:options.length>=2?'single_choice':'short_text',prompt:prompt||clean,options,answer_text:null,numeric_answer:null,explanation:'',confidence:Math.max(0,Math.min(1,confidence)),review_note:options.length>=2?'MCQ detected. No answer key was found; select the correct answer manually.':'Check wording, symbols and formulas.',saved:false}
+ }).filter(question=>question.prompt.length>=3).slice(0,100)
 }
 
 function isPdfSource(file:File){return file.type.toLowerCase()==='application/pdf'||/\.pdf$/i.test(file.name)}

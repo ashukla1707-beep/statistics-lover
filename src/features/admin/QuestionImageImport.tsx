@@ -54,7 +54,6 @@ type ModelDeviceCheck={
 }
 type ModelProgress={message:string;percent:number|null}
 const MODEL_RECOMMENDED_MEMORY_GB=8
-const MODEL_REQUIRED_STORAGE_BYTES=2_500_000_000
 const MODEL_DOWNLOAD_BYTES=2_038_286_862
 
 function formatBytes(value:number):string{
@@ -416,7 +415,7 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
    saved:false,
    source_number:Number(header.match?.[1]),
    source_pages:sourcePages.slice(0,1),
-   extraction_source:'model',
+   extraction_source:'model' as const,
   }
  }).filter(question=>question.prompt.length>=3).slice(0,100)
 }
@@ -667,7 +666,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
     await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type:q.question_type,difficulty:'medium',source:'original',sourceLabel:'',sourceYear:null,prompt:q.prompt.trim(),explanation:q.explanation||'',marks:1,negativeMarks:0,status:'draft',options:q.options.map((o,position)=>({text:o.text.trim(),position,isCorrect:o.is_correct})),answerText:q.question_type==='short_text'?q.answer_text||'':'',numericAnswer:q.question_type==='numeric'?q.numeric_answer:null,numericTolerance:0})
     savedNow++;setQuestions(rows=>rows.map((item,i)=>i===index?{...item,saved:true}:item))
    }
-   await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Successfully saved '+savedNow+' question(s) as drafts. You can complete their answer keys later. '+(questions.some(question=>question.extraction_source==='ai')?'The PDF was processed locally on this device; no extraction API was used.':'The image was processed locally in this browser.'))
+   await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Successfully saved '+savedNow+' question(s) as drafts. You can complete their answer keys later. '+(questions.some(question=>question.extraction_source==='model')?'The PDF was processed locally on this device; no extraction API was used.':'The image was processed locally in this browser.'))
   }catch(e){setError(errorText(e));const totalSaved=questions.filter(q=>q.saved).length+savedNow;setMessage(totalSaved?'Saved '+totalSaved+' question(s). Retry will submit only the remaining unsaved questions.':'')}
   finally{setBusy(false);setSaveProgress('')}
  }

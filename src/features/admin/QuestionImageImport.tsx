@@ -69,7 +69,7 @@ async function checkLocalModelDevice():Promise<ModelDeviceCheck>{
  if(!result.adapter)hardReasons.push('No compatible WebGPU graphics adapter was found.')
  if(!result.shaderF16)hardReasons.push('The graphics adapter does not support shader-f16, which this model requires.')
  if((result.maxBufferSize!==null&&result.maxBufferSize<diagnostics.MIN_BUFFER_BYTES)||
-    (result.maxStorageBufferBindingSize!==null&&result.maxStorageBufferBindingSize<diagnostics.MIN_STORAGE_BUFFER_BINDING_SIZE)){
+    (result.maxStorageBufferBindingSize!==null&&result.maxStorageBufferBindingSize<diagnostics.MIN_STORAGE_BUFFER_BYTES)){
   hardReasons.push('The graphics adapter does not provide the minimum GPU buffer sizes required by the model.')
  }
  if(result.storageAvailableBytes!==null&&result.storageAvailableBytes<diagnostics.MIN_STORAGE_BYTES){
@@ -144,12 +144,12 @@ async function extractPdfWithLocalModel(
     },
    })
    const pageText=(result.text??'').replace(/^OCR:\s*/i,'').trim()
-   if(pageText)pageTexts.push('[[PAGE:'+pageNumber+']]\\n'+pageText)
+   if(pageText)pageTexts.push('[[PAGE:'+pageNumber+']]\n'+pageText)
    canvas.width=0;canvas.height=0
    page.cleanup()
    onProgress({message:'Completed page '+pageNumber+' of '+pdf.numPages+'.',percent:Math.round((pageNumber/pdf.numPages)*100)})
   }
-  const text=pageTexts.join('\\n\\n').trim()
+  const text=pageTexts.join('\n\n').trim()
   if(!text)throw new Error('The local model could not read text from this PDF. Try a clearer scan or use basic local extraction.')
   return{text,pageCount:pdf.numPages}
  }finally{
@@ -371,16 +371,19 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
  const text=normalizeText(raw)
  if(!text)return[]
  const lines=text.split('\n').map(line=>line.trim()).filter(Boolean)
+ const pageMarker=/^\[\[PAGE:(\d+)\]\]$/
  const headers=lines.map((line,index)=>({line,index,match:line.match(/^Question\s*(\d{1,3})\s*Answer\s*[-:]\s*(?:([A-D])|([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*\(\s*NAT\s*\))\s*$/i)})).filter(item=>item.match)
  if(!headers.length)return splitLegacyQuestionText(text,confidence)
  return headers.map((header,questionIndex)=>{
   const start=header.index+1
   const end=headers[questionIndex+1]?.index??lines.length
-  const bodyLines=lines.slice(start,end).filter(line=>!/^Test Series[- ]?\d+$/i.test(line)&&!/^Page\s+\d+$/i.test(line))
+  const previousPageTags=lines.slice(0,header.index).map(line=>line.match(pageMarker)?.[1]).filter(Boolean)
+  const bodyRaw=lines.slice(start,end)
+  const bodyPageTags=bodyRaw.map(line=>line.match(pageMarker)?.[1]).filter(Boolean)
+  const sourcePages=[...new Set([...previousPageTags.slice(-1),...bodyPageTags].map(Number).filter(Number.isFinite))]
+  const bodyLines=bodyRaw.filter(line=>!pageMarker.test(line)&&!/^Test Series[- ]?\d+$/i.test(line)&&!/^Page\s+\d+$/i.test(line))
   const answerLetter=(header.match?.[2]??'').toUpperCase()
   const natValue=header.match?.[3]
-  // Only recognize option labels at the beginning of a physical text line.
-  // This avoids treating A, B, C or D inside formulas as answer choices.
   const optionPattern=/^\s*(?:\(([A-D])\)|([A-D])[.)])(?:\s+|$)/i
   const optionStarts:number[]=[]
   bodyLines.forEach((line,index)=>{if(optionPattern.test(line))optionStarts.push(index)})
@@ -393,13 +396,14 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
     const firstLine=bodyLines[lineIndex].replace(optionPattern,'').trim()
     const continuation=bodyLines.slice(lineIndex+1,next)
     const optionText=[firstLine,...continuation].filter(Boolean).join(' ').replace(/\s+/g,' ').trim()
-    if(optionText)options.push({text:toPlainOptionText(optionText),is_correct:optionPattern.exec(bodyLines[lineIndex])?.[1]?.toUpperCase()===answerLetter||optionPattern.exec(bodyLines[lineIndex])?.[2]?.toUpperCase()===answerLetter})
+    const label=(optionPattern.exec(bodyLines[lineIndex])?.[1]??optionPattern.exec(bodyLines[lineIndex])?.[2]??'').toUpperCase()
+    if(optionText)options.push({text:toPlainOptionText(optionText),is_correct:label===answerLetter})
    })
   }
   const prompt=promptLines.join('\n').trim()
   const numericAnswer=natValue?Number(natValue):null
   const questionType:AssessmentQuestionType=natValue?'numeric':options.length>=2?'single_choice':'short_text'
-  const answerNote=answerLetter?'Answer key from PDF: '+answerLetter+'. Verify before publishing.':natValue?'NAT answer from PDF: '+natValue+'. Verify before publishing.':'No answer key found in heading.'
+  const answerNote=answerLetter?'Answer key read from PDF heading: '+answerLetter+'. Verify before publishing.':natValue?'NAT answer read from PDF heading: '+natValue+'. Verify before publishing.':'No answer key found in heading.'
   return{
    question_type:questionType,
    prompt:prompt||bodyLines.join('\n').trim(),
@@ -409,7 +413,10 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
    explanation:'',
    confidence:Math.max(0,Math.min(1,confidence)),
    review_note:(options.length>=2?'MCQ detected. ':'')+answerNote,
-   saved:false
+   saved:false,
+   source_number:Number(header.match?.[1]),
+   source_pages:sourcePages,
+   extraction_source:'model',
   }
  }).filter(question=>question.prompt.length>=3).slice(0,100)
 }

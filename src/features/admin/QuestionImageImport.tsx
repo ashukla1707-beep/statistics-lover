@@ -166,7 +166,10 @@ function hasReadablePdfText(value:string):boolean{
  if(text.length<45)return false
  const compact=text.replace(/\s/g,'')
  if(!compact)return false
- const suspicious=(text.match(/[�\u0000-\u0008\u000B\u000C\u000E-\u001F\uE000-\uF8FF]/g)??[]).length
+ const suspicious=[...text].filter(character=>{
+  const code=character.codePointAt(0)??0
+  return code===0xfffd||(code>=0&&code<=8)||code===11||code===12||(code>=14&&code<=31)||(code>=0xe000&&code<=0xf8ff)
+ }).length
  if(suspicious/compact.length>0.015)return false
  const words=text.match(/[\p{L}\p{N}]{2,}/gu)??[]
  const useful=(text.match(/[\p{L}\p{N}]/gu)??[]).length
@@ -393,7 +396,7 @@ function parseQuestionHeader(line:string):{number:number;answerLetter:string|nul
 }
 
 function parseNumberedQuestionLine(line:string):{number:number;text:string}|null{
- const match=line.match(/^(?:(?:Question|Q)\.?\s*(\d{1,3})\s*[.):\-]\s*|(\d{1,3})\s*[.):\-]\s*)(.+)$/i)
+ const match=line.match(/^(?:(?:Question|Q)\.?\s*(\d{1,3})\s*[.): -]\s*|(\d{1,3})\s*[.): -]\s*)(.+)$/i)
  if(!match)return null
  return{number:Number(match[1]??match[2]),text:match[3].trim()}
 }
@@ -715,8 +718,8 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  useEffect(()=>{
   const persistReview=()=>{
    if(!questions.length){
-    try{localStorage.removeItem(reviewStateKey)}catch{}
-    try{sessionStorage.removeItem(reviewStateKey)}catch{}
+    try{localStorage.removeItem(reviewStateKey)}catch{/* Local review cache is optional. */}
+    try{sessionStorage.removeItem(reviewStateKey)}catch{/* Session fallback is optional. */}
     return
    }
    const snapshot:SavedQuestionReview={version:1,questions,language,savedAt:Date.now()}

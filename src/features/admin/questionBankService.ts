@@ -72,7 +72,7 @@ export async function listManagedQuestions(subjectId:string):Promise<ManagedQues
 }
 
 function validateQuestionInput(input:{
-  subjectId:string;type:AssessmentQuestionType;source:AssessmentQuestionSource;sourceLabel:string;sourceYear:number|null;
+  subjectId:string;type:AssessmentQuestionType;status:AssessmentQuestionStatus;source:AssessmentQuestionSource;sourceLabel:string;sourceYear:number|null;
   prompt:string;explanation:string;marks:number;negativeMarks:number;options:Array<{text:string;position:number;isCorrect:boolean}>;
   answerText:string;numericAnswer:number|null;numericTolerance:number
 }){

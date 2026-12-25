@@ -80,7 +80,7 @@ function rowCenter(items:PositionedToken[]):number{
 }
 
 function reconstructPdfPageText(items:PdfTextItem[]):string{
- const tokens:PositionedToken[]=items.filter(item=>Boolean(item.str?.trim())&&item.transform?.length>=6).map(item=>({
+ const tokens:PositionedToken[]=items.filter((item):item is PdfTextItem & {transform:number[]}=>Boolean(item.str?.trim())&&Array.isArray(item.transform)&&item.transform.length>=6).map(item=>({
   text:(item.str??'').trim(),x:item.transform![4],y:item.transform![5],
   width:Math.max(0,item.width??0),size:Math.hypot(item.transform![2]??0,item.transform![3]??0)||item.height||12
  })).filter(item=>item.text.length>0)
@@ -275,13 +275,13 @@ async function canvasForImage(file:File):Promise<HTMLCanvasElement>{
  context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();return canvas
 }
 async function extractFromFile(file:File,onProgress:(message:string)=>void,language:string):Promise<{text:string;confidence:number}>{
- let worker:Awaited<ReturnType<typeof createWorker>>|null=null
+ const workerState:{current:Awaited<ReturnType<typeof createWorker>>|null}={current:null}
  const getOcrWorker=async()=>{
-  if(!worker)worker=await createWorker(language==='eng+hin'?['eng','hin']:language,1,{logger:event=>{
+  if(!workerState.current)workerState.current=await createWorker(language==='eng+hin'?['eng','hin']:language,1,{logger:event=>{
    if(event.status==='recognizing text')onProgress('Recognizing text… '+Math.round((event.progress??0)*100)+'%')
    else if(event.status==='loading language traineddata')onProgress('Downloading OCR language data…')
   }})
-  return worker
+  return workerState.current
  }
  try{
   if(!isPdfSource(file)){
@@ -311,7 +311,7 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
    canvas.width=0;canvas.height=0
   }
   return{text:pageTexts.join('\n\n'),confidence:totalConfidence/Math.max(1,pdfDoc.numPages)}
- }finally{if(worker)await worker.terminate()}
+ }finally{if(workerState.current)await workerState.current.terminate()}
 }
 
 export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props){

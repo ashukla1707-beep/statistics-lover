@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { siteConfig } from '../../config/site'
 
 export function Footer() {
@@ -21,10 +22,10 @@ export function Footer() {
         </div>
         <div>
           <h2>Platform</h2>
-          <a href="/store">Courses</a>
-          <a href="/#assessments">Assessments</a>
-          <a href="/#resources">PYQs & Resources</a>
-          <a href="/login">Student Login</a>
+          <Link to="/store">Courses</Link>
+          <Link to="/#assessments">Assessments</Link>
+          <Link to="/#resources">PYQs & Resources</Link>
+          <Link to="/login">Student Login</Link>
         </div>
       </div>
       <div className="container footer-bottom">

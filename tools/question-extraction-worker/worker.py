@@ -2,6 +2,7 @@ import os
 import time
 import socket
 import traceback
+from datetime import datetime, timezone
 from typing import Any
 
 import fitz
@@ -25,7 +26,7 @@ def heartbeat(status: str) -> None:
         "worker_id": WORKER_ID,
         "worker_name": WORKER_NAME,
         "status": status,
-        "last_seen": "now()",
+        "last_seen": datetime.now(timezone.utc).isoformat(),
         "version": "0.1.0",
     }).execute()
 

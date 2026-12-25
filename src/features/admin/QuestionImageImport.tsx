@@ -686,6 +686,21 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  const [busy,setBusy]=useState(false),[saveProgress,setSaveProgress]=useState(''),[filePersisting,setFilePersisting]=useState(false),[fileRestoring,setFileRestoring]=useState(true),[message,setMessage]=useState(()=>initialReview?.questions.length?'Restored '+initialReview.questions.length+' reviewed question(s) from this device.':'')
  const [error,setError]=useState(''),[language,setLanguage]=useState(()=>initialReview?.language??'eng')
  const [extractionMode,setExtractionMode]=useState<'local'|'shared'>('shared'),[sharedWorkers,setSharedWorkers]=useState<SharedWorkerDevice[]>([]),[sharedOwnerUserId,setSharedOwnerUserId]=useState<string|null>(null),[checkingSharedWorker,setCheckingSharedWorker]=useState(false),[updatingWorkerId,setUpdatingWorkerId]=useState<string|null>(null)
+ useEffect(()=>{
+  if(extractionMode!=='shared')return
+  let active=true
+  setCheckingSharedWorker(true)
+  void checkSharedWorkerStatus().then(result=>{
+   if(!active)return
+   setSharedOwnerUserId(result.ownerUserId)
+   setSharedWorkers(result.devices)
+  }).catch(e=>{
+   if(active)setError('Could not load registered extraction computers: '+errorText(e))
+  }).finally(()=>{
+   if(active)setCheckingSharedWorker(false)
+  })
+  return()=>{active=false}
+ },[extractionMode])
  const fileInputRef=useRef<HTMLInputElement|null>(null)
  const fileRef=useRef<File|null>(null)
  const restoringRef=useRef(false)
@@ -841,7 +856,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
   <div className="admin-panel-heading compact"><div><span>Multi-device AI extraction</span><h2>Extract questions from image or PDF</h2><p>Use any of your registered extraction computers. Basic local extraction remains available as a fallback.</p></div></div>
   <p className="admin-help-text">Shared computers are the primary method. Each registered computer runs its own local open-source OCR model. Statistics Lover automatically assigns PDFs to available computers. Temporary PDFs are stored in a private queue and deleted by the worker after processing. No paid AI API or rented GPU is required.</p>
   <div className="extraction-mode-picker" role="group" aria-label="Extraction method">
-   <button type="button" className={'extraction-mode-card'+(extractionMode==='shared'?' active':'')} aria-pressed={extractionMode==='shared'} disabled={busy} onClick={()=>{setExtractionMode('shared');setSharedWorkers([]);setError('');setMessage('Shared computer extraction selected. Refresh your registered devices.')}}>
+   <button type="button" className={'extraction-mode-card'+(extractionMode==='shared'?' active':'')} aria-pressed={extractionMode==='shared'} disabled={busy} onClick={()=>{setExtractionMode('shared');setError('');setMessage('Shared computer extraction selected. Refresh your registered devices.')}}>
     <strong><span aria-hidden="true">▣</span> Shared computers</strong>
     <small>Use your registered Windows, Mac or Linux computers, each running its own local model.</small>
     <span className="extraction-mode-default">Primary · automatic worker selection</span>
@@ -852,7 +867,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
     <span className="extraction-mode-default">Fallback</span>
    </button>
   </div>
-  <div className="form-field question-file-picker"><span>Question source file</span><input ref={fileInputRef} className="question-file-input-native" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={busy||fileRestoring} onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setQuestions([]);setError('');setSharedWorkers([]);fileRef.current=selected;setFile(selected);if(!selected){setFilePersisting(false);setMessage('No file selected.');void removeLocalFile(localFileKey).catch(()=>undefined);return}if(!isSupportedSourceFile(selected)||selected.size>MAX_FILE_BYTES){setFilePersisting(false);setMessage('');return}setFilePersisting(true);setMessage('File selected: '+selected.name+' · saving a recovery copy on this device…');void storeLocalFile(localFileKey,selected).then(()=>{if(fileRef.current===selected)setMessage('File selected: '+selected.name)}).catch(err=>{if(fileRef.current===selected)setError('The file is selected and can still be processed, but local recovery could not be saved: '+errorText(err))}).finally(()=>{if(fileRef.current===selected)setFilePersisting(false)});}}/><button type="button" className="button button-small question-file-choose" disabled={busy||fileRestoring} onClick={()=>fileInputRef.current?.click()}>Choose PDF / Image</button><p className="admin-help-text">On Android, choose a file from Downloads, Images or your device storage. If the browser returns to this page, the selection is saved locally for recovery.</p></div>
+  <div className="form-field question-file-picker"><span>Question source file</span><input ref={fileInputRef} className="question-file-input-native" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={busy||fileRestoring} onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setQuestions([]);setError('');fileRef.current=selected;setFile(selected);if(!selected){setFilePersisting(false);setMessage('No file selected.');void removeLocalFile(localFileKey).catch(()=>undefined);return}if(!isSupportedSourceFile(selected)||selected.size>MAX_FILE_BYTES){setFilePersisting(false);setMessage('');return}setFilePersisting(true);setMessage('File selected: '+selected.name+' · saving a recovery copy on this device…');void storeLocalFile(localFileKey,selected).then(()=>{if(fileRef.current===selected)setMessage('File selected: '+selected.name)}).catch(err=>{if(fileRef.current===selected)setError('The file is selected and can still be processed, but local recovery could not be saved: '+errorText(err))}).finally(()=>{if(fileRef.current===selected)setFilePersisting(false)});}}/><button type="button" className="button button-small question-file-choose" disabled={busy||fileRestoring} onClick={()=>fileInputRef.current?.click()}>Choose PDF / Image</button><p className="admin-help-text">On Android, choose a file from Downloads, Images or your device storage. If the browser returns to this page, the selection is saved locally for recovery.</p></div>
   {file&&<p>{file.name} · {(file.size/1024/1024).toFixed(2)} MB{filePersisting?' · Saving recovery copy…':''}</p>}
   {file&&isPdfSource(file)&&extractionMode==='local'&&<div className="local-extraction-panel">
    <strong>Local device extraction</strong>

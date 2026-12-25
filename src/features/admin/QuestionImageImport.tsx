@@ -137,7 +137,7 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
 
 export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props){
  const [file,setFile]=useState<File|null>(null),[questions,setQuestions]=useState<ExtractedQuestion[]>([])
- const [busy,setBusy]=useState(false),[filePersisting,setFilePersisting]=useState(false),[fileRestoring,setFileRestoring]=useState(true),[message,setMessage]=useState(''),[error,setError]=useState(''),[language,setLanguage]=useState('eng')
+ const [busy,setBusy]=useState(false),[saveProgress,setSaveProgress]=useState(''),[filePersisting,setFilePersisting]=useState(false),[fileRestoring,setFileRestoring]=useState(true),[message,setMessage]=useState(''),[error,setError]=useState(''),[language,setLanguage]=useState('eng')
  const fileInputRef=useRef<HTMLInputElement|null>(null)
  const fileRef=useRef<File|null>(null)
  const restoringRef=useRef(false)
@@ -198,24 +198,23 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  async function saveReviewed(){
   const pending=questions.map((q,index)=>({q,index})).filter(({q})=>!q.saved)
   if(!pending.length)return
-  setBusy(true);setError('');let savedNow=0
+  setBusy(true);setError('');setSaveProgress('Preparing '+pending.length+' draft questions…');let savedNow=0
   try{
    for(const {q,index} of pending){
+    setSaveProgress('Saving question '+(savedNow+1)+' of '+pending.length+'…')
     if(q.prompt.trim().length<2)throw new Error('Every question needs valid question text.')
     if(q.question_type==='single_choice'||q.question_type==='multiple_choice'){
-     if(q.options.length<2||q.options.some(o=>!o.text.trim()))throw new Error('Each choice question needs at least two non-empty options.')
+     if(q.options.length<2||q.options.some(o=>!o.text.trim()))throw new Error('Question '+(index+1)+': each choice question needs at least two non-empty options.')
      const correct=q.options.filter(o=>o.is_correct).length
-     if(correct===0)throw new Error('Select the correct answer for every choice question.')
-     if(q.question_type==='single_choice'&&correct!==1)throw new Error('Single-choice questions must have exactly one correct answer.')
+     if(q.question_type==='single_choice'&&correct>1)throw new Error('Question '+(index+1)+': a single-correct MCQ can have at most one selected answer in a draft.')
     }
-    if(q.question_type==='numeric'&&(q.numeric_answer===null||!Number.isFinite(q.numeric_answer)))throw new Error('Enter a valid numeric answer.')
-    if(q.question_type==='short_text'&&!q.answer_text?.trim())throw new Error('Enter the expected answer for every short-text question.')
+    if(q.question_type==='numeric'&&q.numeric_answer!==null&&!Number.isFinite(q.numeric_answer))throw new Error('Question '+(index+1)+': enter a valid numeric answer.')
     await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type:q.question_type,difficulty:'medium',source:'original',sourceLabel:'',sourceYear:null,prompt:q.prompt.trim(),explanation:q.explanation||'',marks:1,negativeMarks:0,status:'draft',options:q.options.map((o,position)=>({text:o.text.trim(),position,isCorrect:o.is_correct})),answerText:q.question_type==='short_text'?q.answer_text||'':'',numericAnswer:q.question_type==='numeric'?q.numeric_answer:null,numericTolerance:0})
     savedNow++;setQuestions(rows=>rows.map((item,i)=>i===index?{...item,saved:true}:item))
    }
-   await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Saved '+savedNow+' reviewed question(s) as drafts. Your source file was processed in this browser and was not uploaded.')
+   await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Successfully saved '+savedNow+' question(s) as drafts. You can complete their answer keys later. Your source file was processed in this browser and was not uploaded.')
   }catch(e){setError(errorText(e));const totalSaved=questions.filter(q=>q.saved).length+savedNow;setMessage(totalSaved?'Saved '+totalSaved+' question(s). Retry will submit only the remaining unsaved questions.':'')}
-  finally{setBusy(false)}
+  finally{setBusy(false);setSaveProgress('')}
  }
  return <section className="admin-panel question-image-import">
   <div className="admin-panel-heading compact"><div><span>Free local OCR</span><h2>Extract questions from image or PDF</h2><p>Text-based PDF extraction and on-device OCR for scanned pages and images.</p></div></div>
@@ -225,7 +224,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
   <label className="form-field"><span>OCR language</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>
   <button type="button" className="button button-small" disabled={!file||busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!isSupportedSourceFile(file)} onClick={()=>void extract()}>{fileRestoring?'Restoring file…':filePersisting?'Saving file…':busy?'Processing…':'Extract questions'}</button>
   {file&&(!isSupportedSourceFile(file)||file.size>MAX_FILE_BYTES)&&<p className="admin-alert admin-alert-error">Choose PDF, JPG, PNG or WebP up to 20 MB.</p>}
-  {message&&<p className="admin-alert admin-alert-success">{message}</p>}{error&&<p className="admin-alert admin-alert-error">{error}</p>}
+  {message&&<p className="admin-alert admin-alert-success">{message}</p>}{error&&<p className="admin-alert admin-alert-error" role="alert">{error}</p>}{saveProgress&&<p className="admin-help-text" role="status">{saveProgress}</p>}
   {questions.length>0&&<div className="question-extraction-review"><div className="admin-form-subheading"><strong>Review extracted questions</strong><span>{questions.length} item(s)</span></div>
    {questions.map((q,index)=><article className="question-extraction-card" key={index}>
     <div className="question-tags"><span>Question {index+1}</span><span>{q.question_type==='single_choice'?'MCQ · single correct':q.question_type==='multiple_choice'?'MCQ · multiple correct':q.question_type.replaceAll('_',' ')}</span>{q.saved&&<span>Imported</span>}<span>OCR confidence {Math.round(q.confidence*100)}%</span></div>
@@ -238,7 +237,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
     {q.question_type==='short_text'&&<label className="form-field"><span>Expected answer (required)</span><textarea rows={2} value={q.answer_text??''} onChange={e=>patch(index,{answer_text:e.target.value})}/></label>}
     <label className="form-field"><span>Explanation (optional)</span><textarea rows={2} value={q.explanation??''} onChange={e=>patch(index,{explanation:e.target.value})}/></label>
    </article>)}
-   <div className="admin-form-actions"><button type="button" className="button button-small" disabled={busy||!questions.some(q=>!q.saved)} onClick={()=>void saveReviewed()}>{busy?'Saving…':'Save '+questions.filter(q=>!q.saved).length+' remaining questions as drafts'}</button><button type="button" className="admin-text-button" disabled={busy} onClick={()=>{setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';void removeLocalFile(localFileKey).catch(()=>undefined);setMessage('Selected file and extraction draft cleared from this device.')}}>Discard extraction</button></div>
+   <div className="admin-form-actions"><button type="button" className="button button-small" disabled={busy||!questions.some(q=>!q.saved)} onClick={()=>void saveReviewed()}>{busy?(saveProgress||'Saving…'):'Save '+questions.filter(q=>!q.saved).length+' remaining questions as drafts'}</button><button type="button" className="admin-text-button" disabled={busy} onClick={()=>{setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';void removeLocalFile(localFileKey).catch(()=>undefined);setMessage('Selected file and extraction draft cleared from this device.')}}>Discard extraction</button></div>
   </div>}
  </section>
 }

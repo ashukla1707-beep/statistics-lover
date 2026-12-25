@@ -6,8 +6,11 @@ from datetime import datetime, timezone
 from typing import Any
 
 import fitz
+from dotenv import load_dotenv
 from paddleocr import PaddleOCR
 from supabase import create_client, Client
+
+load_dotenv()
 
 SUPABASE_URL = os.environ["SUPABASE_URL"]
 SUPABASE_SERVICE_ROLE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]

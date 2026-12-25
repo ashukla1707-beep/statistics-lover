@@ -2,47 +2,37 @@
 
 Statistics Lover provides two extraction modes in the existing Question Bank. Both create editable review cards and use the normal draft-saving workflow.
 
-## 1. Local device (default)
+## 1. Shared computers (primary)
 
-The selected PDF or image remains in the current browser.
+The PDF is uploaded to the private Supabase Storage bucket `question-imports` and a job is added to the private `question_extraction_jobs` queue. One of the enabled, online workers registered to the signed-in admin/owner account claims the job. Multiple computers can run at once; PostgreSQL row locking ensures each job is claimed by one worker only.
 
-### Digital PDFs
-- PDF.js reads selectable text directly from the PDF.
-- Text is extracted one page at a time.
-- MathML embedded in tagged/accessible PDFs is converted to LaTeX where supported.
-- Page markers are preserved so reviewers can compare extracted questions with source pages.
+Each worker runs its own local open-source OCR model on the host computer. It registers a persistent unique device ID plus OS, architecture, processor, RAM, model version and supported capabilities. Workers only claim jobs submitted by their registered owner account. The scheduler distributes jobs automatically among eligible workers.
 
-### Scanned PDFs and images
-- Tesseract.js performs OCR in the browser. Its Web Worker and version-pinned WASM core are copied into the same-origin app assets during the build, so the browser does not need to execute a worker script from a third-party CDN.
-- English, Hindi, and English + Hindi are supported.
-- OCR language data (English/Hindi) is downloaded from the public Tesseract tessdata host on first use and cached in browser storage. This download contains language data only; the user's PDF is never sent to that host.
-- PDF and image contents are not uploaded for OCR.
+The worker uses PyMuPDF to read selectable text first, then PaddleOCR on CPU for pages with little selectable text. It returns page-tagged text; the browser runs the common question/MCQ parser and shows editable review cards. Temporary source PDFs are deleted by the worker after processing, and result rows are deleted by the requesting browser after retrieval.
+
+### Registering multiple computers
+- Install the worker from `tools/question-extraction-worker` on each trusted Windows, macOS or Linux computer.
+- Use the same `WORKER_OWNER_USER_ID` (the admin/owner UUID shown in Question Bank) on every computer.
+- Leave `WORKER_ID` blank; each computer generates and persists a unique device ID.
+- Give each device a distinct `WORKER_NAME`.
+- Refresh the device list in Question Bank to see OS, CPU, RAM, model and online status. Disable or re-enable devices from that list.
+- Each worker processes one PDF at a time. Multiple computers can process different PDFs concurrently.
+
+### Security
+Each worker uses a Supabase service-role key stored in its private local `.env`. That key bypasses RLS and grants full project access, so install the worker only on computers you personally control. Never put the key in browser code or Git, and never share it with anyone. The shared computer queue is account-scoped: a worker only claims jobs whose `requested_by` matches its `WORKER_OWNER_USER_ID`.
 
 ### Limits
-- Maximum input size: 20 MB.
-- Maximum PDF length: 30 pages.
-- PDF pages are processed sequentially to limit memory use.
-- No WebGPU, GPU, large model download, OpenAI API key, or paid extraction endpoint is required. The JavaScript worker and CPU/WebAssembly core are served from Statistics Lover itself.
-- OCR quality depends on scan quality, font, layout, language and mathematical notation. Tesseract is not a dedicated maths formula recognizer. The parser is heuristic and cannot reliably distinguish all numerical, short-answer and multiple-correct formats. Review equations, options and answer keys carefully.
+- Maximum PDF input: 20 MB.
+- Worker page limit: 100 pages by default.
+- OCR and mathematical notation quality depend on document quality and the model. PaddleOCR is not a dedicated symbolic-math recogniser; formulas and diagrams still require review.
+- No paid AI API, rented GPU or per-question fee is required. The host computer supplies compute, electricity and internet.
+- Keep the worker computer awake and connected while jobs are processed. Offline devices remain registered but cannot receive jobs.
 
-## 2. Shared computer
+See `tools/question-extraction-worker/README.md` for installation and startup instructions.
 
-The selected PDF is uploaded to the private Supabase Storage bucket question-imports, and a job is added to the private question_extraction_jobs queue. A computer controlled by the Statistics Lover owner runs the worker in tools/question-extraction-worker.
+## 2. Basic local fallback
 
-The worker claims a queued job through a restricted RPC, downloads the PDF using a service-role key stored only in the worker's local .env, uses PyMuPDF to read selectable text first, and uses open-source PaddleOCR on CPU for pages with little selectable text. It stores page-tagged extracted text, then deletes the uploaded source PDF.
-
-The browser receives the result, runs the same question parser and deletes the completed job row after retrieval. Failed jobs are retained for up to seven days; an active worker purges older terminal jobs when claiming new work. A job that becomes stale during processing is requeued after three minutes without a job heartbeat.
-
-### Host requirements
-- Windows, macOS or Linux computer that can stay powered on and connected while jobs are processed.
-- Python 3.10 or 3.11 on 64-bit hardware. Linux x86-64 is the most straightforward PaddlePaddle CPU installation; wheel availability varies by platform.
-- 8 GB RAM recommended for multi-page documents.
-- Outbound HTTPS to Supabase; no inbound public port is required.
-- A Supabase service-role key stored only in the worker's local .env. Never put it in Vercel, VITE variables, browser code or Git.
-
-See tools/question-extraction-worker/README.md for installation and startup instructions.
-
-The worker is online when its heartbeat is newer than 90 seconds. Keep it running; if offline, jobs wait until it reconnects. It uses CPU and requires no GPU rental or per-request AI API charges. The host computer supplies processing power, electricity and internet.
+The optional browser path keeps the file on the current device. PDF.js extracts selectable PDF text, and Tesseract.js can read scanned pages or images locally. This fallback is useful when no shared worker is online, but it is less suitable for mathematics-heavy scans and complex page layouts.
 
 ## Common parsing and review
 
@@ -52,8 +42,8 @@ Review every question, option, formula and answer key before saving as a draft. 
 
 ## Privacy and cost
 
-- Local device: files stay in the current browser and are not sent to the shared worker or an AI API.
-- Shared computer: PDFs are uploaded to private Supabase Storage and removed by the worker after processing. The service-role key stays on the host computer. Completed result text is deleted after browser retrieval; abandoned failed jobs are purged after seven days when the worker is active.
+- Basic local fallback: files stay in the current browser and are not sent to the shared worker or an AI API.
+- Shared computers: PDFs are uploaded to private Supabase Storage and removed by the worker after processing. Worker access is scoped to the configured owner account's jobs. Completed result text is deleted after browser retrieval; abandoned failed jobs are purged after seven days when a worker is active.
 - No OpenAI API, MegaExams API, paid OCR API, rented GPU or per-question AI fee is required.
 - Ordinary Supabase quotas, network bandwidth, computer electricity and internet costs still apply.
 
@@ -62,3 +52,4 @@ Review every question, option, formula and answer key before saving as a draft. 
 - 0044_harden_shared_question_extraction_jobs.sql: owner/file-path constraint and stale-job recovery.
 - 0045_index_shared_question_extraction_scope.sql: foreign-key indexes.
 - 0046_extraction_result_retention.sql: owner cleanup policy and terminal-job retention.
+- 0047_multi_extraction_worker_devices.sql: account-scoped device registry, hardware/model metadata, device disable/enable controls and multi-worker queue scheduling.

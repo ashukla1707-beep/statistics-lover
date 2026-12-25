@@ -50,6 +50,34 @@ type TestRow={id:string;batch_id:string;scope:AssessmentTestScope;subject_id:str
 type SectionRow={id:string;test_id:string;subject_id:string;title:string;instructions:string|null;position:number;duration_minutes:number|null}
 type TQRow={id:string;section_id:string;question_id:string|null;test_only_question:Record<string,unknown>|null;position:number;marks:number;negative_marks:number}
 type QRow={id:string;prompt:string;question_type:ManagedQuestion['type'];source_type:ManagedQuestion['source'];source_label:string|null;source_year:number|null}
+type TestOnlyQuestionRow={
+  question_type?:unknown;prompt?:unknown;explanation?:unknown;options?:unknown;
+  answer_text?:unknown;numeric_answer?:unknown;numeric_tolerance?:unknown;
+}
+function parseTestOnlyQuestion(value:Record<string,unknown>|null):TestOnlyQuestion|null{
+  if(!value)return null
+  const row=value as TestOnlyQuestionRow
+  const type:ManagedQuestion['type']=row.question_type==='multiple_choice'?'multiple_choice'
+    :row.question_type==='numeric'?'numeric':row.question_type==='short_text'?'short_text':'single_choice'
+  const options=(Array.isArray(row.options)?row.options:[]).map((entry,index)=>{
+    const option=entry&&typeof entry==='object'?entry as Record<string,unknown>:{}
+    const optionText=typeof option.text==='string'?option.text:String(option.text??'')
+    const position=typeof option.position==='number'&&Number.isFinite(option.position)?option.position:index
+    return{text:optionText,position,isCorrect:Boolean(option.is_correct??option.isCorrect)}
+  })
+  const rawAnswer=row.numeric_answer
+  const numericAnswer=rawAnswer===null||rawAnswer===undefined||rawAnswer===''?null:Number(rawAnswer)
+  const rawTolerance=Number(row.numeric_tolerance)
+  return{
+    type,
+    prompt:typeof row.prompt==='string'?row.prompt:'',
+    explanation:typeof row.explanation==='string'?row.explanation:'',
+    options,
+    answerText:typeof row.answer_text==='string'?row.answer_text:'',
+    numericAnswer:numericAnswer!==null&&Number.isFinite(numericAnswer)?numericAnswer:null,
+    numericTolerance:Number.isFinite(rawTolerance)?rawTolerance:0,
+  }
+}
 
 export async function listManagedTests(batchId:string):Promise<ManagedTest[]>{
   const client=requireSupabase()
@@ -72,11 +100,11 @@ export async function listManagedTests(batchId:string):Promise<ManagedTest[]>{
   const placementMap=new Map<string,ManagedTestQuestion[]>()
   for(const p of placements){
     const q=p.question_id?qMap.get(p.question_id):undefined
-    const extra=p.test_only_question as any
+    const extra=parseTestOnlyQuestion(p.test_only_question)
     placementMap.set(p.section_id,[...(placementMap.get(p.section_id)??[]),{id:p.id,questionId:p.question_id,testOnlyQuestion:extra?{
-      type:extra.question_type,prompt:extra.prompt,explanation:extra.explanation??'',options:(extra.options??[]).map((o:any,i:number)=>({text:o.text,position:o.position??i,isCorrect:Boolean(o.is_correct??o.isCorrect)})),
-      answerText:extra.answer_text??'',numericAnswer:extra.numeric_answer===null||extra.numeric_answer===undefined?null:Number(extra.numeric_answer),numericTolerance:Number(extra.numeric_tolerance??0)
-    }:null,position:p.position,marks:p.marks,negativeMarks:p.negative_marks,prompt:extra?.prompt??q?.prompt??'Question',type:extra?.question_type??q?.question_type??'single_choice',source:'original',sourceLabel:null,sourceYear:null}])
+      type:extra.type,prompt:extra.prompt,explanation:extra.explanation,options:extra.options,
+      answerText:extra.answerText,numericAnswer:extra.numericAnswer,numericTolerance:extra.numericTolerance
+    }:null,position:p.position,marks:p.marks,negativeMarks:p.negative_marks,prompt:extra?.prompt??q?.prompt??'Question',type:extra?.type??q?.question_type??'single_choice',source:'original',sourceLabel:null,sourceYear:null}])
   }
   const sectionMap=new Map<string,ManagedTestSection[]>()
   for(const s of sections){

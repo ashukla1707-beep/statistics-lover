@@ -228,7 +228,7 @@ function taggedTextFromPdfItems(items:PdfContentItem[],formulaMap:Map<string,For
      const scope=skipMarkedScope(items,index)
      if(!scope)return null
      if(!handledGroups.has(formula.group)){
-      line+=(line&&!/\s$/.test(line)?' ':'')+'\\\\('+formula.latex+'\\\\)'
+      line+=(line&&!/\s$/.test(line)?' ':'')+'\\('+formula.latex+'\\)'
       handledGroups.add(formula.group)
       formulaCount++
      }

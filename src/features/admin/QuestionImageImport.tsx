@@ -860,7 +860,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
    <label className="form-field"><span>OCR language</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>
    <button type="button" className="button button-small" disabled={busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!isSupportedSourceFile(file)} onClick={()=>void extract()}>{busy?'Processing locally…':isPdfSource(file)?'Extract PDF locally':'Extract image locally'}</button>
   </div>}
-  {file&&isPdfSource(file)&&extractionMode==='shared'&&<div className="shared-extraction-panel">
+  {extractionMode==='shared'&&<div className="shared-extraction-panel">
    <strong>Registered extraction computers</strong>
    <p className="admin-help-text">Install the worker on each computer you own. All enabled online computers can receive jobs; multiple PDFs can be processed at the same time.</p>
    <button type="button" className="button button-small" disabled={checkingSharedWorker||busy||filePersisting||fileRestoring} onClick={()=>void checkSharedComputer()}>{checkingSharedWorker?'Refreshing devices…':'Refresh devices'}</button>
@@ -880,7 +880,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
       </article>
     })}</div>}
    <p className="admin-help-text">Jobs are assigned automatically to an enabled online computer registered to your account. Each worker processes one job at a time. No manual device selection is required.</p>
-   <button type="button" className="button button-small" disabled={!sharedWorkers.some(isSharedWorkerOnline)||busy||filePersisting||fileRestoring} onClick={()=>void extract()}>Send to an available computer & extract</button>
+   {file&&isPdfSource(file)&&<button type="button" className="button button-small" disabled={!sharedWorkers.some(isSharedWorkerOnline)||busy||filePersisting||fileRestoring} onClick={()=>void extract()}>Send to an available computer & extract</button>}
   </div>}
   {file&&!isPdfSource(file)&&extractionMode==='local'&&<label className="form-field"><span>OCR language</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>}
   {file&&!isPdfSource(file)&&extractionMode==='local'&&<button type="button" className="button button-small" disabled={extractionMode!=='local'||busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!isSupportedSourceFile(file)} onClick={()=>void extract()}>{fileRestoring?'Restoring file…':filePersisting?'Saving file…':busy?'Processing…':'Extract image locally'}</button>}

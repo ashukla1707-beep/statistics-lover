@@ -23,7 +23,7 @@ The selected PDF or image remains in the current browser.
 - Maximum PDF length: 30 pages.
 - PDF pages are processed sequentially to limit memory use.
 - No WebGPU, GPU, large model download, OpenAI API key, or paid extraction endpoint is required. The JavaScript worker and CPU/WebAssembly core are served from Statistics Lover itself.
-- OCR quality depends on scan quality, font, layout, language and mathematical notation. Tesseract is not a dedicated maths formula recognizer. Review equations, options and answer keys carefully.
+- OCR quality depends on scan quality, font, layout, language and mathematical notation. Tesseract is not a dedicated maths formula recognizer. The parser is heuristic and cannot reliably distinguish all numerical, short-answer and multiple-correct formats. Review equations, options and answer keys carefully.
 
 ## 2. Shared computer
 
@@ -46,7 +46,7 @@ The worker is online when its heartbeat is newer than 90 seconds. Keep it runnin
 
 ## Common parsing and review
 
-Both modes use the same question parser. It detects common question numbers and A-D option labels, groups multi-line option text where possible, preserves page markers, and does not assume a correct answer without an explicit key. Detected options default to single-correct MCQ for review; teachers must change the type when the source is multiple-correct.
+Both modes use the same question parser. It detects common Question/Q1/1./1) headings, A-E option labels (including inline options), groups multi-line option text, tracks every source page, and reads a separate Answer Key section when its question-number mapping is explicit. It marks a correct option only when an explicit printed key matches a detected option. Clear phrases such as “select all that apply” can identify multiple-correct questions; ambiguous items remain editable for teacher review.
 
 Review every question, option, formula and answer key before saving as a draft. The parser is heuristic; unusual layouts, two-column pages, diagrams and mathematical formula OCR still need manual correction.
 

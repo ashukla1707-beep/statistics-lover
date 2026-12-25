@@ -686,12 +686,12 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
     <span>Model size: about 2.04 GB · {deviceCheck.cached?'a previous model cache was found':'first use requires a one-time download'}</span>
     {deviceCheck.storagePersistent===false&&<span className="question-review-warning">The browser has not granted persistent storage. It may clear cached model files when storage is low.</span>}
     {deviceCheck.reasons.map(reason=><span className="question-review-warning" key={reason}>{reason}</span>)}
-    {deviceCheck.compatible&&deviceCheck.memoryWarning&&<label className="local-model-override"><input type="checkbox" checked={allowLimitedDevice} disabled={busy} onChange={e=>setAllowLimitedDevice(e.target.checked)}/><span><strong>Try on this device anyway</strong><small>Memory is below the recommendation or cannot be reported. The browser may run out of memory during model loading.</small></span></label>}
+    {deviceCheck.compatible&&deviceCheck.memoryWarning&&<label className="local-model-override"><input type="checkbox" checked={allowLimitedDevice} disabled={busy} onChange={e=>setAllowLimitedDevice(e.target.checked)}/><span><strong>Try on this device anyway</strong><small>Memory is below the recommendation, or memory/storage could not be verified. The browser may run out of memory or storage during model loading.</small></span></label>}
     <div className="local-model-actions">
      <button type="button" className="button button-small" disabled={!deviceCheck.compatible||busy||(deviceCheck.memoryWarning&&!allowLimitedDevice)||filePersisting||fileRestoring} onClick={()=>void extract()}>{busy?(modelProgress?.message??'Running local model…'):deviceCheck.cached?'Run cached local model':'Download model & extract'}</button>
      <button type="button" className="admin-text-button" disabled={checkingDevice||busy} onClick={()=>{setDeviceCheck(null);setAllowLimitedDevice(false);setModelProgress(null)}}>Check again</button>
     </div>
-    {!deviceCheck.compatible&&<button type="button" className="button button-small" disabled={busy||filePersisting||fileRestoring} onClick={()=>void extractFromBasicPdf()}>Use basic local extraction instead</button>}
+    <button type="button" className="button button-small" disabled={busy||filePersisting||fileRestoring} onClick={()=>void extractFromBasicPdf()}>Use basic local extraction instead</button>
    </div>}
    {modelProgress&&<div className="local-model-progress"><span>{modelProgress.message}</span>{modelProgress.percent!==null&&<progress max="100" value={modelProgress.percent}/>}</div>}
   </div>}

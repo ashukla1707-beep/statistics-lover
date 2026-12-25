@@ -247,6 +247,17 @@ function splitLegacyQuestionText(text:string,confidence:number):ExtractedQuestio
  }).filter(question=>question.prompt.length>=3).slice(0,100)
 }
 
+type SavedQuestionReview={version:1;questions:ExtractedQuestion[];language:string;savedAt:number}
+function readQuestionReview(key:string):SavedQuestionReview|null{
+ try{
+  const raw=localStorage.getItem(key)??sessionStorage.getItem(key)
+  if(!raw)return null
+  const parsed=JSON.parse(raw) as SavedQuestionReview
+  if(parsed?.version!==1||!Array.isArray(parsed.questions)||parsed.questions.length>100)return null
+  return parsed
+ }catch{return null}
+}
+
 function isPdfSource(file:File){return file.type.toLowerCase()==='application/pdf'||/\.pdf$/i.test(file.name)}
 function imageMimeType(file:File){const extension=file.name.toLowerCase().split('.').pop();return extension==='png'?'image/png':extension==='webp'?'image/webp':'image/jpeg'}
 async function canvasForImage(file:File):Promise<HTMLCanvasElement>{
@@ -297,12 +308,39 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
 }
 
 export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props){
- const [file,setFile]=useState<File|null>(null),[questions,setQuestions]=useState<ExtractedQuestion[]>([])
- const [busy,setBusy]=useState(false),[saveProgress,setSaveProgress]=useState(''),[filePersisting,setFilePersisting]=useState(false),[fileRestoring,setFileRestoring]=useState(true),[message,setMessage]=useState(''),[error,setError]=useState(''),[language,setLanguage]=useState('eng')
+ const reviewStateKey='statistics-lover:question-review:v1:'+subjectId+':'+(moduleId??'')+':'+(lectureId??'')
+ const [initialReview]=useState(()=>readQuestionReview(reviewStateKey))
+ const [file,setFile]=useState<File|null>(null),[questions,setQuestions]=useState<ExtractedQuestion[]>(()=>initialReview?.questions??[])
+ const [busy,setBusy]=useState(false),[saveProgress,setSaveProgress]=useState(''),[filePersisting,setFilePersisting]=useState(false),[fileRestoring,setFileRestoring]=useState(true),[message,setMessage]=useState(()=>initialReview?.questions.length?'Restored '+initialReview.questions.length+' reviewed question(s) from this device.':'')
+ const [error,setError]=useState(''),[language,setLanguage]=useState(()=>initialReview?.language??'eng')
  const fileInputRef=useRef<HTMLInputElement|null>(null)
  const fileRef=useRef<File|null>(null)
  const restoringRef=useRef(false)
  const localFileKey='question-image:'+subjectId+':'+(moduleId??'')+':'+(lectureId??'')
+ useEffect(()=>{
+  const persistReview=()=>{
+   if(!questions.length){
+    try{localStorage.removeItem(reviewStateKey)}catch{}
+    try{sessionStorage.removeItem(reviewStateKey)}catch{}
+    return
+   }
+   const snapshot:SavedQuestionReview={version:1,questions,language,savedAt:Date.now()}
+   const serialized=JSON.stringify(snapshot)
+   try{localStorage.setItem(reviewStateKey,serialized)}catch{/* Session fallback below. */}
+   try{sessionStorage.setItem(reviewStateKey,serialized)}catch{/* Review remains available in memory. */}
+  }
+  persistReview()
+  const persistWhenHidden=()=>{if(document.visibilityState==='hidden')persistReview()}
+  window.addEventListener('pagehide',persistReview)
+  window.addEventListener('beforeunload',persistReview)
+  document.addEventListener('visibilitychange',persistWhenHidden)
+  return()=>{
+   persistReview()
+   window.removeEventListener('pagehide',persistReview)
+   window.removeEventListener('beforeunload',persistReview)
+   document.removeEventListener('visibilitychange',persistWhenHidden)
+  }
+ },[reviewStateKey,questions,language])
  useEffect(()=>{
   let active=true
   fileRef.current=null

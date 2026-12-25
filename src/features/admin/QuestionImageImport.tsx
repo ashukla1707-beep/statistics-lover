@@ -94,6 +94,7 @@ function reconstructPdfPageText(items:PdfTextItem[]):string{
  const scripts=new Map<PositionedToken,{sup:string[];sub:string[]}>()
  const attached=new Set<PositionedToken>()
  for(const script of small){
+  if(!/^[0-9A-Za-z𝑖𝑛𝑚𝑋𝑌𝑍𝑊𝑉𝑁𝑥𝑦𝑡𝛼𝜃𝜎𝜇𝜒+=-]{1,4}$/.test(script.text))continue
   let best:{base:PositionedToken;cost:number;vertical:number}|null=null
   const scriptCenter=script.y+script.size*0.5
   for(const base of main){

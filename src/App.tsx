@@ -123,15 +123,17 @@ function PageReturnRestoration() {
 
     // Android may recreate a discarded installed-PWA tab at its start URL.
     // Return to the last screen when the app was backgrounded recently.
+    let restoredLastRoute = false
     if (location.pathname === '/') {
       const previous = readState()
       if (previous?.hiddenAt && previous.pathname !== '/') {
+        restoredLastRoute = true
         navigate(previous.pathname + previous.search, { replace: true })
-      } else {
-        restoreScroll()
       }
-    } else {
+    }
+    if (!restoredLastRoute) {
       restoreScroll()
+      writeState(false)
     }
 
     const handlePageShow = () => restoreScroll()
@@ -143,6 +145,7 @@ function PageReturnRestoration() {
       }
     }
     const handlePageHide = () => { writeState(true) }
+    let lastPersistentScrollY = window.scrollY
     const handleScroll = () => {
       const state = readState()
       const next: PageReturnState = {
@@ -154,6 +157,10 @@ function PageReturnRestoration() {
         hiddenAt: state?.hiddenAt ?? null,
       }
       try { sessionStorage.setItem(PAGE_RETURN_STATE_KEY, JSON.stringify(next)) } catch { /* Optional. */ }
+      if (Math.abs(window.scrollY - lastPersistentScrollY) >= 120) {
+        lastPersistentScrollY = window.scrollY
+        writeState(false)
+      }
     }
 
     window.addEventListener('pagehide', handlePageHide)

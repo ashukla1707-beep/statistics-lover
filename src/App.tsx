@@ -1,5 +1,5 @@
 import { lazy,Suspense,useEffect } from 'react'
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Footer } from './components/layout/Footer'
 import { Header } from './components/layout/Header'
 import { RouteFocus } from './components/layout/RouteFocus'
@@ -69,7 +69,7 @@ function StartupLandingPage() {
   return <Navigate to="/" replace />
 }
 
-const PAGE_RETURN_STATE_KEY = 'statistics-lover:page-return-state:v1'
+const PAGE_RETURN_STATE_KEY = 'statistics-lover:page-return-state:v2'
 
 type PageReturnState = {
   pathname: string
@@ -77,16 +77,18 @@ type PageReturnState = {
   scrollX: number
   scrollY: number
   savedAt: number
+  hiddenAt: number | null
 }
 
 function PageReturnRestoration() {
   const location = useLocation()
+  const navigate = useNavigate()
   const routeKey = location.pathname + location.search
 
   useEffect(() => {
     const readState = (): PageReturnState | null => {
       try {
-        const raw = sessionStorage.getItem(PAGE_RETURN_STATE_KEY)
+        const raw = localStorage.getItem(PAGE_RETURN_STATE_KEY) ?? sessionStorage.getItem(PAGE_RETURN_STATE_KEY)
         if (!raw) return null
         const state = JSON.parse(raw) as PageReturnState
         if (Date.now() - state.savedAt > 12 * 60 * 60 * 1000) return null
@@ -96,51 +98,76 @@ function PageReturnRestoration() {
       }
     }
 
-    const saveState = () => {
-      try {
-        const state: PageReturnState = {
-          pathname: window.location.pathname,
-          search: window.location.search,
-          scrollX: window.scrollX,
-          scrollY: window.scrollY,
-          savedAt: Date.now(),
-        }
-        sessionStorage.setItem(PAGE_RETURN_STATE_KEY, JSON.stringify(state))
-      } catch {
-        // Session storage may be unavailable; the app remains usable.
+    const writeState = (hidden: boolean) => {
+      const previous = readState()
+      const state: PageReturnState = {
+        pathname: window.location.pathname,
+        search: window.location.search,
+        scrollX: window.scrollX,
+        scrollY: window.scrollY,
+        savedAt: Date.now(),
+        hiddenAt: hidden ? Date.now() : null,
       }
+      try { sessionStorage.setItem(PAGE_RETURN_STATE_KEY, JSON.stringify(state)) } catch { /* Optional session fallback. */ }
+      try { localStorage.setItem(PAGE_RETURN_STATE_KEY, JSON.stringify(state)) } catch { /* The app remains usable without persistent storage. */ }
+      return previous
     }
 
-    const restoreState = () => {
+    const restoreScroll = () => {
       const state = readState()
-      if (!state || state.pathname + state.search !== routeKey) return
+      if (!state || state.pathname + state.search !== window.location.pathname + window.location.search) return
       window.requestAnimationFrame(() => {
         window.scrollTo({ left: state.scrollX, top: state.scrollY, behavior: 'instant' })
       })
     }
 
-    const handlePageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) restoreState()
-    }
-    const handleVisibility = () => {
-      if (document.visibilityState === 'hidden') saveState()
-      else restoreState()
+    // Android may recreate a discarded installed-PWA tab at its start URL.
+    // Return to the last screen when the app was backgrounded recently.
+    if (location.pathname === '/') {
+      const previous = readState()
+      if (previous?.hiddenAt && previous.pathname !== '/') {
+        navigate(previous.pathname + previous.search, { replace: true })
+      } else {
+        restoreScroll()
+      }
+    } else {
+      restoreScroll()
     }
 
-    window.addEventListener('pagehide', saveState)
+    const handlePageShow = () => restoreScroll()
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') writeState(true)
+      else {
+        restoreScroll()
+        writeState(false)
+      }
+    }
+    const handlePageHide = () => { writeState(true) }
+    const handleScroll = () => {
+      const state = readState()
+      const next: PageReturnState = {
+        pathname: window.location.pathname,
+        search: window.location.search,
+        scrollX: window.scrollX,
+        scrollY: window.scrollY,
+        savedAt: Date.now(),
+        hiddenAt: state?.hiddenAt ?? null,
+      }
+      try { sessionStorage.setItem(PAGE_RETURN_STATE_KEY, JSON.stringify(next)) } catch { /* Optional. */ }
+    }
+
+    window.addEventListener('pagehide', handlePageHide)
     window.addEventListener('pageshow', handlePageShow)
-    window.addEventListener('scroll', saveState, { passive: true })
+    window.addEventListener('scroll', handleScroll, { passive: true })
     document.addEventListener('visibilitychange', handleVisibility)
-    restoreState()
 
     return () => {
-      saveState()
-      window.removeEventListener('pagehide', saveState)
+      window.removeEventListener('pagehide', handlePageHide)
       window.removeEventListener('pageshow', handlePageShow)
-      window.removeEventListener('scroll', saveState)
+      window.removeEventListener('scroll', handleScroll)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [routeKey])
+  }, [routeKey, location.pathname, navigate])
 
   return null
 }

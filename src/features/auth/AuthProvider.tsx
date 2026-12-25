@@ -141,10 +141,15 @@ export function AuthProvider({ children }: PropsWithChildren) {
       if (!active) return
       authEventSeen.current = true
 
-      // USER_UPDATED is the only automatic same-user event here that needs
-      // profile/role data reloaded. TOKEN_REFRESHED and INITIAL_SESSION merely
-      // update/confirm the session and must not unmount authenticated routes.
-      void hydrateSession(session, event === 'USER_UPDATED')
+      // Leave Supabase's auth callback before running profile queries. The
+      // Supabase client holds an internal auth lock while this callback runs.
+      window.setTimeout(() => {
+        if (!active) return
+        // USER_UPDATED is the only automatic same-user event here that needs
+        // profile/role data reloaded. TOKEN_REFRESHED and INITIAL_SESSION merely
+        // update/confirm the session and must not unmount authenticated routes.
+        void hydrateSession(session, event === 'USER_UPDATED')
+      }, 0)
     })
 
     void supabase.auth.getSession().then(({ data: sessionData, error }) => {

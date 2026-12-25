@@ -390,7 +390,7 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
    saved:false,
    source_number:Number(header.match?.[1]),
    source_pages:sourcePages.slice(0,1),
-   extraction_source:'model' as const,
+   extraction_source:'local' as const,
   }
  }).filter(question=>question.prompt.length>=3).slice(0,100)
 }

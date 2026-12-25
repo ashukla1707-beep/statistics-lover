@@ -693,15 +693,15 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
    <button type="button" className={'extraction-mode-card'+(extractionMode==='shared'?' active':'')} aria-pressed={extractionMode==='shared'} disabled={busy} onClick={()=>{setExtractionMode('shared');setSharedWorkerStatus(null);setError('');setMessage('Shared computer mode selected. Check whether your worker is online.')}}>
     <strong><span aria-hidden="true">▣</span> Shared computer</strong>
     <small>Send a PDF to your private CPU worker through Supabase.</small>
-    <span className="extraction-mode-default">Uses your computer</span>
+    <span className="extraction-mode-default">Uses connected host computer</span>
    </button>
   </div>
   <div className="form-field question-file-picker"><span>Question source file</span><input ref={fileInputRef} className="question-file-input-native" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={busy||fileRestoring} onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setQuestions([]);setError('');setSharedWorkerStatus(null);fileRef.current=selected;setFile(selected);if(!selected){setFilePersisting(false);setMessage('No file selected.');void removeLocalFile(localFileKey).catch(()=>undefined);return}if(!isSupportedSourceFile(selected)||selected.size>MAX_FILE_BYTES){setFilePersisting(false);setMessage('');return}setFilePersisting(true);setMessage('File selected: '+selected.name+' · saving a recovery copy on this device…');void storeLocalFile(localFileKey,selected).then(()=>{if(fileRef.current===selected)setMessage('File selected: '+selected.name)}).catch(err=>{if(fileRef.current===selected)setError('The file is selected and can still be processed, but local recovery could not be saved: '+errorText(err))}).finally(()=>{if(fileRef.current===selected)setFilePersisting(false)});}}/><button type="button" className="button button-small question-file-choose" disabled={busy||fileRestoring} onClick={()=>fileInputRef.current?.click()}>Choose PDF / Image</button><p className="admin-help-text">On Android, choose a file from Downloads, Images or your device storage. If the browser returns to this page, the selection is saved locally for recovery.</p></div>
   {file&&<p>{file.name} · {(file.size/1024/1024).toFixed(2)} MB{filePersisting?' · Saving recovery copy…':''}</p>}
-  {file&&extractionMode==='local'&&<div className="local-model-check">
+  {file&&extractionMode==='local'&&<div className="local-extraction-panel">
    <strong>Local device extraction</strong>
    <p className="admin-help-text">PDF.js reads selectable PDF text first. Scanned pages use Tesseract OCR in this browser. No WebGPU, 2 GB model download, cloud upload or paid API is required.</p>
-   {isPdfSource(file)&&<label className="form-field"><span>OCR language for scanned pages</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>}
+   <label className="form-field"><span>OCR language</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>
    <button type="button" className="button button-small" disabled={busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!isSupportedSourceFile(file)} onClick={()=>void extract()}>{busy?'Processing locally…':isPdfSource(file)?'Extract PDF locally':'Extract image locally'}</button>
   </div>}
   {file&&isPdfSource(file)&&extractionMode==='shared'&&<div className="shared-extraction-panel">

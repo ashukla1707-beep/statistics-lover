@@ -68,7 +68,7 @@ async function countPdfPages(file:File):Promise<number>{
  pdfjs.GlobalWorkerOptions.workerSrc=pdfWorkerUrl
  const documentTask=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())})
  const pdf=await documentTask.promise
- try{return pdf.numPages}finally{await pdf.destroy()}
+ try{return pdf.numPages}finally{await documentTask.destroy()}
 }
 function aiQuestionToReview(question:AiQuestionRecord):ExtractedQuestion{
  const answerSource=question.answer_key_source

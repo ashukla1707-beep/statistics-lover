@@ -63,7 +63,7 @@ def extract_pdf(pdf_bytes: bytes) -> tuple[str, int]:
             page_blocks.append(f"[[PAGE:{page_index}]]\n{text}")
 
     document.close()
-    return "\n\n".join(page_blocks).strip(), len(page_blocks)
+    return "\n\n".join(page_blocks).strip(), total_pages
 
 
 def process_job(job: dict[str, Any]) -> None:
@@ -99,7 +99,7 @@ def process_job(job: dict[str, Any]) -> None:
         supabase.table("question_extraction_jobs").update({
             "status": "failed",
             "error_message": message,
-            "completed_at": "now()",
+            "completed_at": datetime.now(timezone.utc).isoformat(),
         }).eq("id", job_id).execute()
         print(f"Job {job_id} failed: {message}")
         traceback.print_exc()

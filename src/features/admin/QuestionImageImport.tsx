@@ -140,6 +140,9 @@ function mathMlNodeToLatex(node:Element):string{
    return all()||escapeLatexText(raw.trim())
  }
 }
+function toPlainOptionText(value:string):string{
+ return value.replace(/\\\(\s*\\frac\{([^{}]+)\}\{([^{}]+)\}\s*\\\)/g,'$1/$2')
+}
 function mathMLToLatex(source:string):string|null{
  try{
   const xml=new DOMParser().parseFromString(source,'application/xml')

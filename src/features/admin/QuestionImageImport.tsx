@@ -133,6 +133,17 @@ async function extractPdfOnSharedComputer(
 }
 
 function normalizeText(value:string){return value.replace(/\r/g,'').replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
+function hasReadablePdfText(value:string):boolean{
+ const text=value.trim()
+ if(text.length<45)return false
+ const compact=text.replace(/\s/g,'')
+ if(!compact)return false
+ const suspicious=(text.match(/[�\u0000-\u0008\u000B\u000C\u000E-\u001F\uE000-\uF8FF]/g)??[]).length
+ if(suspicious/compact.length>0.015)return false
+ const words=text.match(/[\p{L}\p{N}]{2,}/gu)??[]
+ const useful=(text.match(/[\p{L}\p{N}]/gu)??[]).length
+ return words.length>=4||(text.length>=160&&useful/compact.length>=0.42)
+}
 
 type PdfTextItem={str?:string;transform?:ArrayLike<number>;width?:number;height?:number;hasEOL?:boolean}
 type PdfMarkedContent={type:'beginMarkedContent'|'beginMarkedContentProps'|'endMarkedContent';id?:string}
@@ -595,13 +606,15 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
      const formulaMap=collectFormulaMap(structTree)
      const taggedText=taggedTextFromPdfItems(items,formulaMap)
      const directText=(taggedText?.text??plainTextFromPdfItems(items)).trim()
-     if(directText.length>=45){
+     if(hasReadablePdfText(directText)){
       pageTexts.push('[[PAGE:'+pageNumber+']]\n'+directText)
       totalConfidence+=taggedText?1:0.95
       continue
      }
      onProgress('Scanning page '+pageNumber+' with OCR…')
-     const viewport=page.getViewport({scale:1.8})
+     const baseViewport=page.getViewport({scale:1})
+     const renderScale=Math.min(2.1,2400/baseViewport.width,3000/baseViewport.height)
+     const viewport=page.getViewport({scale:renderScale})
      const canvas=document.createElement('canvas')
      canvas.width=Math.ceil(viewport.width)
      canvas.height=Math.ceil(viewport.height)

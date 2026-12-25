@@ -13,16 +13,16 @@ The selected PDF or image remains in the current browser.
 - Page markers are preserved so reviewers can compare extracted questions with source pages.
 
 ### Scanned PDFs and images
-- Tesseract.js performs OCR in the browser.
+- Tesseract.js performs OCR in the browser. Its Web Worker and version-pinned WASM core are copied into the same-origin app assets during the build, so the browser does not need to execute a worker script from a third-party CDN.
 - English, Hindi, and English + Hindi are supported.
-- OCR language assets may be downloaded by the browser on first use and then cached.
+- OCR language data (English/Hindi) is downloaded from the public Tesseract tessdata host on first use and cached in browser storage. This download contains language data only; the user's PDF is never sent to that host.
 - PDF and image contents are not uploaded for OCR.
 
 ### Limits
 - Maximum input size: 20 MB.
 - Maximum PDF length: 30 pages.
 - PDF pages are processed sequentially to limit memory use.
-- No WebGPU, GPU, large model download, OpenAI API key, or paid extraction endpoint is required.
+- No WebGPU, GPU, large model download, OpenAI API key, or paid extraction endpoint is required. The JavaScript worker and CPU/WebAssembly core are served from Statistics Lover itself.
 - OCR quality depends on scan quality, font, layout, language and mathematical notation. Tesseract is not a dedicated maths formula recognizer. Review equations, options and answer keys carefully.
 
 ## 2. Shared computer

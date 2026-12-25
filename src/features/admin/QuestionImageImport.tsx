@@ -152,7 +152,7 @@ function mathMLToLatex(source:string):string|null{
 
 function collectContentIds(node:PdfStructNode,ids:string[]){
  for(const child of node.children??[]){
-  if(child.type==='content'){if(child.id)ids.push(child.id)}
+  if('type' in child&&child.type==='content'){if(child.id)ids.push(child.id)}
   else if('children' in child)collectContentIds(child,ids)
  }
 }

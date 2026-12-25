@@ -41,6 +41,96 @@ async function removeLocalFile(key:string):Promise<void>{
 }
 const errorText=(e:unknown)=>e instanceof Error?e.message:'Could not process this file.'
 
+
+type SharedWorkerStatus={online:boolean;workerName:string|null;lastSeen:string|null}
+type SharedExtractionResult={text:string;pageCount:number}
+const SHARED_WORKER_ONLINE_WINDOW_MS=90_000
+const SHARED_JOB_TIMEOUT_MS=15*60_000
+const wait=(milliseconds:number)=>new Promise(resolve=>window.setTimeout(resolve,milliseconds))
+
+async function checkSharedWorkerStatus():Promise<SharedWorkerStatus>{
+ const cutoff=new Date(Date.now()-SHARED_WORKER_ONLINE_WINDOW_MS).toISOString()
+ const {data,error}=await requireSupabase()
+  .from('question_extraction_workers')
+  .select('worker_id,worker_name,last_seen,status')
+  .gte('last_seen',cutoff)
+  .limit(1)
+ if(error)throw error
+ const worker=data?.[0]
+ return worker
+  ?{online:true,workerName:worker.worker_name,lastSeen:worker.last_seen}
+  :{online:false,workerName:null,lastSeen:null}
+}
+
+async function extractPdfOnSharedComputer(
+ file:File,
+ scope:{subjectId:string;moduleId:string|null;lectureId:string|null},
+ onProgress:(message:string)=>void,
+):Promise<SharedExtractionResult>{
+ const client=requireSupabase()
+ const {data:userResult,error:userError}=await client.auth.getUser()
+ if(userError||!userResult.user)throw new Error('Sign in again before using the shared extraction computer.')
+ const status=await checkSharedWorkerStatus()
+ if(!status.online)throw new Error('The shared extraction computer is offline. Start its worker program on the host computer and try again.')
+
+ const jobId=crypto.randomUUID()
+ const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-100)||'question-paper.pdf'
+ const filePath=userResult.user.id+'/'+scope.subjectId+'/'+jobId+'/'+safeName
+ let uploaded=false
+ let jobCreated=false
+ try{
+  onProgress('Uploading PDF to the private shared-computer queue…')
+  const {error:uploadError}=await client.storage.from('question-imports').upload(filePath,file,{
+   contentType:'application/pdf',cacheControl:'0',upsert:false,
+  })
+  if(uploadError)throw uploadError
+  uploaded=true
+
+  const {error:jobError}=await client.from('question_extraction_jobs').insert({
+   id:jobId,requested_by:userResult.user.id,subject_id:scope.subjectId,
+   module_id:scope.moduleId,lecture_id:scope.lectureId,file_path:filePath,status:'queued',
+  })
+  if(jobError)throw jobError
+  jobCreated=true
+
+  const startedAt=Date.now()
+  let lastStatus=''
+  while(Date.now()-startedAt<SHARED_JOB_TIMEOUT_MS){
+   await wait(3000)
+   const {data,error}=await client.from('question_extraction_jobs')
+    .select('status,result_text,page_count,error_message')
+    .eq('id',jobId).single()
+   if(error)throw error
+   if(data.status!==lastStatus){
+    lastStatus=data.status
+    onProgress(data.status==='queued'
+     ?'PDF queued. Waiting for the shared computer…'
+     :data.status==='processing'
+      ?'Shared computer is extracting the PDF…'
+      :data.status==='completed'
+       ?'Extraction finished. Preparing review cards…'
+       :'Shared extraction failed.')
+   }
+   if(data.status==='failed')throw new Error(data.error_message||'The shared extraction computer could not process this PDF.')
+   if(data.status==='completed'){
+    if(typeof data.result_text!=='string'||!data.result_text.trim())throw new Error('The shared computer returned an empty extraction result.')
+    const result={text:data.result_text,pageCount:Number(data.page_count)||0}
+    // Minimise retention: delete result text immediately after this browser receives it.
+    const {error:cleanupError}=await client.from('question_extraction_jobs').delete().eq('id',jobId)
+    if(cleanupError)console.warn('Completed extraction result could not be deleted immediately:',cleanupError.message)
+    return result
+   }
+  }
+  throw new Error('The shared extraction job exceeded 15 minutes. If the worker is offline, the job will be retried when it reconnects.')
+ }finally{
+  // The worker removes source PDFs after processing. Clean up uploads that never
+  // became jobs, without touching files currently owned by a valid queued job.
+  if(uploaded&&!jobCreated){
+   await client.storage.from('question-imports').remove([filePath]).catch(()=>undefined)
+  }
+ }
+}
+
 function normalizeText(value:string){return value.replace(/\r/g,'').replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
 
 type PdfTextItem={str?:string;transform?:ArrayLike<number>;width?:number;height?:number;hasEOL?:boolean}

@@ -70,10 +70,12 @@ function isMathRow(value:string):boolean{
  if(words.some(word=>!allowed.has(word)))return false
  return /[=+−×÷∑√≤≥∫𝑋𝑌𝑍𝑊𝑉𝑁𝑇𝑀𝑥𝑦𝑈𝑒𝑖𝑛𝑚𝛼𝜃𝜎𝜇𝜒]/.test(value)
 }
-function isNumericFractionRow(value:string):boolean{return /^\s*[\d\s.,()+-]+\s*$/.test(value)&&/\d/.test(value)}
+function withoutOptionLabel(value:string){return value.replace(/^\s*\(?[A-Da-d]\)?[.)]\s*/,'').trim()}
+function isNumericFractionRow(value:string):boolean{const body=withoutOptionLabel(value);return /^\s*[\d\s.,()+-]+\s*$/.test(body)&&/\d/.test(body)}
 function rowCenter(items:PositionedToken[]):number{
  const assignment=/^\s*[A-Za-z𝑋𝑌𝑍𝑊𝑉𝑁𝑇𝑀𝑥𝑦]\s*=\s*$/
- const body=items.filter(item=>!assignment.test(item.text))
+ const optionLabel=/^\s*\(?[A-Da-d]\)?[.)]?\s*$/
+ const body=items.filter(item=>!assignment.test(item.text)&&!optionLabel.test(item.text))
  const measured=body.length?body:items
  const min=Math.min(...measured.map(item=>item.x)),max=Math.max(...measured.map(item=>item.x+item.width))
  return(min+max)/2
@@ -98,6 +100,7 @@ function reconstructPdfPageText(items:PdfTextItem[]):string{
   let best:{base:PositionedToken;cost:number;vertical:number}|null=null
   const scriptCenter=script.y+script.size*0.5
   for(const base of main){
+   if(/^\s*\(?[A-Da-d]\)?[.)]?\s*$/.test(base.text))continue
    const dx=script.x-(base.x+base.width)
    const vertical=scriptCenter-(base.y+base.size*0.5)
    if(dx< -3||dx>4||Math.abs(vertical)<0.6||Math.abs(vertical)>12)continue
@@ -153,13 +156,16 @@ function reconstructPdfPageText(items:PdfTextItem[]):string{
   )
   const bottom=candidates[0]
   const assignment=/^\s*[A-Za-z𝑋𝑌𝑍𝑊𝑉𝑁𝑇𝑀𝑥𝑦]\s*=\s*$/
+  const optionLabel=/^\s*\(?[A-Da-d]\)?[.)]?\s*$/
   const topPrefix=top.items.filter(item=>assignment.test(item.text))
   const bottomPrefix=bottom.items.filter(item=>assignment.test(item.text))
+  const optionPrefixes=top.items.filter(item=>optionLabel.test(item.text))
   const prefix=[...topPrefix,...bottomPrefix].map(item=>item.text).join(' ').trim()
-  const numerator=rowText(top.items.filter(item=>!topPrefix.includes(item)))
+  const numerator=rowText(top.items.filter(item=>!topPrefix.includes(item)&&!optionPrefixes.includes(item)))
   const denominator=rowText(bottom.items.filter(item=>!bottomPrefix.includes(item)))
   if(!numerator||!denominator)continue
-  const fraction='\\('+(prefix?toLatexExpression(prefix)+' ':'')+'\\frac{'+toLatexExpression(numerator)+'}{'+toLatexExpression(denominator)+'}\\)'
+  const optionText=optionPrefixes.map(item=>item.text).join(' ').trim()
+  const fraction=(optionText?optionText+' ':'')+'\\('+(prefix?toLatexExpression(prefix)+' ':'')+'\\frac{'+toLatexExpression(numerator)+'}{'+toLatexExpression(denominator)+'}\\)'
   const x0=Math.min(top.x0,bottom.x0),x1=Math.max(top.x1,bottom.x1)
   fractions.push({y:(top.y+bottom.y)/2,items:[{text:fraction,x:x0,y:(top.y+bottom.y)/2,width:x1-x0,size:mainSize}],x0,x1,center:(x0+x1)/2,text:fraction})
   removed.add(top);removed.add(bottom)

@@ -447,13 +447,13 @@ function parseSeparateAnswerKey(lines:Array<{line:string;page:number|null}>):{co
 }
 
 function splitInlineOptionRows(lines:string[]):string[]{
- const marker=/(?:^|\s)(?:\(([A-E])\)|([A-E])[.)])\s*/gi
+ const marker=/(?:\(([A-E])\)|(?<![\p{L}\p{N}])([A-E])[.)])\s*/giu
  return lines.flatMap(line=>{
   const matches=[...line.matchAll(marker)]
   if(matches.length<2)return[line]
   return matches.map((match,index)=>{
-   const markerStart=(match.index??0)+(match[0].startsWith(' ')?1:0)
-   const contentStart=markerStart+match[0].trimStart().length
+   const markerStart=match.index??0
+   const contentStart=markerStart+match[0].length
    const next=matches[index+1]
    const contentEnd=next?(next.index??line.length):line.length
    const label=(match[1]??match[2]??'').toUpperCase()

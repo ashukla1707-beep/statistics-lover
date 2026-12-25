@@ -1,8 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-// Legacy single-request extraction endpoint intentionally remains disabled.
-// PDF jobs are submitted through the private question_extraction_jobs queue
-// and processed by owner-registered shared computers running local models.
+// Legacy remote extraction endpoint intentionally remains disabled.
+// Question papers are processed directly on the user's device by the
+// compatibility-checked PaddleOCR-VL browser model.
 
 Deno.serve((request: Request) => {
   const origin = request.headers.get("origin");
@@ -18,7 +18,7 @@ Deno.serve((request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
   return new Response(
     JSON.stringify({
-      error: "This legacy endpoint is disabled. Use the private shared-computer extraction queue. Registered computers run their own open-source OCR model.",
+      error: "Remote PDF extraction is disabled. Use the on-device extraction model in Statistics Lover.",
     }),
     { status: 410, headers },
   );

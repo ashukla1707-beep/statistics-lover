@@ -107,7 +107,8 @@ function splitLegacyQuestionText(text:string,confidence:number):ExtractedQuestio
    prompt=clean.slice(0,matches[0].index??0).trim()
    matches.forEach((match,index)=>{const from=(match.index??0)+match[0].length;const to=matches[index+1]?.index??clean.length;const optionText=clean.slice(from,to).trim().replace(/\s+/g,' ');if(optionText)options.push({text:optionText,is_correct:false})})
   }
-  return{question_type:options.length>=2?'single_choice':'short_text',prompt:prompt||clean,options,answer_text:null,numeric_answer:null,explanation:'',confidence:Math.max(0,Math.min(1,confidence)),review_note:options.length>=2?'MCQ detected. No answer key was found; select the correct answer manually.':'Check wording, symbols and formulas.',saved:false}
+  const questionType:AssessmentQuestionType=options.length>=2?'single_choice':'short_text'
+  return{question_type:questionType,prompt:prompt||clean,options,answer_text:null,numeric_answer:null,explanation:'',confidence:Math.max(0,Math.min(1,confidence)),review_note:options.length>=2?'MCQ detected. No answer key was found; select the correct answer manually.':'Check wording, symbols and formulas.',saved:false}
  }).filter(question=>question.prompt.length>=3).slice(0,100)
 }
 

@@ -79,7 +79,7 @@ async function checkLocalModelDevice():Promise<ModelDeviceCheck>{
  if(!cached&&result.storageAvailableBytes!==null&&result.storageAvailableBytes<diagnostics.MIN_STORAGE_BYTES){
   hardReasons.push('This device has less than 2.5 GB of available browser storage. Free at least 2.5 GB and check again.')
  }
- const memoryWarning=result.deviceMemoryGB===null||result.deviceMemoryGB<MODEL_RECOMMENDED_MEMORY_GB
+ const memoryWarning=result.deviceMemoryGB===null||result.deviceMemoryGB<MODEL_RECOMMENDED_MEMORY_GB||(!cached&&result.storageAvailableBytes===null)||(result.jsHeapLimitBytes!==null&&result.jsHeapLimitBytes<MODEL_REQUIRED_STORAGE_BYTES)
  let storagePersistent:boolean|null=null
  try{storagePersistent=await navigator.storage?.persisted?.()??null}catch{storagePersistent=null}
  return{
@@ -871,7 +871,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
     <span>Model size: about 2.04 GB · {deviceCheck.cached?'a previous model cache was found':'first use requires a one-time download'}</span>
     {deviceCheck.storagePersistent===false&&<span className="question-review-warning">The browser has not granted persistent storage. It may clear cached model files when storage is low.</span>}
     {deviceCheck.reasons.map(reason=><span className="question-review-warning" key={reason}>{reason}</span>)}
-    {deviceCheck.compatible&&deviceCheck.memoryWarning&&<label className="question-ai-consent"><input type="checkbox" checked={allowLimitedDevice} disabled={busy} onChange={e=>setAllowLimitedDevice(e.target.checked)}/><span><strong>Try on this device anyway</strong><small>Memory is below the recommendation or cannot be reported. The browser may run out of memory during model loading.</small></span></label>}
+    {deviceCheck.compatible&&deviceCheck.memoryWarning&&<label className="question-ai-consent"><input type="checkbox" checked={allowLimitedDevice} disabled={busy} onChange={e=>setAllowLimitedDevice(e.target.checked)}/><span><strong>Try on this device anyway</strong><small>Device memory or available storage is below the recommendation, or the browser cannot report it. The model may fail to load.</small></span></label>}
     <div className="local-model-actions">
      <button type="button" className="button button-small" disabled={!deviceCheck.compatible||busy||(deviceCheck.memoryWarning&&!allowLimitedDevice)||filePersisting||fileRestoring} onClick={()=>void extract()}>{busy?(modelProgress?.message??'Running local model…'):deviceCheck.cached?'Run cached local model':'Download model & extract'}</button>
      <button type="button" className="admin-text-button" disabled={checkingDevice||busy} onClick={()=>{setDeviceCheck(null);setAllowLimitedDevice(false);setModelProgress(null)}}>Check again</button>

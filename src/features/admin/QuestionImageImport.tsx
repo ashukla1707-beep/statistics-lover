@@ -838,21 +838,21 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
   finally{setBusy(false);setSaveProgress('')}
  }
  return <section className="admin-panel question-image-import">
-  <div className="admin-panel-heading compact"><div><span>Two extraction methods</span><h2>Extract questions from image or PDF</h2><p>Choose local processing or your shared extraction computer.</p></div></div>
-  <p className="admin-help-text">Local device mode keeps the PDF in this browser. Shared computer mode uploads the PDF to a private queue and sends it to your own connected worker; the worker deletes the uploaded file after processing. No paid AI API is used.</p>
+  <div className="admin-panel-heading compact"><div><span>Multi-device AI extraction</span><h2>Extract questions from image or PDF</h2><p>Use any of your registered extraction computers. Basic local extraction remains available as a fallback.</p></div></div>
+  <p className="admin-help-text">Shared computers are the primary method. Each registered computer runs its own local open-source OCR model. Statistics Lover automatically assigns PDFs to available computers. Temporary PDFs are stored in a private queue and deleted by the worker after processing. No paid AI API or rented GPU is required.</p>
   <div className="extraction-mode-picker" role="group" aria-label="Extraction method">
-   <button type="button" className={'extraction-mode-card'+(extractionMode==='local'?' active':'')} aria-pressed={extractionMode==='local'} disabled={busy} onClick={()=>{setExtractionMode('local');setSharedWorkers([]);setError('');setMessage('Local mode selected. The PDF will stay on this device.')}}>
-    <strong><span aria-hidden="true">⌂</span> Local device</strong>
-    <small>Use this device's browser CPU. PDF stays on this device; no upload.</small>
-    <span className="extraction-mode-default">Default</span>
+   <button type="button" className={'extraction-mode-card'+(extractionMode==='shared'?' active':'')} aria-pressed={extractionMode==='shared'} disabled={busy} onClick={()=>{setExtractionMode('shared');setSharedWorkers([]);setError('');setMessage('Shared computer extraction selected. Refresh your registered devices.')}}>
+    <strong><span aria-hidden="true">▣</span> Shared computers</strong>
+    <small>Use your registered Windows, Mac or Linux computers, each running its own local model.</small>
+    <span className="extraction-mode-default">Primary · automatic worker selection</span>
    </button>
-   <button type="button" className={'extraction-mode-card'+(extractionMode==='shared'?' active':'')} aria-pressed={extractionMode==='shared'} disabled={busy} onClick={()=>{setExtractionMode('shared');setSharedWorkers([]);setError('');setMessage('Shared computer mode selected. Check whether your worker is online.')}}>
-    <strong><span aria-hidden="true">▣</span> Shared computer</strong>
-    <small>Send a PDF to your private CPU worker through Supabase.</small>
-    <span className="extraction-mode-default">Uses connected host computer</span>
+   <button type="button" className={'extraction-mode-card'+(extractionMode==='local'?' active':'')} aria-pressed={extractionMode==='local'} disabled={busy} onClick={()=>{setExtractionMode('local');setError('');setMessage('Basic local fallback selected. PDF stays on this device.')}}>
+    <strong><span aria-hidden="true">⌂</span> Basic local fallback</strong>
+    <small>Process the selected file in this browser when a shared computer is unavailable.</small>
+    <span className="extraction-mode-default">Fallback</span>
    </button>
   </div>
-  <div className="form-field question-file-picker"><span>Question source file</span><input ref={fileInputRef} className="question-file-input-native" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={busy||fileRestoring} onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setQuestions([]);setError('');setSharedWorkerStatus(null);fileRef.current=selected;setFile(selected);if(!selected){setFilePersisting(false);setMessage('No file selected.');void removeLocalFile(localFileKey).catch(()=>undefined);return}if(!isSupportedSourceFile(selected)||selected.size>MAX_FILE_BYTES){setFilePersisting(false);setMessage('');return}setFilePersisting(true);setMessage('File selected: '+selected.name+' · saving a recovery copy on this device…');void storeLocalFile(localFileKey,selected).then(()=>{if(fileRef.current===selected)setMessage('File selected: '+selected.name)}).catch(err=>{if(fileRef.current===selected)setError('The file is selected and can still be processed, but local recovery could not be saved: '+errorText(err))}).finally(()=>{if(fileRef.current===selected)setFilePersisting(false)});}}/><button type="button" className="button button-small question-file-choose" disabled={busy||fileRestoring} onClick={()=>fileInputRef.current?.click()}>Choose PDF / Image</button><p className="admin-help-text">On Android, choose a file from Downloads, Images or your device storage. If the browser returns to this page, the selection is saved locally for recovery.</p></div>
+  <div className="form-field question-file-picker"><span>Question source file</span><input ref={fileInputRef} className="question-file-input-native" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={busy||fileRestoring} onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setQuestions([]);setError('');setSharedWorkers([]);fileRef.current=selected;setFile(selected);if(!selected){setFilePersisting(false);setMessage('No file selected.');void removeLocalFile(localFileKey).catch(()=>undefined);return}if(!isSupportedSourceFile(selected)||selected.size>MAX_FILE_BYTES){setFilePersisting(false);setMessage('');return}setFilePersisting(true);setMessage('File selected: '+selected.name+' · saving a recovery copy on this device…');void storeLocalFile(localFileKey,selected).then(()=>{if(fileRef.current===selected)setMessage('File selected: '+selected.name)}).catch(err=>{if(fileRef.current===selected)setError('The file is selected and can still be processed, but local recovery could not be saved: '+errorText(err))}).finally(()=>{if(fileRef.current===selected)setFilePersisting(false)});}}/><button type="button" className="button button-small question-file-choose" disabled={busy||fileRestoring} onClick={()=>fileInputRef.current?.click()}>Choose PDF / Image</button><p className="admin-help-text">On Android, choose a file from Downloads, Images or your device storage. If the browser returns to this page, the selection is saved locally for recovery.</p></div>
   {file&&<p>{file.name} · {(file.size/1024/1024).toFixed(2)} MB{filePersisting?' · Saving recovery copy…':''}</p>}
   {file&&isPdfSource(file)&&extractionMode==='local'&&<div className="local-extraction-panel">
    <strong>Local device extraction</strong>
@@ -861,13 +861,26 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
    <button type="button" className="button button-small" disabled={busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!isSupportedSourceFile(file)} onClick={()=>void extract()}>{busy?'Processing locally…':isPdfSource(file)?'Extract PDF locally':'Extract image locally'}</button>
   </div>}
   {file&&isPdfSource(file)&&extractionMode==='shared'&&<div className="shared-extraction-panel">
-   <strong>Shared computer status</strong>
-   {sharedWorkerStatus?.online
-    ?<p className="shared-extraction-online">Online · {sharedWorkerStatus.workerName}</p>
-    :<p className="shared-extraction-offline">Not connected. The shared worker must be installed and running on your host computer.</p>}
-   <button type="button" className="button button-small" disabled={checkingSharedWorker||busy||filePersisting||fileRestoring} onClick={()=>void checkSharedComputer()}>{checkingSharedWorker?'Checking worker…':'Check shared computer'}</button>
-   <p className="admin-help-text">Only this selected PDF is uploaded to the private queue. The shared worker processes it with CPU-based open-source OCR and deletes the source file after processing. Your device's local model is not downloaded in this mode.</p>
-   <button type="button" className="button button-small" disabled={!sharedWorkerStatus?.online||busy||filePersisting||fileRestoring} onClick={()=>void extract()}>Send to shared computer & extract</button>
+   <strong>Registered extraction computers</strong>
+   <p className="admin-help-text">Install the worker on each computer you own. All enabled online computers can receive jobs; multiple PDFs can be processed at the same time.</p>
+   <button type="button" className="button button-small" disabled={checkingSharedWorker||busy||filePersisting||fileRestoring} onClick={()=>void checkSharedComputer()}>{checkingSharedWorker?'Refreshing devices…':'Refresh devices'}</button>
+   {sharedOwnerUserId&&<div className="shared-worker-owner"><span>Worker owner account UUID</span><code>{sharedOwnerUserId}</code><small>Set WORKER_OWNER_USER_ID to this value in each computer's private .env file.</small></div>}
+   {sharedWorkers.length===0
+    ?<p className="shared-extraction-offline">No computers registered yet. Install and start the Statistics Lover worker on each computer you want to use.</p>
+    :<div className="shared-worker-list">{sharedWorkers.map(worker=>{
+      const online=isSharedWorkerOnline(worker)
+      const disabled=Boolean(worker.disabled_at)
+      return <article className="shared-worker-device" key={worker.worker_id}>
+       <div className="shared-worker-device-heading"><strong>{worker.worker_name}</strong><span className={disabled?'shared-extraction-offline':online?'shared-extraction-online':'shared-extraction-offline'}>{disabled?'Disabled':online?(worker.status==='busy'?'Processing':'Online'):'Offline'}</span></div>
+       <p>{worker.platform} · {worker.architecture}{worker.memory_gb?' · '+worker.memory_gb+' GB RAM':''}</p>
+       <p>{worker.processor||'CPU not reported'}</p>
+       <p>{worker.model_name} {worker.model_version||''} · {worker.capabilities.join(', ')||'No capabilities reported'}</p>
+       <small>Last seen: {new Date(worker.last_seen).toLocaleString()}</small>
+       <button type="button" className="admin-text-button" disabled={busy||updatingWorkerId===worker.worker_id} onClick={()=>void toggleSharedWorker(worker.worker_id,!disabled)}>{updatingWorkerId===worker.worker_id?'Updating…':disabled?'Enable computer':'Disable computer'}</button>
+      </article>
+    })}</div>}
+   <p className="admin-help-text">Jobs are assigned automatically to an enabled online computer registered to your account. Each worker processes one job at a time. No manual device selection is required.</p>
+   <button type="button" className="button button-small" disabled={!sharedWorkers.some(isSharedWorkerOnline)||busy||filePersisting||fileRestoring} onClick={()=>void extract()}>Send to an available computer & extract</button>
   </div>}
   {file&&!isPdfSource(file)&&extractionMode==='local'&&<label className="form-field"><span>OCR language</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>}
   {file&&!isPdfSource(file)&&extractionMode==='local'&&<button type="button" className="button button-small" disabled={extractionMode!=='local'||busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!isSupportedSourceFile(file)} onClick={()=>void extract()}>{fileRestoring?'Restoring file…':filePersisting?'Saving file…':busy?'Processing…':'Extract image locally'}</button>}

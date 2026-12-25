@@ -75,6 +75,11 @@ def process_job(job: dict[str, Any]) -> None:
         while not stop_heartbeat.wait(25):
             try:
                 heartbeat("busy")
+                # Refresh the claimed job heartbeat so another worker only
+                # reclaims it after this process has genuinely stopped.
+                supabase.table("question_extraction_jobs").update({
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }).eq("id", job_id).eq("status", "processing").eq("worker_id", WORKER_ID).execute()
             except Exception as heartbeat_error:
                 print(f"Worker heartbeat failed: {heartbeat_error}")
 

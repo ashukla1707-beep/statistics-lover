@@ -41,6 +41,136 @@ async function removeLocalFile(key:string):Promise<void>{
 const errorText=(e:unknown)=>e instanceof Error?e.message:'Could not process this file.'
 
 function normalizeText(value:string){return value.replace(/\r/g,'').replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
+
+type PdfTextItem={str?:string;transform?:number[];width?:number;height?:number;hasEOL?:boolean}
+type PositionedToken={text:string;x:number;y:number;width:number;size:number}
+type TextRow={y:number;items:PositionedToken[];x0:number;x1:number;center:number;text:string}
+
+const SUPERSCRIPT_MAP:Record<string,string>={'0':'⁰','1':'¹','2':'²','3':'³','4':'⁴','5':'⁵','6':'⁶','7':'⁷','8':'⁸','9':'⁹','+':'⁺','-':'⁻','=':'⁼','(':'⁽',')':'⁾','i':'ⁱ','n':'ⁿ','m':'ᵐ'}
+const SUBSCRIPT_MAP:Record<string,string>={'0':'₀','1':'₁','2':'₂','3':'₃','4':'₄','5':'₅','6':'₆','7':'₇','8':'₈','9':'₉','+':'₊','-':'₋','=':'₌','(':'₍',')':'₎','i':'ᵢ','n':'ₙ','m':'ₘ'}
+function mapScript(value:string,map:Record<string,string>){return Array.from(value).map(char=>map[char]??char).join('')}
+
+function toLatexExpression(value:string):string{
+ let result=value
+ const symbols:Record<string,string>={'𝑋':'X','𝑌':'Y','𝑍':'Z','𝑊':'W','𝑉':'V','𝑁':'N','𝑇':'T','𝑀':'M','𝑥':'x','𝑦':'y','𝑖':'i','𝑛':'n','𝑚':'m','𝑒':'e','𝑓':'f','𝐹':'F','𝑡':'t','𝛼':'\\\\alpha','𝜃':'\\\\theta','𝜎':'\\\\sigma','𝜇':'\\\\mu','𝜒':'\\\\chi','𝜖':'\\\\epsilon','∑':'\\\\sum','√':'\\\\sqrt','∞':'\\\\infty','≤':'\\\\leq','≥':'\\\\geq','≠':'\\\\ne','−':'-','×':'\\\\times'}
+ for(const [from,to] of Object.entries(symbols))result=result.replaceAll(from,to)
+ result=result.replace(/[₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ᵢₘₙ]+/g,script=>'_{'+Array.from(script).map(char=>({'₀':'0','₁':'1','₂':'2','₃':'3','₄':'4','₅':'5','₆':'6','₇':'7','₈':'8','₉':'9','₊':'+','₋':'-','₌':'=','ᵢ':'i','ₘ':'m','ₙ':'n'}[char]??char)).join('')+'}')
+ result=result.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁱⁿᵐ]+/g,script=>'^{'+Array.from(script).map(char=>({'⁰':'0','¹':'1','²':'2','³':'3','⁴':'4','⁵':'5','⁶':'6','⁷':'7','⁸':'8','⁹':'9','⁺':'+','⁻':'-','⁼':'=','⁽':'(','⁾':')','ⁱ':'i','ⁿ':'n','ᵐ':'m'}[char]??char)).join('')+'}')
+ return result.replace(/\s+/g,' ').trim()
+}
+function toPlainOptionText(value:string):string{
+ return value.replace(/\\\(\s*\\frac\{([^{}]+)\}\{([^{}]+)\}\s*\\\)/g,'$1/$2')
+}
+function rowText(items:PositionedToken[]):string{
+ return items.slice().sort((a,b)=>a.x-b.x).map(item=>item.text).join(' ').replace(/\s+/g,' ').replace(/\s+([,.;:)\]])/g,'$1').replace(/([(\[])\s+/g,'$1').trim()
+}
+function isMathRow(value:string):boolean{
+ return /[=+−×÷∑√≤≥∫𝑋𝑌𝑍𝑊𝑉𝑁𝑇𝑀𝑥𝑦𝛼𝜃𝜎𝜇𝜒]/.test(value)
+}
+function isNumericFractionRow(value:string):boolean{return /^\s*[\d\s.,()+-]+\s*$/.test(value)&&/\d/.test(value)}
+function rowCenter(items:PositionedToken[]):number{
+ const assignment=/^\s*[A-Za-z𝑋𝑌𝑍𝑊𝑉𝑁𝑇𝑀𝑥𝑦]\s*=\s*$/
+ const body=items.filter(item=>!assignment.test(item.text))
+ const measured=body.length?body:items
+ const min=Math.min(...measured.map(item=>item.x)),max=Math.max(...measured.map(item=>item.x+item.width))
+ return(min+max)/2
+}
+
+function reconstructPdfPageText(items:PdfTextItem[]):string{
+ const tokens:PositionedToken[]=items.filter(item=>Boolean(item.str?.trim())&&item.transform?.length>=6).map(item=>({
+  text:(item.str??'').trim(),x:item.transform![4],y:item.transform![5],
+  width:Math.max(0,item.width??0),size:Math.hypot(item.transform![2]??0,item.transform![3]??0)||item.height||12
+ })).filter(item=>item.text.length>0)
+ if(!tokens.length)return''
+
+ // Reattach smaller, vertically offset glyphs as superscripts or subscripts.
+ const sizes=tokens.map(token=>token.size).sort((a,b)=>a-b)
+ const mainSize=sizes[Math.floor(sizes.length/2)]??14
+ const main=tokens.filter(token=>token.size>=mainSize*0.82)
+ const small=tokens.filter(token=>token.size<mainSize*0.82)
+ const scripts=new Map<PositionedToken,{sup:string[];sub:string[]}>()
+ for(const script of small){
+  let best:{base:PositionedToken;cost:number;vertical:number}|null=null
+  const scriptCenter=script.y+script.size*0.5
+  for(const base of main){
+   const dx=script.x-(base.x+base.width)
+   const vertical=scriptCenter-(base.y+base.size*0.5)
+   if(dx< -3||dx>4||Math.abs(vertical)<0.6||Math.abs(vertical)>12)continue
+   const cost=Math.abs(dx)*1.4+Math.abs(Math.abs(vertical)-4.5)
+   if(!best||cost<best.cost)best={base,cost,vertical}
+  }
+  if(!best)continue
+  const entry=scripts.get(best.base)??{sup:[],sub:[]}
+  if(best.vertical>0)entry.sup.push(script.text)
+  else entry.sub.push(script.text)
+  scripts.set(best.base,entry)
+ }
+ const positioned=main.map(base=>{
+  const entry=scripts.get(base)
+  if(!entry)return base
+  const sub=entry.sub.length?mapScript(entry.sub.join(''),SUBSCRIPT_MAP):''
+  const sup=entry.sup.length?mapScript(entry.sup.join(''),SUPERSCRIPT_MAP):''
+  return{...base,text:base.text+sub+sup}
+ })
+
+ // Group actual PDF text baselines; math font metrics can vary by 4-5 points.
+ const rows:TextRow[]=[]
+ for(const token of positioned.slice().sort((a,b)=>b.y-a.y)){
+  let row=rows.find(candidate=>Math.abs(candidate.y-token.y)<=5.5)
+  if(!row){
+   row={y:token.y,items:[],x0:token.x,x1:token.x+token.width,center:token.x+token.width/2,text:''}
+   rows.push(row)
+  }
+  row.items.push(token)
+  row.x0=Math.min(row.x0,token.x)
+  row.x1=Math.max(row.x1,token.x+token.width)
+  row.center=rowCenter(row.items)
+  row.text=rowText(row.items)
+ }
+
+ // Numerator and denominator are separate positioned rows in many Word PDFs.
+ const removed=new Set<TextRow>()
+ const fractions:TextRow[]=[]
+ for(const top of rows.slice().sort((a,b)=>b.y-a.y)){
+  if(removed.has(top))continue
+  const candidates=rows.filter(bottom=>{
+   if(bottom===top||removed.has(bottom))return false
+   const gap=top.y-bottom.y
+   if(gap<9||gap>27||Math.abs(rowCenter(top.items)-rowCenter(bottom.items))>8)return false
+   return (isNumericFractionRow(top.text)&&isNumericFractionRow(bottom.text))||(isMathRow(top.text)&&isMathRow(bottom.text))
+  })
+  if(!candidates.length)continue
+  candidates.sort((a,b)=>
+   (Math.abs(rowCenter(top.items)-rowCenter(a.items))+Math.abs((top.y-a.y)-17))-
+   (Math.abs(rowCenter(top.items)-rowCenter(b.items))+Math.abs((top.y-b.y)-17))
+  )
+  const bottom=candidates[0]
+  const assignment=/^\s*[A-Za-z𝑋𝑌𝑍𝑊𝑉𝑁𝑇𝑀𝑥𝑦]\s*=\s*$/
+  const topPrefix=top.items.filter(item=>assignment.test(item.text))
+  const bottomPrefix=bottom.items.filter(item=>assignment.test(item.text))
+  const prefix=[...topPrefix,...bottomPrefix].map(item=>item.text).join(' ').trim()
+  const numerator=rowText(top.items.filter(item=>!topPrefix.includes(item)))
+  const denominator=rowText(bottom.items.filter(item=>!bottomPrefix.includes(item)))
+  if(!numerator||!denominator)continue
+  const fraction='\\\\('+(prefix?toLatexExpression(prefix)+' ':'')+'\\\\frac{'+toLatexExpression(numerator)+'}{'+toLatexExpression(denominator)+'}\\\\)'
+  const x0=Math.min(top.x0,bottom.x0),x1=Math.max(top.x1,bottom.x1)
+  fractions.push({y:(top.y+bottom.y)/2,items:[{text:fraction,x:x0,y:(top.y+bottom.y)/2,width:x1-x0,size:mainSize}],x0,x1,center:(x0+x1)/2,text:fraction})
+  removed.add(top);removed.add(bottom)
+ }
+
+ const finalRows=[...rows.filter(row=>!removed.has(row)),...fractions].sort((a,b)=>b.y-a.y)
+ const merged:TextRow[]=[]
+ for(const row of finalRows){
+  const previous=merged.find(candidate=>Math.abs(candidate.y-row.y)<=7&&Math.min(candidate.x1,row.x1)-Math.max(candidate.x0,row.x0)>=-10)
+  if(!previous){merged.push({...row,items:row.items.slice()});continue}
+  previous.items.push(...row.items)
+  previous.x0=Math.min(previous.x0,row.x0)
+  previous.x1=Math.max(previous.x1,row.x1)
+  previous.text=rowText(previous.items)
+  previous.y=(previous.y+row.y)/2
+ }
+ return merged.sort((a,b)=>b.y-a.y).map(row=>row.text).filter(Boolean).join('\n')
+}
 function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
  const text=normalizeText(raw)
  if(!text)return[]
@@ -67,7 +197,7 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
     const firstLine=bodyLines[lineIndex].replace(optionPattern,'').trim()
     const continuation=bodyLines.slice(lineIndex+1,next)
     const optionText=[firstLine,...continuation].filter(Boolean).join(' ').replace(/\s+/g,' ').trim()
-    if(optionText)options.push({text:optionText,is_correct:optionPattern.exec(bodyLines[lineIndex])?.[1]?.toUpperCase()===answerLetter||optionPattern.exec(bodyLines[lineIndex])?.[2]?.toUpperCase()===answerLetter})
+    if(optionText)options.push({text:toPlainOptionText(optionText),is_correct:optionPattern.exec(bodyLines[lineIndex])?.[1]?.toUpperCase()===answerLetter||optionPattern.exec(bodyLines[lineIndex])?.[2]?.toUpperCase()===answerLetter})
    })
   }
   const prompt=promptLines.join('\n').trim()
@@ -150,18 +280,8 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
   for(let pageNumber=1;pageNumber<=pdfDoc.numPages;pageNumber++){
    onProgress('Reading PDF page '+pageNumber+' of '+pdfDoc.numPages+'…')
    const page=await pdfDoc.getPage(pageNumber),textContent=await page.getTextContent()
-   const items=textContent.items as Array<{str?:string;transform?:number[]}>
-   const lines:Array<{y:number;parts:{x:number;text:string}[]}>=[] 
-   for(const item of items){
-    if(!item.str?.trim())continue
-    const y=item.transform?.[5]??0,x=item.transform?.[4]??0
-    // PDF glyphs on the same visual baseline can differ by a fraction of a point.
-    // Cluster nearby baselines rather than rounding into unrelated exact-y buckets.
-    let line=lines.find(candidate=>Math.abs(candidate.y-y)<=2)
-    if(!line){line={y,parts:[]};lines.push(line)}
-    line.parts.push({x,text:item.str})
-   }
-   const directText=lines.sort((a,b)=>b.y-a.y).map(line=>line.parts.sort((a,b)=>a.x-b.x).map(part=>part.text).join(' ').replace(/\s+/g,' ').trim()).filter(Boolean).join('\n').trim()
+   const items=textContent.items as PdfTextItem[]
+   const directText=reconstructPdfPageText(items).trim()
    if(directText.length>=45){pageTexts.push(directText);totalConfidence+=0.98;continue}
    onProgress('Scanning page '+pageNumber+' with OCR…')
    const viewport=page.getViewport({scale:1.8}),canvas=document.createElement('canvas')

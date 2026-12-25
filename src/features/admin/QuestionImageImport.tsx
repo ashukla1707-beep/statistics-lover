@@ -305,34 +305,56 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
 }
 
 function splitLegacyQuestionText(text:string,confidence:number):ExtractedQuestion[]{
- const lines=text.split('\n').map(line=>line.trim()).filter(Boolean)
+ const sourceLines=text.split('\n').map(line=>line.trim()).filter(Boolean)
+ const pageMarker=/^\[\[PAGE:(\d+)\]\]$/
+ const linesWithPages:Array<{line:string;page:number|null}>=[]
+ let currentPage:number|null=null
+ for(const line of sourceLines){
+  const page=line.match(pageMarker)
+  if(page){currentPage=Number(page[1]);continue}
+  linesWithPages.push({line,page:currentPage})
+ }
+ const lines=linesWithPages.map(item=>item.line)
  const starts:number[]=[]
- lines.forEach((line,index)=>{if(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)]|\d{1,3}\s*[-:])\s*/i.test(line))starts.push(index)})
- const chunks:string[]=[]
- if(starts.length){if(starts[0]>0)chunks.push(lines.slice(0,starts[0]).join('\n'));starts.forEach((start,index)=>chunks.push(lines.slice(start,starts[index+1]??lines.length).join('\n')))}
- else chunks.push(lines.join('\n'))
+ lines.forEach((line,index)=>{
+  if(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)]|\d{1,3}\s*[-:])\s*/i.test(line))starts.push(index)
+ })
+ const chunks:Array<{lines:string[];page:number|null;number:number|null}>=[]
+ if(starts.length){
+  if(starts[0]>0)chunks.push({lines:lines.slice(0,starts[0]),page:linesWithPages[0]?.page??null,number:null})
+  starts.forEach((start,index)=>{
+   const next=starts[index+1]??lines.length
+   const rawNumber=lines[start].match(/^(?:(?:Q(?:uestion)?\s*)?(\d{1,3})\s*[.)]|\s*(\d{1,3})\s*[-:])/i)
+   chunks.push({lines:lines.slice(start,next),page:linesWithPages[start]?.page??null,number:Number(rawNumber?.[1]??rawNumber?.[2])||null})
+  })
+ }else chunks.push({lines,page:linesWithPages[0]?.page??null,number:null})
+
  return chunks.map(chunk=>{
-  const clean=chunk.replace(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)-:]\s*)/i,'').trim()
+  const clean=chunk.lines.join('\n').replace(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)-:]\s*)/i,'').trim()
   const rows=clean.split('\n')
   const marker=/^\s*(?:\(([A-D])\)|([A-D])[.)])(?:\s+|$)/i
-  const starts:number[]=[]
-  rows.forEach((line,index)=>{if(marker.test(line))starts.push(index)})
+  const optionStarts:number[]=[]
+  rows.forEach((line,index)=>{if(marker.test(line))optionStarts.push(index)})
   const options:ExtractedOption[]=[]
   let prompt=clean
-  if(starts.length>=2&&starts.length<=4){
-   prompt=rows.slice(0,starts[0]).join('\n').trim()
-   starts.forEach((lineIndex,index)=>{
-    const next=starts[index+1]??rows.length
+  if(optionStarts.length>=2&&optionStarts.length<=5){
+   prompt=rows.slice(0,optionStarts[0]).join('\n').trim()
+   optionStarts.forEach((lineIndex,index)=>{
+    const next=optionStarts[index+1]??rows.length
     const first=rows[lineIndex].replace(marker,'').trim()
     const value=[first,...rows.slice(lineIndex+1,next)].filter(Boolean).join(' ').trim()
     if(value)options.push({text:value,is_correct:false})
    })
   }
   const questionType:AssessmentQuestionType=options.length>=2?'single_choice':'short_text'
-  return{question_type:questionType,prompt:prompt||clean,options,answer_text:null,numeric_answer:null,explanation:'',confidence:Math.max(0,Math.min(1,confidence)),review_note:options.length>=2?'MCQ detected. No answer key found; verify manually.':'Check wording, symbols and formulas.',saved:false}
+  return{
+   question_type:questionType,prompt:prompt||clean,options,answer_text:null,numeric_answer:null,explanation:'',
+   confidence:Math.max(0,Math.min(1,confidence)),
+   review_note:options.length>=2?'MCQ detected from labelled options. No answer key assumed; verify manually.':'Check wording, symbols and formulas against the source page.',
+   saved:false,source_number:chunk.number??undefined,source_pages:chunk.page?[chunk.page]:[],extraction_source:'local' as const,
+  }
  }).filter(question=>question.prompt.length>=3).slice(0,100)
 }
-
 type SavedQuestionReview={version:1;questions:ExtractedQuestion[];language:string;savedAt:number}
 function readQuestionReview(key:string):SavedQuestionReview|null{
  try{
@@ -386,17 +408,20 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
    const formulaMap=collectFormulaMap(structTree)
    const taggedText=taggedTextFromPdfItems(items,formulaMap)
    const directText=(taggedText?.text??plainTextFromPdfItems(items)).trim()
-   if(directText.length>=45){pageTexts.push(directText);totalConfidence+=taggedText?1:0.95;continue}
+   if(directText.length>=45){pageTexts.push('[[PAGE:'+pageNumber+']]\n'+directText);totalConfidence+=taggedText?1:0.95;page.cleanup();continue}
    onProgress('Scanning page '+pageNumber+' with OCR…')
    const viewport=page.getViewport({scale:1.8}),canvas=document.createElement('canvas')
    canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height)
    const context=canvas.getContext('2d');if(!context)throw new Error('Could not render PDF page '+pageNumber+'.')
    await page.render({canvas,viewport}).promise
    const result=await (await getOcrWorker()).recognize(canvas)
-   pageTexts.push(result.data.text);totalConfidence+=(result.data.confidence??40)/100
-   canvas.width=0;canvas.height=0
+   pageTexts.push('[[PAGE:'+pageNumber+']]\n'+result.data.text);totalConfidence+=(result.data.confidence??40)/100
+   canvas.width=0;canvas.height=0;page.cleanup()
   }
-  return{text:pageTexts.join('\n\n'),confidence:totalConfidence/Math.max(1,pdfDoc.numPages)}
+  const text=pageTexts.join('\n\n')
+  const pageCount=pdfDoc.numPages
+  await pdfDoc.destroy()
+  return{text,confidence:totalConfidence/Math.max(1,pageCount)}
  }finally{if(workerState.current)await workerState.current.terminate()}
 }
 

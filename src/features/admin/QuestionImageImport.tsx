@@ -43,8 +43,7 @@ async function removeLocalFile(key:string):Promise<void>{
 const errorText=(e:unknown)=>e instanceof Error?e.message:'Could not process this file.'
 
 
-type SharedWorkerDevice={
- worker_id:type ModelDeviceCheck={
+type ModelDeviceCheck={
  compatible:boolean
  reasons:string[]
  deviceMemoryGB:number|null

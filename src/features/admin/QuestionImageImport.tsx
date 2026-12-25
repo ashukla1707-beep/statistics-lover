@@ -161,7 +161,7 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
     if(!line){line={y,parts:[]};lines.push(line)}
     line.parts.push({x,text:item.str})
    }
-   const directText=lines.sort((a,b)=>b.y-a.y).map(line=>line.parts.sort((a,b)=>a.x-b.x).map(part=>part.text).join(' ').replace(/\\s+/g,' ').trim()).filter(Boolean).join('\\n').trim()
+   const directText=lines.sort((a,b)=>b.y-a.y).map(line=>line.parts.sort((a,b)=>a.x-b.x).map(part=>part.text).join(' ').replace(/\s+/g,' ').trim()).filter(Boolean).join('\n').trim()
    if(directText.length>=45){pageTexts.push(directText);totalConfidence+=0.98;continue}
    onProgress('Scanning page '+pageNumber+' with OCR…')
    const viewport=page.getViewport({scale:1.8}),canvas=document.createElement('canvas')

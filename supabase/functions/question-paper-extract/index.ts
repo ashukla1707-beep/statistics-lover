@@ -141,15 +141,6 @@ async function authorizeTeacher(token: string) {
   return user;
 }
 
-function base64Data(bytes: Uint8Array): string {
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
-  }
-  return btoa(binary);
-}
-
 async function callOpenAI(file: File) {
   const uploaded = new FormData();
   uploaded.set("purpose", "user_data");
@@ -177,7 +168,7 @@ async function callOpenAI(file: File) {
       body: JSON.stringify({
         model: MODEL,
         store: false,
-        max_output_tokens: 16000,
+        max_output_tokens: 24000,
         input: [
           { role: "system", content: [{ type: "input_text", text: SYSTEM_PROMPT }] },
           {
@@ -232,21 +223,21 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405, headers);
   try {
-    if (!OPENAI_API_KEY) {
-      return json({
-        error: "AI question extraction is not configured. Add OPENAI_API_KEY to Supabase Edge Function secrets.",
-      }, 503, headers);
-    }
     const authorization = req.headers.get("authorization") ?? "";
     const token = authorization.replace(/^Bearer\s+/i, "").trim();
     if (!token) return json({ error: "Sign in to extract a question paper." }, 401, headers);
     await authorizeTeacher(token);
+    if (!OPENAI_API_KEY) {
+      return json({
+        error: "AI question extraction is not configured. Ask the project owner to add OPENAI_API_KEY to Supabase Edge Function secrets.",
+      }, 503, headers);
+    }
 
     const form = await req.formData();
     const source = form.get("file");
     const pageCount = Number(form.get("pageCount") ?? 0);
     if (!(source instanceof File)) return json({ error: "Choose a PDF file first." }, 400, headers);
-    if (!source.name.toLowerCase().endsWith(".pdf") || source.type && source.type !== "application/pdf") {
+    if (!source.name.toLowerCase().endsWith(".pdf")) {
       return json({ error: "AI question extraction currently accepts PDF files only." }, 415, headers);
     }
     if (source.size < 100 || source.size > MAX_FILE_BYTES) {

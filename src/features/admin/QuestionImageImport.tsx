@@ -341,113 +341,172 @@ function taggedTextFromPdfItems(items:PdfContentItem[],formulaMap:Map<string,For
  const text=lines.join('\n').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim()
  return formulaCount>0?{text,formulaCount}:null
 }
+type ParsedQuestionChunk={number:number|null;page:number|null;lines:string[];answerLetter:string|null;numericAnswer:number|null}
+
+function parseQuestionHeader(line:string):{number:number;answerLetter:string|null;numericAnswer:number|null}|null{
+ const match=line.match(/^(?:Question|Q)\.?\s*(\d{1,3})(?:\s+Answer\s*[-:]\s*(?:\(?([A-E])\)?|([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*\(\s*NAT\s*\)))?\s*$/i)
+ if(!match)return null
+ return{
+  number:Number(match[1]),
+  answerLetter:match[2]?.toUpperCase()??null,
+  numericAnswer:match[3]===undefined?null:Number(match[3]),
+ }
+}
+
+function parseNumberedQuestionLine(line:string):{number:number;text:string}|null{
+ const match=line.match(/^(?:(?:Question|Q)\.?\s*(\d{1,3})\s*[.):\-]\s+|(\d{1,3})\s*[.)]\s+)(.+)$/i)
+ if(!match)return null
+ return{number:Number(match[1]??match[2]),text:match[3].trim()}
+}
+
+function parseSeparateAnswerKey(lines:Array<{line:string;page:number|null}>):{content:Array<{line:string;page:number|null}>;answers:Map<number,string>}{
+ const content:Array<{line:string;page:number|null}>=[]
+ const answers=new Map<number,string>()
+ let readingKey=false
+ for(const entry of lines){
+  const line=entry.line.trim()
+  if(/^(?:answer\s*key|answers?\s*key|correct\s*answers?)\s*[:：]?\s*$/i.test(line)){
+   readingKey=true
+   continue
+  }
+  if(readingKey){
+   const pairs=[...line.matchAll(/(?:Q(?:uestion)?\s*)?(\d{1,3})\s*[-.:)]\s*\(?([A-E])\)?/gi)]
+   if(pairs.length){
+    for(const pair of pairs)answers.set(Number(pair[1]),pair[2].toUpperCase())
+    continue
+   }
+   // A fresh question heading ends the answer-key block; retain it for parsing.
+   if(parseQuestionHeader(line)||parseNumberedQuestionLine(line)){
+    readingKey=false
+    content.push(entry)
+    continue
+   }
+   // Ignore decorative lines and whitespace within the key block. A prose
+   // paragraph ends it so explanations are not accidentally discarded.
+   if(!line||/^[-_=.\s]+$/.test(line))continue
+   readingKey=false
+  }
+  content.push(entry)
+ }
+ return{content,answers}
+}
+
+function splitInlineOptionRows(lines:string[]):string[]{
+ const marker=/(?:^|\s)(?:\(([A-E])\)|([A-E])[.)])\s+/gi
+ return lines.flatMap(line=>{
+  const matches=[...line.matchAll(marker)]
+  if(matches.length<2)return[line]
+  return matches.map((match,index)=>{
+   const markerStart=(match.index??0)+(match[0].startsWith(' ')?1:0)
+   const contentStart=markerStart+match[0].trimStart().length
+   const next=matches[index+1]
+   const contentEnd=next?(next.index??line.length):line.length
+   const label=(match[1]??match[2]??'').toUpperCase()
+   const value=line.slice(contentStart,contentEnd).trim()
+   return value?'('+label+') '+value:''
+  }).filter(Boolean)
+ })
+}
+
 function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
- const text=normalizeText(raw)
- if(!text)return[]
- const lines=text.split('\n').map(line=>line.trim()).filter(Boolean)
+ const normalized=normalizeText(raw)
+ if(!normalized)return[]
  const pageMarker=/^\[\[PAGE:(\d+)\]\]$/
- const headers=lines.map((line,index)=>({line,index,match:line.match(/^Question\s*(\d{1,3})\s*Answer\s*[-:]\s*(?:([A-D])|([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*\(\s*NAT\s*\))\s*$/i)})).filter(item=>item.match)
- if(!headers.length)return splitLegacyQuestionText(text,confidence)
- return headers.map((header,questionIndex)=>{
-  const start=header.index+1
-  const end=headers[questionIndex+1]?.index??lines.length
-  const previousPageTags=lines.slice(0,header.index).map(line=>line.match(pageMarker)?.[1]).filter(Boolean)
-  const bodyRaw=lines.slice(start,end)
-  const bodyPageTags=bodyRaw.map(line=>line.match(pageMarker)?.[1]).filter(Boolean)
-  const sourcePages=[...new Set([...previousPageTags.slice(-1),...bodyPageTags].map(Number).filter(Number.isFinite))]
-  const bodyLines=bodyRaw.filter(line=>!pageMarker.test(line)&&!/^Test Series[- ]?\d+$/i.test(line)&&!/^Page\s+\d+$/i.test(line))
-  const answerLetter=(header.match?.[2]??'').toUpperCase()
-  const natValue=header.match?.[3]
-  const optionPattern=/^\s*(?:\(([A-D])\)|([A-D])[.)])(?:\s+|$)/i
+ const sourceLines=normalized.split('\n').map(line=>line.trim()).filter(Boolean)
+ const taggedLines:Array<{line:string;page:number|null}>=[]
+ let activePage:number|null=null
+ for(const line of sourceLines){
+  const page=line.match(pageMarker)
+  if(page){activePage=Number(page[1]);continue}
+  taggedLines.push({line,page:activePage})
+ }
+ const {content:questionLines,answers}=parseSeparateAnswerKey(taggedLines)
+ const chunks:ParsedQuestionChunk[]=[]
+ let current:ParsedQuestionChunk|null=null
+ const flush=()=>{
+  if(current&&current.lines.some(line=>line.trim()))chunks.push(current)
+  current=null
+ }
+ for(const entry of questionLines){
+  const line=entry.line
+  const explicit=parseQuestionHeader(line)
+  const numbered=parseNumberedQuestionLine(line)
+  if(explicit){
+   flush()
+   current={number:explicit.number,page:entry.page,lines:[],answerLetter:explicit.answerLetter,numericAnswer:explicit.numericAnswer}
+   continue
+  }
+  if(numbered){
+   flush()
+   current={number:numbered.number,page:entry.page,lines:[numbered.text],answerLetter:null,numericAnswer:null}
+   continue
+  }
+  if(!current){
+   current={number:null,page:entry.page,lines:[line],answerLetter:null,numericAnswer:null}
+  }else{
+   current.lines.push(line)
+  }
+  if(entry.page!==null&&current.page===null)current.page=entry.page
+ }
+ flush()
+ if(!chunks.length)return[]
+
+ const result:ExtractedQuestion[]=[]
+ for(const chunk of chunks){
+  const rows=splitInlineOptionRows(chunk.lines)
+  const optionPattern=/^\s*(?:\(([A-E])\)|([A-E])[.)])(?:\s+|$)/i
   const optionStarts:number[]=[]
-  bodyLines.forEach((line,index)=>{if(optionPattern.test(line))optionStarts.push(index)})
-  const options:ExtractedOption[]=[]
-  let promptLines=bodyLines
-  if(optionStarts.length>=2&&optionStarts.length<=4){
-   promptLines=bodyLines.slice(0,optionStarts[0])
-   optionStarts.forEach((lineIndex,optionIndex)=>{
-    const next=optionStarts[optionIndex+1]??bodyLines.length
-    const firstLine=bodyLines[lineIndex].replace(optionPattern,'').trim()
-    const continuation=bodyLines.slice(lineIndex+1,next)
+  rows.forEach((line,index)=>{if(optionPattern.test(line))optionStarts.push(index)})
+  const detectedOptions:ExtractedOption[]=[]
+  const optionLabels:string[]=[]
+  let promptLines=rows
+  if(optionStarts.length>=2&&optionStarts.length<=5){
+   promptLines=rows.slice(0,optionStarts[0])
+   optionStarts.forEach((lineIndex,index)=>{
+    const next=optionStarts[index+1]??rows.length
+    const firstLine=rows[lineIndex].replace(optionPattern,'').trim()
+    const continuation=rows.slice(lineIndex+1,next)
     const optionText=[firstLine,...continuation].filter(Boolean).join(' ').replace(/\s+/g,' ').trim()
-    const label=(optionPattern.exec(bodyLines[lineIndex])?.[1]??optionPattern.exec(bodyLines[lineIndex])?.[2]??'').toUpperCase()
-    if(optionText)options.push({text:toPlainOptionText(optionText),is_correct:label===answerLetter})
+    const match=rows[lineIndex].match(optionPattern)
+    const label=(match?.[1]??match?.[2]??'').toUpperCase()
+    if(optionText)detectedOptions.push({text:toPlainOptionText(optionText),is_correct:false})
+    // Preserve labels in source order for answer-key mapping below.
+    if(optionText)optionLabels.push(label)
    })
   }
   const prompt=promptLines.join('\n').trim()
-  const numericAnswer=natValue?Number(natValue):null
-  const questionType:AssessmentQuestionType=natValue?'numeric':options.length>=2?'single_choice':'short_text'
-  const answerNote=answerLetter?'Answer key read from PDF heading: '+answerLetter+'. Verify before publishing.':natValue?'NAT answer read from PDF heading: '+natValue+'. Verify before publishing.':'No answer key found in heading.'
-  return{
+  const answerLetter=chunk.answerLetter??(chunk.number===null?null:answers.get(chunk.number)??null)
+  // When labels are present, apply only an explicit printed answer key.
+  if(answerLetter&&detectedOptions.length){
+   const correctIndex=optionLabels.indexOf(answerLetter)
+   if(correctIndex>=0)detectedOptions[correctIndex]={...detectedOptions[correctIndex],is_correct:true}
+  }
+  const promptForType=prompt||rows.join('\n')
+  const multipleCorrect=/\b(?:select|choose)\s+all\s+that\s+apply\b|\bmultiple\s+correct\s+answers?\b|\bmore\s+than\s+one\s+(?:option|answer)\s+(?:may|can)\s+be\s+correct\b/i.test(promptForType)
+  const questionType:AssessmentQuestionType=chunk.numericAnswer!==null?'numeric':detectedOptions.length>=2?(multipleCorrect?'multiple_choice':'single_choice'):'short_text'
+  const answerNote=answerLetter
+   ?optionLabels.includes(answerLetter)?'Answer key read from the PDF. Verify it against the printed key before publishing.':'Answer key lists '+answerLetter+', but that option label was not detected. Verify the answer manually.'
+   :chunk.numericAnswer!==null?'Numerical answer read from the PDF heading. Verify before publishing.'
+   :'No explicit answer key was found. Correct answers have not been guessed.'
+  const pageNumbers=[...new Set([chunk.page].filter((page):page is number=>page!==null))]
+  result.push({
    question_type:questionType,
-   prompt:prompt||bodyLines.join('\n').trim(),
-   options,
+   prompt:prompt||rows.join('\n').trim(),
+   options:detectedOptions,
    answer_text:null,
-   numeric_answer:numericAnswer,
+   numeric_answer:chunk.numericAnswer,
    explanation:'',
    confidence:Math.max(0,Math.min(1,confidence)),
-   review_note:(options.length>=2?'MCQ detected. ':'')+answerNote,
+   review_note:(detectedOptions.length>=2?'MCQ detected from labelled options. ':'')+answerNote,
    saved:false,
-   source_number:Number(header.match?.[1]),
-   source_pages:sourcePages.slice(0,1),
-   extraction_source:'local' as const,
-  }
- }).filter(question=>question.prompt.length>=3).slice(0,100)
-}
-
-function splitLegacyQuestionText(text:string,confidence:number):ExtractedQuestion[]{
- const sourceLines=text.split('\n').map(line=>line.trim()).filter(Boolean)
- const pageMarker=/^\[\[PAGE:(\d+)\]\]$/
- const linesWithPages:Array<{line:string;page:number|null}>=[]
- let currentPage:number|null=null
- for(const line of sourceLines){
-  const page=line.match(pageMarker)
-  if(page){currentPage=Number(page[1]);continue}
-  linesWithPages.push({line,page:currentPage})
+   source_number:chunk.number??undefined,
+   source_pages:pageNumbers,
+   extraction_source:'local',
+  })
  }
- const lines=linesWithPages.map(item=>item.line)
- const starts:number[]=[]
- lines.forEach((line,index)=>{
-  if(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)]|\d{1,3}\s*[-:])\s*/i.test(line))starts.push(index)
- })
- const chunks:Array<{lines:string[];page:number|null;number:number|null}>=[]
- if(starts.length){
-  starts.forEach((start,index)=>{
-   const next=starts[index+1]??lines.length
-   const rawNumber=lines[start].match(/^(?:(?:Q(?:uestion)?\s*)?(\d{1,3})\s*[.)]|\s*(\d{1,3})\s*[-:])/i)
-   chunks.push({lines:lines.slice(start,next),page:linesWithPages[start]?.page??null,number:Number(rawNumber?.[1]??rawNumber?.[2])||null})
-  })
- }else chunks.push({lines,page:linesWithPages[0]?.page??null,number:null})
-
- return chunks.map(chunk=>{
-  const clean=chunk.lines.join('\n').replace(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)-:]\s*)/i,'').trim()
-  const rows=clean.split('\n').flatMap(line=>{
-   const labelCount=(line.match(/(?:\([A-D]\)|(?:^|\s)[A-D][.)])(?=\s|$)/gi)??[]).length
-   return labelCount>=2?line.replace(/\s+(?=(?:\([A-D]\)|[A-D][.)])\s)/gi,'\n').split('\n'): [line]
-  })
-  const marker=/^\s*(?:\(([A-D])\)|([A-D])[.)])(?:\s+|$)/i
-  const optionStarts:number[]=[]
-  rows.forEach((line,index)=>{if(marker.test(line))optionStarts.push(index)})
-  const options:ExtractedOption[]=[]
-  let prompt=clean
-  if(optionStarts.length>=2&&optionStarts.length<=5){
-   prompt=rows.slice(0,optionStarts[0]).join('\n').trim()
-   optionStarts.forEach((lineIndex,index)=>{
-    const next=optionStarts[index+1]??rows.length
-    const first=rows[lineIndex].replace(marker,'').trim()
-    const value=[first,...rows.slice(lineIndex+1,next)].filter(Boolean).join(' ').trim()
-    if(value)options.push({text:value,is_correct:false})
-   })
-  }
-  const questionType:AssessmentQuestionType=options.length>=2?'single_choice':'short_text'
-  return{
-   question_type:questionType,prompt:prompt||clean,options,answer_text:null,numeric_answer:null,explanation:'',
-   confidence:Math.max(0,Math.min(1,confidence)),
-   review_note:options.length>=2?'MCQ detected from labelled options. No answer key assumed; verify manually.':'Check wording, symbols and formulas against the source page.',
-   saved:false,source_number:chunk.number??undefined,source_pages:chunk.page?[chunk.page]:[],extraction_source:'local' as const,
-  }
- }).filter(question=>question.prompt.length>=3).slice(0,100)
+ return result.filter(question=>question.prompt.length>=3).slice(0,100)
 }
+
 type SavedQuestionReview={version:1;questions:ExtractedQuestion[];language:string;savedAt:number}
 function readQuestionReview(key:string):SavedQuestionReview|null{
  try{

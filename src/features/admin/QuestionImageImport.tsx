@@ -10,7 +10,6 @@ type ExtractedOption={text:string;is_correct:boolean}
 type ExtractedQuestion={question_type:AssessmentQuestionType;prompt:string;options:ExtractedOption[];answer_text:string|null;numeric_answer:number|null;explanation:string;confidence:number;review_note:string;saved?:boolean;source_number?:number;source_pages?:number[];extraction_source?:'local'}
 type Props={subjectId:string;moduleId:string|null;lectureId:string|null;onSaved:()=>Promise<void>|void}
 const MAX_FILE_BYTES=20*1024*1024
-const MAX_MODEL_PDF_PAGES=20
 const MAX_PDF_PAGES=30
 const ALLOWED=new Set(['application/pdf','image/jpeg','image/png','image/webp'])
 function isSupportedSourceFile(file:File):boolean{

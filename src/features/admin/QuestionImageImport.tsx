@@ -7,7 +7,7 @@ import { saveManagedQuestion, type AssessmentQuestionType } from './questionBank
 import '../../styles/question-image-import.css'
 
 type ExtractedOption={text:string;is_correct:boolean}
-type ExtractedQuestion={question_type:AssessmentQuestionType;prompt:string;options:ExtractedOption[];answer_text:string|null;numeric_answer:number|null;explanation:string;confidence:number;review_note:string;saved?:boolean;source_number?:number;source_pages?:number[];extraction_source?:'model'|'local'}
+type ExtractedQuestion={question_type:AssessmentQuestionType;prompt:string;options:ExtractedOption[];answer_text:string|null;numeric_answer:number|null;explanation:string;confidence:number;review_note:string;saved?:boolean;source_number?:number;source_pages?:number[];extraction_source?:'local'}
 type Props={subjectId:string;moduleId:string|null;lectureId:string|null;onSaved:()=>Promise<void>|void}
 const MAX_FILE_BYTES=20*1024*1024
 const MAX_MODEL_PDF_PAGES=20
@@ -662,17 +662,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
    document.removeEventListener('visibilitychange',restoreWhenResumed)
   }
  },[localFileKey])
- async function extractFromBasicPdf(){
-  if(!file||!isPdfSource(file))return
-  setBusy(true);setError('');setMessage('Using basic local PDF text extraction…')
-  try{
-   const result=await extractFromFile(file,setMessage,language)
-   const extracted=splitIntoQuestions(result.text,result.confidence).map(question=>({...question,extraction_source:'local' as const}))
-   if(!extracted.length)throw new Error('Basic extraction did not find clear question boundaries in this PDF.')
-   setQuestions(extracted)
-   setMessage('Basic local extraction found '+extracted.length+' possible question(s). This fallback is less accurate for mathematical layouts.')
-  }catch(e){setError(errorText(e));setMessage('')}finally{setBusy(false)}
- }
+
  async function extract(){
   if(!file)return
   setBusy(true);setError('');setMessage('Preparing lightweight local OCR…')

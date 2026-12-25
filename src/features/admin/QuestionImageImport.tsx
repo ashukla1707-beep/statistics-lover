@@ -421,10 +421,10 @@ function splitLegacyQuestionText(text:string,confidence:number):ExtractedQuestio
  return chunks.map(chunk=>{
   const clean=chunk.lines.join('\n').replace(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)-:]\s*)/i,'').trim()
   const rows=clean.split('\n').flatMap(line=>{
-   const labelCount=(line.match(/(?:\\([A-D]\\)|(?:^|\\s)[A-D][.)])(?=\\s|$)/gi)??[]).length
-   return labelCount>=2?line.replace(/\\s+(?=(?:\\([A-D]\\)|[A-D][.)])\\s)/gi,'\n').split('\n'): [line]
+   const labelCount=(line.match(/(?:\([A-D]\)|(?:^|\s)[A-D][.)])(?=\s|$)/gi)??[]).length
+   return labelCount>=2?line.replace(/\s+(?=(?:\([A-D]\)|[A-D][.)])\s)/gi,'\n').split('\n'): [line]
   })
-  const marker=/^\\s*(?:\\(([A-D])\\)|([A-D])[.)])(?:\\s+|$)/i
+  const marker=/^\s*(?:\(([A-D])\)|([A-D])[.)])(?:\s+|$)/i
   const optionStarts:number[]=[]
   rows.forEach((line,index)=>{if(marker.test(line))optionStarts.push(index)})
   const options:ExtractedOption[]=[]

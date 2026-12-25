@@ -3,10 +3,11 @@ import { createWorker } from 'tesseract.js'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { MathContent } from '../../components/math/MathContent'
 import { saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
+import { requireSupabase } from '../../services/supabase/client'
 import '../../styles/question-image-import.css'
 
 type ExtractedOption={text:string;is_correct:boolean}
-type ExtractedQuestion={question_type:AssessmentQuestionType;prompt:string;options:ExtractedOption[];answer_text:string|null;numeric_answer:number|null;explanation:string;confidence:number;review_note:string;saved?:boolean;source_number?:number;source_pages?:number[];extraction_source?:'model'|'local'}
+type ExtractedQuestion={question_type:AssessmentQuestionType;prompt:string;options:ExtractedOption[];answer_text:string|null;numeric_answer:number|null;explanation:string;confidence:number;review_note:string;saved?:boolean;source_number?:number;source_pages?:number[];extraction_source?:'model'|'local'|'shared'}
 type Props={subjectId:string;moduleId:string|null;lectureId:string|null;onSaved:()=>Promise<void>|void}
 const MAX_FILE_BYTES=20*1024*1024
 const MAX_MODEL_PDF_PAGES=20
@@ -53,6 +54,98 @@ type ModelDeviceCheck={
  memoryWarning:boolean
 }
 type ModelProgress={message:string;percent:number|null}
+type SharedWorkerStatus={online:boolean;workerName:string|null;lastSeen:string|null}
+type SharedExtractionResult={text:string;pageCount:number}
+const SHARED_WORKER_ONLINE_WINDOW_MS=90_000
+const SHARED_JOB_TIMEOUT_MS=15*60_000
+const wait=(milliseconds:number)=>new Promise(resolve=>window.setTimeout(resolve,milliseconds))
+
+async function checkSharedWorkerStatus():Promise<SharedWorkerStatus>{
+ const cutoff=new Date(Date.now()-SHARED_WORKER_ONLINE_WINDOW_MS).toISOString()
+ const {data,error}=await requireSupabase()
+  .from('question_extraction_workers')
+  .select('worker_id,worker_name,last_seen,status')
+  .gte('last_seen',cutoff)
+  .limit(1)
+ if(error)throw error
+ const worker=data?.[0]
+ return worker
+  ?{online:true,workerName:worker.worker_name,lastSeen:worker.last_seen}
+  :{online:false,workerName:null,lastSeen:null}
+}
+
+async function extractPdfOnSharedComputer(
+ file:File,
+ scope:{subjectId:string;moduleId:string|null;lectureId:string|null},
+ onProgress:(message:string)=>void,
+):Promise<SharedExtractionResult>{
+ const client=requireSupabase()
+ const {data:userResult,error:userError}=await client.auth.getUser()
+ if(userError||!userResult.user)throw new Error('Sign in again before using the shared extraction computer.')
+ const status=await checkSharedWorkerStatus()
+ if(!status.online)throw new Error('The shared extraction computer is offline. Start the Statistics Lover worker on its host computer and try again.')
+
+ const jobId=crypto.randomUUID()
+ const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-100)||'question-paper.pdf'
+ const filePath=userResult.user.id+'/'+scope.subjectId+'/'+jobId+'/'+safeName
+ let uploaded=false
+ try{
+  onProgress('Uploading PDF to the private shared-computer queue…')
+  const {error:uploadError}=await client.storage.from('question-imports').upload(filePath,file,{
+   contentType:'application/pdf',
+   cacheControl:'0',
+   upsert:false,
+  })
+  if(uploadError)throw uploadError
+  uploaded=true
+
+  const {error:jobError}=await client.from('question_extraction_jobs').insert({
+   id:jobId,
+   requested_by:userResult.user.id,
+   subject_id:scope.subjectId,
+   module_id:scope.moduleId,
+   lecture_id:scope.lectureId,
+   file_path:filePath,
+   status:'queued',
+  })
+  if(jobError)throw jobError
+
+  const startedAt=Date.now()
+  let lastStatus=''
+  while(Date.now()-startedAt<SHARED_JOB_TIMEOUT_MS){
+   await wait(3000)
+   const {data,error}=await client.from('question_extraction_jobs')
+    .select('status,result_text,page_count,error_message')
+    .eq('id',jobId)
+    .single()
+   if(error)throw error
+   if(data.status!==lastStatus){
+    lastStatus=data.status
+    onProgress(data.status==='queued'
+     ?'PDF queued. Waiting for the shared computer…'
+     :data.status==='processing'
+      ?'Shared computer is extracting the PDF…'
+      :data.status==='completed'
+       ?'Extraction finished. Preparing review cards…'
+       :'Shared extraction failed.')
+   }
+   if(data.status==='failed')throw new Error(data.error_message||'The shared extraction worker could not process this PDF.')
+   if(data.status==='completed'){
+    if(typeof data.result_text!=='string'||!data.result_text.trim())throw new Error('The shared computer returned an empty extraction result.')
+    return{text:data.result_text,pageCount:Number(data.page_count)||0}
+   }
+  }
+  throw new Error('The shared extraction job is taking longer than 15 minutes. It may still be queued; check the worker and retry from the extraction history.')
+ }finally{
+  // The worker deletes its input after processing. If submission failed before
+  // a job was created, clean up the orphaned upload from the browser.
+  if(uploaded){
+   const {data}=await client.from('question_extraction_jobs').select('status').eq('id',jobId).maybeSingle()
+   if(!data)await client.storage.from('question-imports').remove([filePath]).catch(()=>undefined)
+  }
+ }
+}
+
 const MODEL_RECOMMENDED_MEMORY_GB=8
 const MODEL_DOWNLOAD_BYTES=2_038_286_862
 
@@ -522,6 +615,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  const [file,setFile]=useState<File|null>(null),[questions,setQuestions]=useState<ExtractedQuestion[]>(()=>initialReview?.questions??[])
  const [busy,setBusy]=useState(false),[saveProgress,setSaveProgress]=useState(''),[filePersisting,setFilePersisting]=useState(false),[fileRestoring,setFileRestoring]=useState(true),[message,setMessage]=useState(()=>initialReview?.questions.length?'Restored '+initialReview.questions.length+' reviewed question(s) from this device.':'')
  const [error,setError]=useState(''),[language,setLanguage]=useState(()=>initialReview?.language??'eng'),[deviceCheck,setDeviceCheck]=useState<ModelDeviceCheck|null>(null),[checkingDevice,setCheckingDevice]=useState(false),[allowLimitedDevice,setAllowLimitedDevice]=useState(false),[modelProgress,setModelProgress]=useState<ModelProgress|null>(null)
+ const [extractionMode,setExtractionMode]=useState<'local'|'shared'>('local'),[sharedWorkerStatus,setSharedWorkerStatus]=useState<SharedWorkerStatus|null>(null),[checkingSharedWorker,setCheckingSharedWorker]=useState(false)
  const fileInputRef=useRef<HTMLInputElement|null>(null)
  const fileRef=useRef<File|null>(null)
  const restoringRef=useRef(false)
@@ -592,6 +686,19 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
    document.removeEventListener('visibilitychange',restoreWhenResumed)
   }
  },[localFileKey])
+ async function checkSharedComputer(){
+  setCheckingSharedWorker(true);setError('')
+  try{
+   const status=await checkSharedWorkerStatus()
+   setSharedWorkerStatus(status)
+   setMessage(status.online
+    ?'Shared computer is online: '+(status.workerName??'Extraction worker')+'.'
+    :'Shared computer is offline. Start its worker program to enable remote extraction.')
+  }catch(e){
+   setSharedWorkerStatus({online:false,workerName:null,lastSeen:null})
+   setError('Could not check the shared computer: '+errorText(e))
+  }finally{setCheckingSharedWorker(false)}
+ }
  async function checkDevice(){
   setCheckingDevice(true);setError('');setMessage('Checking WebGPU, graphics features, memory and local storage…')
   try{
@@ -620,6 +727,19 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
   if(!file)return
   setBusy(true);setError('');setModelProgress(null)
   try{
+   if(extractionMode==='shared'){
+    if(!isPdfSource(file))throw new Error('Shared computer extraction currently accepts PDF files only. Select Local device for images.')
+    const result=await extractPdfOnSharedComputer(file,{subjectId,moduleId,lectureId},setMessage)
+    const extracted=splitIntoQuestions(result.text,0.82).map(question=>({
+     ...question,
+     extraction_source:'shared' as const,
+     review_note:(question.review_note?question.review_note+' ':'')+'Processed by the shared Statistics Lover computer. Verify every formula, option and answer key before saving.',
+    }))
+    if(!extracted.length)throw new Error('The shared computer read the PDF but the question parser found no question boundaries. Review the page text and try a different paper format.')
+    setQuestions(extracted)
+    setMessage('Shared computer extracted '+extracted.length+' possible question(s) from '+result.pageCount+' page(s). The worker deleted the uploaded PDF after processing. Review before saving.')
+    return
+   }
    if(isPdfSource(file)){
     if(!deviceCheck){
      setBusy(false)
@@ -666,16 +786,28 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
     await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type:q.question_type,difficulty:'medium',source:'original',sourceLabel:'',sourceYear:null,prompt:q.prompt.trim(),explanation:q.explanation||'',marks:1,negativeMarks:0,status:'draft',options:q.options.map((o,position)=>({text:o.text.trim(),position,isCorrect:o.is_correct})),answerText:q.question_type==='short_text'?q.answer_text||'':'',numericAnswer:q.question_type==='numeric'?q.numeric_answer:null,numericTolerance:0})
     savedNow++;setQuestions(rows=>rows.map((item,i)=>i===index?{...item,saved:true}:item))
    }
-   await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Successfully saved '+savedNow+' question(s) as drafts. You can complete their answer keys later. '+(questions.some(question=>question.extraction_source==='model')?'The PDF was processed locally on this device; no extraction API was used.':'The image was processed locally in this browser.'))
+   await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Successfully saved '+savedNow+' question(s) as drafts. You can complete their answer keys later. '+(questions.some(question=>question.extraction_source==='shared')?'The PDF was processed by your shared computer.':questions.some(question=>question.extraction_source==='model')?'The PDF was processed locally on this device; no extraction API was used.':'The file was processed locally in this browser.'))
   }catch(e){setError(errorText(e));const totalSaved=questions.filter(q=>q.saved).length+savedNow;setMessage(totalSaved?'Saved '+totalSaved+' question(s). Retry will submit only the remaining unsaved questions.':'')}
   finally{setBusy(false);setSaveProgress('')}
  }
  return <section className="admin-panel question-image-import">
-  <div className="admin-panel-heading compact"><div><span>Private on-device processing</span><h2>Extract questions from image or PDF</h2><p>PDF vision model runs on this device. No paid API or server-side PDF processing.</p></div></div>
-  <p className="admin-help-text">PDFs are processed locally with the open-source PaddleOCR-VL browser model. The model downloads once (about 2.04 GB) and is cached on this device for later use. Your PDF stays in this browser. Uploaded images continue to use local Tesseract OCR. Review every formula, option and answer key before saving.</p>
-  <div className="form-field question-file-picker"><span>Question source file</span><input ref={fileInputRef} className="question-file-input-native" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={busy||fileRestoring} onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setQuestions([]);setError('');setDeviceCheck(null);setAllowLimitedDevice(false);setModelProgress(null);fileRef.current=selected;setFile(selected);if(!selected){setFilePersisting(false);setMessage('No file selected.');void removeLocalFile(localFileKey).catch(()=>undefined);return}if(!isSupportedSourceFile(selected)||selected.size>MAX_FILE_BYTES){setFilePersisting(false);setMessage('');return}setFilePersisting(true);setMessage('File selected: '+selected.name+' · saving a recovery copy on this device…');void storeLocalFile(localFileKey,selected).then(()=>{if(fileRef.current===selected)setMessage('File selected: '+selected.name)}).catch(err=>{if(fileRef.current===selected)setError('The file is selected and can still be processed, but local recovery could not be saved: '+errorText(err))}).finally(()=>{if(fileRef.current===selected)setFilePersisting(false)});}}/><button type="button" className="button button-small question-file-choose" disabled={busy||fileRestoring} onClick={()=>fileInputRef.current?.click()}>Choose PDF / Image</button><p className="admin-help-text">On Android, choose a file from Downloads, Images or your device storage. If the browser returns to this page, the selection is saved locally for recovery.</p></div>
+  <div className="admin-panel-heading compact"><div><span>Two extraction methods</span><h2>Extract questions from image or PDF</h2><p>Choose local processing or your shared extraction computer.</p></div></div>
+  <p className="admin-help-text">Local device mode keeps the PDF in this browser. Shared computer mode uploads the PDF to a private queue and sends it to your own connected worker; the worker deletes the uploaded file after processing. No paid AI API is used.</p>
+  <div className="extraction-mode-picker" role="group" aria-label="Extraction method">
+   <button type="button" className={'extraction-mode-card'+(extractionMode==='local'?' active':'')} aria-pressed={extractionMode==='local'} disabled={busy} onClick={()=>{setExtractionMode('local');setSharedWorkerStatus(null);setError('');setMessage('Local mode selected. The PDF will stay on this device.')}}>
+    <strong><span aria-hidden="true">⌂</span> Local device</strong>
+    <small>Use this device's browser, CPU and compatible GPU. No PDF upload.</small>
+    <span className="extraction-mode-default">Default</span>
+   </button>
+   <button type="button" className={'extraction-mode-card'+(extractionMode==='shared'?' active':'')} aria-pressed={extractionMode==='shared'} disabled={busy} onClick={()=>{setExtractionMode('shared');setDeviceCheck(null);setAllowLimitedDevice(false);setError('');setMessage('Shared computer mode selected. Check whether your worker is online.')}}>
+    <strong><span aria-hidden="true">▣</span> Shared computer</strong>
+    <small>Send a PDF to your private CPU worker through Supabase.</small>
+    <span className="extraction-mode-default">Uses your computer</span>
+   </button>
+  </div>
+  <div className="form-field question-file-picker"><span>Question source file</span><input ref={fileInputRef} className="question-file-input-native" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={busy||fileRestoring} onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setQuestions([]);setError('');setDeviceCheck(null);setAllowLimitedDevice(false);setModelProgress(null);setSharedWorkerStatus(null);fileRef.current=selected;setFile(selected);if(!selected){setFilePersisting(false);setMessage('No file selected.');void removeLocalFile(localFileKey).catch(()=>undefined);return}if(!isSupportedSourceFile(selected)||selected.size>MAX_FILE_BYTES){setFilePersisting(false);setMessage('');return}setFilePersisting(true);setMessage('File selected: '+selected.name+' · saving a recovery copy on this device…');void storeLocalFile(localFileKey,selected).then(()=>{if(fileRef.current===selected)setMessage('File selected: '+selected.name)}).catch(err=>{if(fileRef.current===selected)setError('The file is selected and can still be processed, but local recovery could not be saved: '+errorText(err))}).finally(()=>{if(fileRef.current===selected)setFilePersisting(false)});}}/><button type="button" className="button button-small question-file-choose" disabled={busy||fileRestoring} onClick={()=>fileInputRef.current?.click()}>Choose PDF / Image</button><p className="admin-help-text">On Android, choose a file from Downloads, Images or your device storage. If the browser returns to this page, the selection is saved locally for recovery.</p></div>
   {file&&<p>{file.name} · {(file.size/1024/1024).toFixed(2)} MB{filePersisting?' · Saving recovery copy…':''}</p>}
-  {file&&isPdfSource(file)&&<div className="local-model-check">
+  {file&&isPdfSource(file)&&extractionMode==='local'&&<div className="local-model-check">
    {!deviceCheck&&<button type="button" className="button button-small" disabled={checkingDevice||busy} onClick={()=>void checkDevice()}>{checkingDevice?'Checking this device…':'Check device compatibility'}</button>}
    {deviceCheck&&<div className="local-model-status">
     <strong>{deviceCheck.compatible?(deviceCheck.memoryWarning?'Compatible with caution':'Compatible with local AI'):'Not compatible with this model'}</strong>
@@ -694,13 +826,23 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
    </div>}
    {modelProgress&&<div className="local-model-progress"><span>{modelProgress.message}</span>{modelProgress.percent!==null&&<progress max="100" value={modelProgress.percent}/>}</div>}
   </div>}
+  {file&&isPdfSource(file)&&extractionMode==='shared'&&<div className="shared-extraction-panel">
+   <strong>Shared computer status</strong>
+   {sharedWorkerStatus?.online
+    ?<p className="shared-extraction-online">Online · {sharedWorkerStatus.workerName}</p>
+    :<p className="shared-extraction-offline">Not connected. The shared worker must be installed and running on your host computer.</p>}
+   <button type="button" className="button button-small" disabled={checkingSharedWorker||busy||filePersisting||fileRestoring} onClick={()=>void checkSharedComputer()}>{checkingSharedWorker?'Checking worker…':'Check shared computer'}</button>
+   <p className="admin-help-text">Only this selected PDF is uploaded to the private queue. The shared worker processes it with CPU-based open-source OCR and deletes the source file after processing. Your device's local model is not downloaded in this mode.</p>
+   <button type="button" className="button button-small" disabled={!sharedWorkerStatus?.online||busy||filePersisting||fileRestoring} onClick={()=>void extract()}>Send to shared computer & extract</button>
+  </div>}
   {file&&!isPdfSource(file)&&<label className="form-field"><span>OCR language</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>}
-  {file&&!isPdfSource(file)&&<button type="button" className="button button-small" disabled={busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!isSupportedSourceFile(file)} onClick={()=>void extract()}>{fileRestoring?'Restoring file…':filePersisting?'Saving file…':busy?'Processing…':'Extract image locally'}</button>}
+  {file&&!isPdfSource(file)&&<button type="button" className="button button-small" disabled={extractionMode!=='local'||busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!isSupportedSourceFile(file)} onClick={()=>void extract()}>{fileRestoring?'Restoring file…':filePersisting?'Saving file…':busy?'Processing…':'Extract image locally'}</button>}
+  {file&&!isPdfSource(file)&&extractionMode==='shared'&&<p className="admin-alert admin-alert-error">Shared computer mode currently accepts PDFs only. Switch to Local device for image files.</p>}
   {file&&(!isSupportedSourceFile(file)||file.size>MAX_FILE_BYTES)&&<p className="admin-alert admin-alert-error">Choose PDF, JPG, PNG or WebP up to 20 MB.</p>}
   {message&&<p className="admin-alert admin-alert-success">{message}</p>}{error&&<p className="admin-alert admin-alert-error" role="alert">{error}</p>}{saveProgress&&<p className="admin-help-text" role="status">{saveProgress}</p>}
   {questions.length>0&&<div className="question-extraction-review"><div className="admin-form-subheading"><strong>Review extracted questions</strong><span>{questions.length} item(s)</span></div>
    {questions.map((q,index)=><article className="question-extraction-card" key={index}>
-    <div className="question-tags"><span>Question {q.source_number??index+1}</span><span>{q.question_type==='single_choice'?'MCQ · single correct':q.question_type==='multiple_choice'?'MCQ · multiple correct':q.question_type.replaceAll('_',' ')}</span>{q.source_pages?.length===1&&<span>PDF page {q.source_pages[0]}</span>}{q.source_pages&&q.source_pages.length>1&&<span>PDF pages {q.source_pages.join(', ')}</span>}{q.saved&&<span>Imported</span>}<span>{q.extraction_source==='model'?'Local AI confidence':'OCR confidence'} {Math.round(q.confidence*100)}%</span></div>
+    <div className="question-tags"><span>Question {q.source_number??index+1}</span><span>{q.question_type==='single_choice'?'MCQ · single correct':q.question_type==='multiple_choice'?'MCQ · multiple correct':q.question_type.replaceAll('_',' ')}</span>{q.source_pages?.length===1&&<span>PDF page {q.source_pages[0]}</span>}{q.source_pages&&q.source_pages.length>1&&<span>PDF pages {q.source_pages.join(', ')}</span>}{q.saved&&<span>Imported</span>}<span>{q.extraction_source==='model'?'Local AI confidence':q.extraction_source==='shared'?'Shared OCR confidence':'OCR confidence'} {Math.round(q.confidence*100)}%</span></div>
     {q.review_note&&<p className="question-review-warning">{q.review_note}</p>}
     <label className="form-field"><span>Question type</span><select value={q.question_type} onChange={e=>patch(index,{question_type:e.target.value as AssessmentQuestionType})}><option value="single_choice">MCQ — one correct answer</option><option value="multiple_choice">MCQ — multiple correct answers</option><option value="numeric">Numeric</option><option value="short_text">Short text</option></select></label>
     <label className="form-field"><span>Question text (correct OCR and formulas here)</span><textarea rows={4} value={q.prompt} onChange={e=>patch(index,{prompt:e.target.value})}/></label>

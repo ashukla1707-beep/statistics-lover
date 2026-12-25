@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { createWorker } from 'tesseract.js'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { MathContent } from '../../components/math/MathContent'
+import { requireSupabase } from '../../services/supabase/client'
 import { saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
 import '../../styles/question-image-import.css'
 
 type ExtractedOption={text:string;is_correct:boolean}
-type ExtractedQuestion={question_type:AssessmentQuestionType;prompt:string;options:ExtractedOption[];answer_text:string|null;numeric_answer:number|null;explanation:string;confidence:number;review_note:string;saved?:boolean}
+type ExtractedQuestion={question_type:AssessmentQuestionType;prompt:string;options:ExtractedOption[];answer_text:string|null;numeric_answer:number|null;explanation:string;confidence:number;review_note:string;saved?:boolean;source_number?:number;source_pages?:number[];extraction_source?:'ai'|'local'}
 type Props={subjectId:string;moduleId:string|null;lectureId:string|null;onSaved:()=>Promise<void>|void}
 const MAX_FILE_BYTES=20*1024*1024
+const MAX_AI_PDF_BYTES=15*1024*1024
+const MAX_AI_PDF_PAGES=20
 const MAX_PDF_PAGES=30
 const ALLOWED=new Set(['application/pdf','image/jpeg','image/png','image/webp'])
 function isSupportedSourceFile(file:File):boolean{
@@ -39,6 +42,89 @@ async function removeLocalFile(key:string):Promise<void>{
  try{await new Promise<void>((resolve,reject)=>{const tx=db.transaction(LOCAL_IMPORT_STORE,'readwrite');tx.objectStore(LOCAL_IMPORT_STORE).delete(key);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}finally{db.close()}
 }
 const errorText=(e:unknown)=>e instanceof Error?e.message:'Could not process this file.'
+
+type AiQuestionRecord={
+ question_number:number
+ source_pages:number[]
+ question_type:AssessmentQuestionType
+ prompt:string
+ options:{label:string;text:string;is_correct:boolean}[]
+ answer_text:string|null
+ numeric_answer:number|null
+ explanation:string
+ answer_key_source:'question_heading'|'answer_line'|'separate_key'|'not_found'|'uncertain'
+ confidence:'high'|'medium'|'low'
+ warnings:string[]
+}
+type AiQuestionPaperResult={
+ documentTitle:string
+ pageCount:number
+ questions:AiQuestionRecord[]
+ documentWarnings:string[]
+ model:string
+}
+async function countPdfPages(file:File):Promise<number>{
+ const pdfjs=await import('pdfjs-dist')
+ pdfjs.GlobalWorkerOptions.workerSrc=pdfWorkerUrl
+ const documentTask=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())})
+ const pdf=await documentTask.promise
+ try{return pdf.numPages}finally{await pdf.destroy()}
+}
+function aiQuestionToReview(question:AiQuestionRecord):ExtractedQuestion{
+ const answerSource=question.answer_key_source
+ const answerVerified=answerSource==='question_heading'||answerSource==='answer_line'||answerSource==='separate_key'
+ const options=question.options.map(option=>({
+  text:option.label?option.label.trim()+') '+option.text.trim():option.text.trim(),
+  is_correct:answerVerified&&option.is_correct,
+ }))
+ const notes=[
+  answerSource==='not_found'?'No answer key was found. Select the correct answer manually.':
+  answerSource==='uncertain'?'The answer key was unclear. Verify the correct answer manually.':
+  'Answer key source: '+(answerSource==='question_heading'?'question heading':answerSource==='answer_line'?'answer line':'separate answer key')+'. Verify before publishing.',
+  ...question.warnings,
+ ]
+ return{
+  question_type:question.question_type,
+  prompt:question.prompt,
+  options,
+  answer_text:answerVerified?question.answer_text:null,
+  numeric_answer:answerVerified?question.numeric_answer:null,
+  explanation:question.explanation,
+  confidence:question.confidence==='high'?0.96:question.confidence==='medium'?0.78:0.48,
+  review_note:notes.join(' '),
+  source_number:question.question_number,
+  source_pages:question.source_pages,
+  extraction_source:'ai',
+  saved:false,
+ }
+}
+async function extractPdfWithAi(
+ file:File,
+ onProgress:(message:string)=>void,
+):Promise<AiQuestionPaperResult>{
+ if(file.size>MAX_AI_PDF_BYTES)throw new Error('AI PDF extraction supports files up to 15 MB. Please compress or split this PDF.')
+ onProgress('Checking PDF pages…')
+ const pageCount=await countPdfPages(file)
+ if(pageCount<1||pageCount>MAX_AI_PDF_PAGES)throw new Error('AI PDF extraction supports up to 20 pages. This file has '+pageCount+' pages.')
+ onProgress('Sending PDF securely for AI analysis ('+pageCount+' pages)…')
+ const form=new FormData()
+ form.append('file',file,file.name)
+ form.append('pageCount',String(pageCount))
+ const {data,error}=await requireSupabase().functions.invoke('question-paper-extract',{body:form})
+ if(error){
+  let message=error.message||'AI question extraction failed.'
+  const context=(error as {context?:unknown}).context
+  if(context instanceof Response){
+   const body=await context.clone().json().catch(()=>null) as {error?:string}|null
+   if(body?.error)message=body.error
+  }
+  throw new Error(message)
+ }
+ const result=data as AiQuestionPaperResult|null
+ if(!result||!Array.isArray(result.questions)||!result.questions.length)throw new Error('The AI service returned no questions. Try another PDF.')
+ if(result.questions.length>100)throw new Error('More than 100 questions were found. Split this paper into smaller PDFs.')
+ return result
+}
 
 function normalizeText(value:string){return value.replace(/\r/g,'').replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
 
@@ -397,7 +483,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  const [initialReview]=useState(()=>readQuestionReview(reviewStateKey))
  const [file,setFile]=useState<File|null>(null),[questions,setQuestions]=useState<ExtractedQuestion[]>(()=>initialReview?.questions??[])
  const [busy,setBusy]=useState(false),[saveProgress,setSaveProgress]=useState(''),[filePersisting,setFilePersisting]=useState(false),[fileRestoring,setFileRestoring]=useState(true),[message,setMessage]=useState(()=>initialReview?.questions.length?'Restored '+initialReview.questions.length+' reviewed question(s) from this device.':'')
- const [error,setError]=useState(''),[language,setLanguage]=useState(()=>initialReview?.language??'eng')
+ const [error,setError]=useState(''),[language,setLanguage]=useState(()=>initialReview?.language??'eng'),[aiConsent,setAiConsent]=useState(false)
  const fileInputRef=useRef<HTMLInputElement|null>(null)
  const fileRef=useRef<File|null>(null)
  const restoringRef=useRef(false)
@@ -470,12 +556,23 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  },[localFileKey])
  async function extract(){
   if(!file)return
-  setBusy(true);setError('');setMessage('Preparing local OCR…')
+  if(isPdfSource(file)&&!aiConsent){setError('Please confirm that this PDF may be sent to OpenAI for AI extraction.');return}
+  setBusy(true);setError('')
   try{
-   const result=await extractFromFile(file,setMessage,language)
-   const extracted=splitIntoQuestions(result.text,result.confidence)
-   if(!extracted.length)throw new Error('No clear question text was detected. Try a sharper image or a text-based PDF.')
-   setQuestions(extracted);setMessage('Extracted '+extracted.length+' possible question(s) locally. Review every question and enter correct answers; none are guessed.')
+   if(isPdfSource(file)){
+    const result=await extractPdfWithAi(file,setMessage)
+    const extracted=result.questions.map(aiQuestionToReview)
+    setQuestions(extracted)
+    const warnings=result.documentWarnings?.length?' '+result.documentWarnings.join(' '):''
+    setMessage('AI extracted '+extracted.length+' question(s) from '+result.pageCount+' page(s). Check every formula, option and answer key before saving.'+warnings)
+   }else{
+    setMessage('Preparing local OCR…')
+    const result=await extractFromFile(file,setMessage,language)
+    const extracted=splitIntoQuestions(result.text,result.confidence).map(question=>({...question,extraction_source:'local' as const}))
+    if(!extracted.length)throw new Error('No clear question text was detected. Try a sharper image.')
+    setQuestions(extracted)
+    setMessage('Extracted '+extracted.length+' possible question(s) locally. Review every question and enter correct answers; none are guessed.')
+   }
   }catch(e){setError(errorText(e));setMessage('')}finally{setBusy(false)}
  }
  function patch(index:number,patch:Partial<ExtractedQuestion>){setQuestions(rows=>rows.map((q,i)=>i===index?{...q,...patch}:q))}
@@ -496,22 +593,24 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
     await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type:q.question_type,difficulty:'medium',source:'original',sourceLabel:'',sourceYear:null,prompt:q.prompt.trim(),explanation:q.explanation||'',marks:1,negativeMarks:0,status:'draft',options:q.options.map((o,position)=>({text:o.text.trim(),position,isCorrect:o.is_correct})),answerText:q.question_type==='short_text'?q.answer_text||'':'',numericAnswer:q.question_type==='numeric'?q.numeric_answer:null,numericTolerance:0})
     savedNow++;setQuestions(rows=>rows.map((item,i)=>i===index?{...item,saved:true}:item))
    }
-   await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Successfully saved '+savedNow+' question(s) as drafts. You can complete their answer keys later. Your source file was processed in this browser and was not uploaded.')
+   await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Successfully saved '+savedNow+' question(s) as drafts. You can complete their answer keys later. '+(questions.some(question=>question.extraction_source==='ai')?'The PDF was processed by OpenAI; Statistics Lover deleted the temporary uploaded file after extraction.':'The image was processed locally in this browser.'))
   }catch(e){setError(errorText(e));const totalSaved=questions.filter(q=>q.saved).length+savedNow;setMessage(totalSaved?'Saved '+totalSaved+' question(s). Retry will submit only the remaining unsaved questions.':'')}
   finally{setBusy(false);setSaveProgress('')}
  }
  return <section className="admin-panel question-image-import">
-  <div className="admin-panel-heading compact"><div><span>Free local OCR</span><h2>Extract questions from image or PDF</h2><p>Text-based PDF extraction and on-device OCR for scanned pages and images.</p></div></div>
-  <p className="admin-help-text">Files up to 20 MB. Processing happens in this browser; files are not sent to an AI service or uploaded for extraction. OCR may misread handwriting, symbols and equations. Review all content before saving.</p>
-  <div className="form-field question-file-picker"><span>Question source file</span><input ref={fileInputRef} className="question-file-input-native" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={busy||fileRestoring} onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setQuestions([]);setError('');fileRef.current=selected;setFile(selected);if(!selected){setFilePersisting(false);setMessage('No file selected.');void removeLocalFile(localFileKey).catch(()=>undefined);return}if(!isSupportedSourceFile(selected)||selected.size>MAX_FILE_BYTES){setFilePersisting(false);setMessage('');return}setFilePersisting(true);setMessage('File selected: '+selected.name+' · saving a recovery copy on this device…');void storeLocalFile(localFileKey,selected).then(()=>{if(fileRef.current===selected)setMessage('File selected: '+selected.name)}).catch(err=>{if(fileRef.current===selected)setError('The file is selected and can still be processed, but local recovery could not be saved: '+errorText(err))}).finally(()=>{if(fileRef.current===selected)setFilePersisting(false)});}}/><button type="button" className="button button-small question-file-choose" disabled={busy||fileRestoring} onClick={()=>fileInputRef.current?.click()}>Choose PDF / Image</button><p className="admin-help-text">On Android, choose a file from Downloads, Images or your device storage. If the browser returns to this page, the selection is saved locally for recovery.</p></div>
+  <div className="admin-panel-heading compact"><div><span>Question paper import</span><h2>Extract questions from image or PDF</h2><p>AI-powered extraction for PDF question papers; local OCR remains available for single images.</p></div></div>
+  <p className="admin-help-text">PDFs are sent securely to OpenAI for visual and text-based analysis after you consent. Statistics Lover deletes the temporary OpenAI file after processing. Images continue to use local OCR in this browser. Always review formulas, options and answer keys before saving.</p>
+  <div className="form-field question-file-picker"><span>Question source file</span><input ref={fileInputRef} className="question-file-input-native" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" disabled={busy||fileRestoring} onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setQuestions([]);setError('');setAiConsent(false);fileRef.current=selected;setFile(selected);if(!selected){setFilePersisting(false);setMessage('No file selected.');void removeLocalFile(localFileKey).catch(()=>undefined);return}if(!isSupportedSourceFile(selected)||selected.size>MAX_FILE_BYTES){setFilePersisting(false);setMessage('');return}setFilePersisting(true);setMessage('File selected: '+selected.name+' · saving a recovery copy on this device…');void storeLocalFile(localFileKey,selected).then(()=>{if(fileRef.current===selected)setMessage('File selected: '+selected.name)}).catch(err=>{if(fileRef.current===selected)setError('The file is selected and can still be processed, but local recovery could not be saved: '+errorText(err))}).finally(()=>{if(fileRef.current===selected)setFilePersisting(false)});}}/><button type="button" className="button button-small question-file-choose" disabled={busy||fileRestoring} onClick={()=>fileInputRef.current?.click()}>Choose PDF / Image</button><p className="admin-help-text">On Android, choose a file from Downloads, Images or your device storage. If the browser returns to this page, the selection is saved locally for recovery.</p></div>
   {file&&<p>{file.name} · {(file.size/1024/1024).toFixed(2)} MB{filePersisting?' · Saving recovery copy…':''}</p>}
-  <label className="form-field"><span>OCR language</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>
-  <button type="button" className="button button-small" disabled={!file||busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!isSupportedSourceFile(file)} onClick={()=>void extract()}>{fileRestoring?'Restoring file…':filePersisting?'Saving file…':busy?'Processing…':'Extract questions'}</button>
+  {file&&isPdfSource(file)&&<label className="question-ai-consent"><input type="checkbox" checked={aiConsent} disabled={busy} onChange={e=>setAiConsent(e.target.checked)}/><span><strong>Allow AI PDF processing</strong><small>This PDF will be sent to OpenAI to read the page images, formulas and question layout. Statistics Lover deletes the temporary uploaded file after processing; OpenAI's API data-handling terms still apply.</small></span></label>}
+  {file&&!isPdfSource(file)&&<label className="form-field"><span>OCR language</span><select value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="eng">English</option><option value="hin">Hindi</option><option value="eng+hin">English + Hindi</option></select></label>}
+  <button type="button" className="button button-small" disabled={!file||busy||filePersisting||fileRestoring||file.size>MAX_FILE_BYTES||!isSupportedSourceFile(file)||(isPdfSource(file)&&(!aiConsent||file.size>MAX_AI_PDF_BYTES))} onClick={()=>void extract()}>{fileRestoring?'Restoring file…':filePersisting?'Saving file…':busy?'Processing…':file&&isPdfSource(file)?'Extract questions with AI':'Extract questions locally'}</button>
+  {file&&isPdfSource(file)&&file.size>MAX_AI_PDF_BYTES&&<p className="admin-alert admin-alert-error">AI PDF extraction is limited to 15 MB per file.</p>}
   {file&&(!isSupportedSourceFile(file)||file.size>MAX_FILE_BYTES)&&<p className="admin-alert admin-alert-error">Choose PDF, JPG, PNG or WebP up to 20 MB.</p>}
   {message&&<p className="admin-alert admin-alert-success">{message}</p>}{error&&<p className="admin-alert admin-alert-error" role="alert">{error}</p>}{saveProgress&&<p className="admin-help-text" role="status">{saveProgress}</p>}
   {questions.length>0&&<div className="question-extraction-review"><div className="admin-form-subheading"><strong>Review extracted questions</strong><span>{questions.length} item(s)</span></div>
    {questions.map((q,index)=><article className="question-extraction-card" key={index}>
-    <div className="question-tags"><span>Question {index+1}</span><span>{q.question_type==='single_choice'?'MCQ · single correct':q.question_type==='multiple_choice'?'MCQ · multiple correct':q.question_type.replaceAll('_',' ')}</span>{q.saved&&<span>Imported</span>}<span>OCR confidence {Math.round(q.confidence*100)}%</span></div>
+    <div className="question-tags"><span>Question {q.source_number??index+1}</span><span>{q.question_type==='single_choice'?'MCQ · single correct':q.question_type==='multiple_choice'?'MCQ · multiple correct':q.question_type.replaceAll('_',' ')}</span>{q.source_pages?.length===1&&<span>PDF page {q.source_pages[0]}</span>}{q.source_pages&&q.source_pages.length>1&&<span>PDF pages {q.source_pages.join(', ')}</span>}{q.saved&&<span>Imported</span>}<span>{q.extraction_source==='ai'?'AI confidence':'OCR confidence'} {Math.round(q.confidence*100)}%</span></div>
     {q.review_note&&<p className="question-review-warning">{q.review_note}</p>}
     <label className="form-field"><span>Question type</span><select value={q.question_type} onChange={e=>patch(index,{question_type:e.target.value as AssessmentQuestionType})}><option value="single_choice">MCQ — one correct answer</option><option value="multiple_choice">MCQ — multiple correct answers</option><option value="numeric">Numeric</option><option value="short_text">Short text</option></select></label>
     <label className="form-field"><span>Question text (correct OCR and formulas here)</span><textarea rows={4} value={q.prompt} onChange={e=>patch(index,{prompt:e.target.value})}/></label>

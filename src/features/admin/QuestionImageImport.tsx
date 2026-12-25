@@ -365,9 +365,39 @@ function parseQuestionHeader(line:string):{number:number;answerLetter:string|nul
 }
 
 function parseNumberedQuestionLine(line:string):{number:number;text:string}|null{
- const match=line.match(/^(?:(?:Question|Q)\.?\s*(\d{1,3})\s*[.):\-]\s+|(\d{1,3})\s*[.):\-]\s+)(.+)$/i)
+ const match=line.match(/^(?:(?:Question|Q)\.?\s*(\d{1,3})\s*[.):\-]\s*|(\d{1,3})\s*[.):\-]\s*)(.+)$/i)
  if(!match)return null
  return{number:Number(match[1]??match[2]),text:match[3].trim()}
+}
+
+// PDF.js does not always mark visual lines in older or unusual PDFs. Split
+// compactly formatted numbered question sequences before parsing individual
+// questions. Require at least two consecutive numbers to avoid splitting on
+// incidental numbers and formula decimals.
+function splitCompactNumberedQuestions(text:string):string{
+ const pattern=/(^|\s)((?:Q(?:uestion)?\s*)?(\d{1,3})[.)])(?=\s*[\p{L}(])/giu
+ const candidates=[...text.matchAll(pattern)].map(match=>({
+  index:(match.index??0)+(match[1]?.length??0),
+  number:Number(match[3]),
+ }))
+ if(candidates.length<2)return text
+ const boundaryIndexes=new Set<number>()
+ let runStart=0
+ for(let index=1;index<=candidates.length;index++){
+  const continues=index<candidates.length&&candidates[index].number===candidates[index-1].number+1
+  if(continues)continue
+  if(index-runStart>=2){
+   for(let runIndex=runStart;runIndex<index;runIndex++)boundaryIndexes.add(candidates[runIndex].index)
+  }
+  runStart=index
+ }
+ if(!boundaryIndexes.size)return text
+ let result=''
+ for(let index=0;index<text.length;index++){
+  if(boundaryIndexes.has(index)&&index>0&&!/[\\r\\n]$/.test(result))result+='\\n'
+  result+=text[index]
+ }
+ return result
 }
 
 function parseSeparateAnswerKey(lines:Array<{line:string;page:number|null}>):{content:Array<{line:string;page:number|null}>;answers:Map<number,string>}{
@@ -414,7 +444,7 @@ function parseSeparateAnswerKey(lines:Array<{line:string;page:number|null}>):{co
 }
 
 function splitInlineOptionRows(lines:string[]):string[]{
- const marker=/(?:^|\s)(?:\(([A-E])\)|([A-E])[.)])\s+/gi
+ const marker=/(?:^|\s)(?:\(([A-E])\)|([A-E])[.)])\s*/gi
  return lines.flatMap(line=>{
   const matches=[...line.matchAll(marker)]
   if(matches.length<2)return[line]
@@ -433,8 +463,9 @@ function splitInlineOptionRows(lines:string[]):string[]{
 function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
  const normalized=normalizeText(raw)
  if(!normalized)return[]
+ const structuredText=splitCompactNumberedQuestions(normalized)
  const pageMarker=/^\[\[PAGE:(\d+)\]\]$/
- const sourceLines=normalized.split('\n').map(line=>line.trim()).filter(Boolean)
+ const sourceLines=structuredText.split('\n').map(line=>line.trim()).filter(Boolean)
  const taggedLines:Array<{line:string;page:number|null}>=[]
  let activePage:number|null=null
  for(const line of sourceLines){
@@ -819,7 +850,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
   {message&&<p className="admin-alert admin-alert-success">{message}</p>}{error&&<p className="admin-alert admin-alert-error" role="alert">{error}</p>}{saveProgress&&<p className="admin-help-text" role="status">{saveProgress}</p>}
   {questions.length>0&&<div className="question-extraction-review"><div className="admin-form-subheading"><strong>Review extracted questions</strong><span>{questions.length} item(s)</span></div>
    {questions.map((q,index)=><article className="question-extraction-card" key={index}>
-    <div className="question-tags"><span>Question {q.source_number??index+1}</span><span>{q.question_type==='single_choice'?'MCQ · single correct':q.question_type==='multiple_choice'?'MCQ · multiple correct':q.question_type.replaceAll('_',' ')}</span>{q.source_pages?.length===1&&<span>PDF page {q.source_pages[0]}</span>}{q.source_pages&&q.source_pages.length>1&&<span>PDF pages {q.source_pages.join(', ')}</span>}{q.saved&&<span>Imported</span>}<span>{q.extraction_source==='shared'?'Shared OCR confidence':'Local OCR confidence'} {Math.round(q.confidence*100)}%</span></div>
+    <div className="question-tags"><span>Question {q.source_number??index+1}</span><span>{q.question_type==='single_choice'?'MCQ · single correct':q.question_type==='multiple_choice'?'MCQ · multiple correct':q.question_type.replaceAll('_',' ')}</span>{q.source_pages?.length===1&&<span>PDF page {q.source_pages[0]}</span>}{q.source_pages&&q.source_pages.length>1&&<span>PDF pages {q.source_pages.join(', ')}</span>}{q.saved&&<span>Imported</span>}<span>{q.extraction_source==='shared'?'Shared extraction score':'Local extraction score'} {Math.round(q.confidence*100)}%</span></div>
     {q.review_note&&<p className="question-review-warning">{q.review_note}</p>}
     <label className="form-field"><span>Question type</span><select value={q.question_type} onChange={e=>patch(index,{question_type:e.target.value as AssessmentQuestionType})}><option value="single_choice">MCQ — one correct answer</option><option value="multiple_choice">MCQ — multiple correct answers</option><option value="numeric">Numeric</option><option value="short_text">Short text</option></select></label>
     <label className="form-field"><span>Question text (correct OCR and formulas here)</span><textarea rows={4} value={q.prompt} onChange={e=>patch(index,{prompt:e.target.value})}/></label>

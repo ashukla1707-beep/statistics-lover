@@ -365,7 +365,7 @@ function parseQuestionHeader(line:string):{number:number;answerLetter:string|nul
 }
 
 function parseNumberedQuestionLine(line:string):{number:number;text:string}|null{
- const match=line.match(/^(?:(?:Question|Q)\.?\s*(\d{1,3})\s*[.):\-]\s+|(\d{1,3})\s*[.)]\s+)(.+)$/i)
+ const match=line.match(/^(?:(?:Question|Q)\.?\s*(\d{1,3})\s*[.):\-]\s+|(\d{1,3})\s*[.):\-]\s+)(.+)$/i)
  if(!match)return null
  return{number:Number(match[1]??match[2]),text:match[3].trim()}
 }
@@ -381,7 +381,7 @@ function parseSeparateAnswerKey(lines:Array<{line:string;page:number|null}>):{co
    readingKey=true
    const sameLine=heading[1]?.trim()
    if(!sameLine)continue
-   const inlinePairs=[...sameLine.matchAll(/(?:Q(?:uestion)?\s*)?(\d{1,3})\s*[-.:)]\s*\(?([A-E])\)?/gi)]
+   const inlinePairs=[...sameLine.matchAll(/(?:Q(?:uestion)?\s*)?(\d{1,3})(?:\s*[-.:)]\s*|\s+)\(?([A-E])\)?/gi)]
    if(inlinePairs.length){
     for(const pair of inlinePairs)answers.set(Number(pair[1]),pair[2].toUpperCase())
     continue

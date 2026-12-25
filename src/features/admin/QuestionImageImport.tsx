@@ -89,6 +89,7 @@ function reconstructPdfPageText(items:PdfTextItem[]):string{
  const main=tokens.filter(token=>token.size>=mainSize*0.82)
  const small=tokens.filter(token=>token.size<mainSize*0.82)
  const scripts=new Map<PositionedToken,{sup:string[];sub:string[]}>()
+ const attached=new Set<PositionedToken>()
  for(const script of small){
   let best:{base:PositionedToken;cost:number;vertical:number}|null=null
   const scriptCenter=script.y+script.size*0.5
@@ -101,17 +102,19 @@ function reconstructPdfPageText(items:PdfTextItem[]):string{
   }
   if(!best)continue
   const entry=scripts.get(best.base)??{sup:[],sub:[]}
-  if(best.vertical>0)entry.sup.push(script.text)
+  if(best.vertical>0||(Math.abs(best.vertical)<=2.5&&/^\\d+$/.test(script.text)))entry.sup.push(script.text)
   else entry.sub.push(script.text)
   scripts.set(best.base,entry)
+  attached.add(script)
  }
- const positioned=main.map(base=>{
+ const positioned:PositionedToken[]=main.map(base=>{
   const entry=scripts.get(base)
   if(!entry)return base
   const sub=entry.sub.length?mapScript(entry.sub.join(''),SUBSCRIPT_MAP):''
   const sup=entry.sup.length?mapScript(entry.sup.join(''),SUPERSCRIPT_MAP):''
   return{...base,text:base.text+sub+sup}
  })
+ positioned.push(...small.filter(script=>!attached.has(script)))
 
  // Group actual PDF text baselines; math font metrics can vary by 4-5 points.
  const rows:TextRow[]=[]

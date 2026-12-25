@@ -102,7 +102,7 @@ function reconstructPdfPageText(items:PdfTextItem[]):string{
   }
   if(!best)continue
   const entry=scripts.get(best.base)??{sup:[],sub:[]}
-  if(best.vertical>0||(Math.abs(best.vertical)<=2.5&&/^\\d+$/.test(script.text)))entry.sup.push(script.text)
+  if(best.vertical>0||(Math.abs(best.vertical)<=2.5&&/^\d+$/.test(script.text)))entry.sup.push(script.text)
   else entry.sub.push(script.text)
   scripts.set(best.base,entry)
   attached.add(script)

@@ -160,7 +160,7 @@ async function extractPdfWithLocalModel(
  }
 }
 
-return value.replace(/\r/g,'').replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
+function normalizeText(value:string){return value.replace(/\r/g,'').replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
 function hasReadablePdfText(value:string):boolean{
  const text=value.trim()
  if(text.length<45)return false

@@ -218,6 +218,77 @@ async function callOpenAI(file: File) {
   }
 }
 
+type ExtractedQuestion = {
+  question_number: number;
+  source_pages: number[];
+  question_type: "single_choice" | "multiple_choice" | "numeric" | "short_text";
+  prompt: string;
+  options: { label: string; text: string; is_correct: boolean }[];
+  answer_text: string | null;
+  numeric_answer: number | null;
+  explanation: string;
+  answer_key_source: "question_heading" | "answer_line" | "separate_key" | "not_found" | "uncertain";
+  confidence: "high" | "medium" | "low";
+  warnings: string[];
+};
+
+function validateExtractedQuestions(questions: ExtractedQuestion[]): ExtractedQuestion[] {
+  return questions.map((question) => {
+    const options = Array.isArray(question.options) ? question.options : [];
+    const warnings = Array.isArray(question.warnings) ? [...question.warnings] : [];
+    let questionType = question.question_type;
+    let answerKeySource = question.answer_key_source;
+    let answerText = question.answer_text;
+    let numericAnswer = question.numeric_answer;
+    let normalizedOptions = options.map((option) => ({ ...option }));
+
+    // Two or more printed labelled alternatives are an MCQ even if the model
+    // accidentally chose the short-text enum. Keep multiple_choice only when
+    // the paper explicitly allows multiple correct selections.
+    if (normalizedOptions.length >= 2 && questionType !== "multiple_choice") {
+      questionType = "single_choice";
+      warnings.push("Question type was normalized to single-correct MCQ because labelled options were detected.");
+    }
+
+    const explicitKey =
+      answerKeySource === "question_heading" ||
+      answerKeySource === "answer_line" ||
+      answerKeySource === "separate_key";
+
+    if (!explicitKey) {
+      normalizedOptions = normalizedOptions.map((option) => ({ ...option, is_correct: false }));
+      answerText = null;
+      numericAnswer = null;
+    } else {
+      const correctCount = normalizedOptions.filter((option) => option.is_correct).length;
+      const invalidSingleKey = questionType === "single_choice" && correctCount !== 1;
+      const invalidMultipleKey = questionType === "multiple_choice" && correctCount < 1;
+      if (invalidSingleKey || invalidMultipleKey) {
+        answerKeySource = "uncertain";
+        normalizedOptions = normalizedOptions.map((option) => ({ ...option, is_correct: false }));
+        answerText = null;
+        numericAnswer = null;
+        warnings.push("The printed answer key did not match the extracted options; answer markings were cleared for manual review.");
+      }
+    }
+
+    if ((questionType === "single_choice" || questionType === "multiple_choice") && normalizedOptions.length < 2) {
+      warnings.push("Fewer than two options were identified. Check this question against the PDF.");
+      if (questionType === "single_choice") questionType = "short_text";
+    }
+
+    return {
+      ...question,
+      question_type: questionType,
+      options: normalizedOptions,
+      answer_key_source: answerKeySource,
+      answer_text: answerText,
+      numeric_answer: numericAnswer,
+      warnings,
+    };
+  });
+}
+
 Deno.serve(async (req: Request) => {
   const headers = corsHeaders(req.headers.get("origin"));
   if (req.method === "OPTIONS") return new Response("ok", { headers });
@@ -261,10 +332,11 @@ Deno.serve(async (req: Request) => {
     if (extracted.questions.length > 100) {
       return json({ error: "This PDF contains more than 100 questions. Split it into smaller papers." }, 422, headers);
     }
+    const normalizedQuestions = validateExtractedQuestions(extracted.questions as ExtractedQuestion[]);
     return json({
       documentTitle: extracted.document_title ?? source.name,
       pageCount: extracted.page_count ?? pageCount,
-      questions: extracted.questions,
+      questions: normalizedQuestions,
       documentWarnings: extracted.document_warnings ?? [],
       model: MODEL,
     }, 200, headers);

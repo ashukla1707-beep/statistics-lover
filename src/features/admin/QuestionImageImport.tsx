@@ -363,15 +363,18 @@ function splitInlineOptionRows(lines:string[]):string[]{
  const marker=/(?:\(([A-E])\)|(?<![\p{L}\p{N}])([A-E])[.)])\s*/giu
  return lines.flatMap(line=>{
   const matches=[...line.matchAll(marker)]
-  if(matches.length<2)return[line]
+  // Only split a compact option row when labels form an ordered sequence.
+  // This avoids splitting ordinary prose or references to variables A and B.
+  if(matches.length<2||matches.length>5)return[line]
+  const labels=matches.map(match=>(match[1]??match[2]??'').toUpperCase())
+  if(labels.some((label,index)=>label!==String.fromCharCode(65+index)))return[line]
+  if(line.slice(0,matches[0].index??0).trim().length>0)return[line]
   return matches.map((match,index)=>{
-   const markerStart=match.index??0
-   const contentStart=markerStart+match[0].length
+   const contentStart=(match.index??0)+match[0].length
    const next=matches[index+1]
    const contentEnd=next?(next.index??line.length):line.length
-   const label=(match[1]??match[2]??'').toUpperCase()
    const value=line.slice(contentStart,contentEnd).trim()
-   return value?'('+label+') '+value:''
+   return value?'('+labels[index]+') '+value:''
   }).filter(Boolean)
  })
 }
@@ -670,7 +673,9 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
    const extracted=splitIntoQuestions(result.text,result.confidence).map(question=>({...question,extraction_source:'local' as const}))
    if(!extracted.length)throw new Error('No clear question boundaries were detected. Check the extracted text manually or try a clearer PDF.')
    setQuestions(extracted)
-   setMessage('Extracted '+extracted.length+' possible question(s) locally. No PDF was uploaded. Review every formula, option and answer key before saving.')
+   const lowConfidence=extracted.filter(question=>question.confidence<0.65).length
+   const uncertainOptions=extracted.filter(question=>(question.question_type==='single_choice'||question.question_type==='multiple_choice')&&question.options.length<2).length
+   setMessage('Extracted '+extracted.length+' possible question(s) locally.'+(lowConfidence?' '+lowConfidence+' question(s) have low OCR confidence.':'')+(uncertainOptions?' '+uncertainOptions+' question(s) may have incomplete options.':'')+' No PDF was uploaded. Review every formula, option and answer key before saving.')
   }catch(e){setError(errorText(e));setMessage('')}finally{setBusy(false)}
  }
  function patch(index:number,patch:Partial<ExtractedQuestion>){setQuestions(rows=>rows.map((q,i)=>i===index?{...q,...patch}:q))}

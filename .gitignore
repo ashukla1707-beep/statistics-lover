@@ -13,3 +13,9 @@ coverage/
 .venv/
 __pycache__/
 *.py[cod]
+
+# Local OCR assets and shared-worker Python environment
+public/ocr-core/
+**/.venv/
+**/__pycache__/
+*.py[cod]

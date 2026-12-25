@@ -394,7 +394,7 @@ function splitCompactNumberedQuestions(text:string):string{
  if(!boundaryIndexes.size)return text
  let result=''
  for(let index=0;index<text.length;index++){
-  if(boundaryIndexes.has(index)&&index>0&&!/[\\r\\n]$/.test(result))result+='\\n'
+  if(boundaryIndexes.has(index)&&index>0&&!/[\r\n]$/.test(result))result+='\n'
   result+=text[index]
  }
  return result

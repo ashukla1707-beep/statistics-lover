@@ -7,19 +7,6 @@
 .question-extraction-card{display:grid;gap:.75rem;padding:1rem;margin:.75rem 0;border:1px solid var(--border-color,#e2e8f0);border-radius:.75rem}
 .question-review-warning{padding:.6rem;border-radius:.5rem;background:var(--warning-bg,#fff7ed);color:var(--warning-text,#9a3412);font-size:.85rem}
 
-.local-model-override{display:flex;align-items:flex-start;gap:.7rem;padding:.8rem .9rem;border:1px solid var(--border-color,#cbd5e1);border-radius:.65rem;background:var(--surface-muted,#f8fafc);font-size:.9rem;line-height:1.5}
-.local-model-override input{flex:0 0 auto;width:1.05rem;height:1.05rem;margin:.18rem 0 0;accent-color:var(--primary,#2563eb)}
-.local-model-override span{display:grid;gap:.2rem}
-.local-model-override small{display:block;color:var(--text-muted,#64748b);font-size:.82rem;line-height:1.5}
-
-.local-model-check{display:grid;gap:.8rem;margin:.8rem 0;padding:1rem;border:1px solid var(--border-color,#cbd5e1);border-radius:.75rem;background:var(--surface-muted,#f8fafc)}
-.local-model-status{display:grid;gap:.45rem;font-size:.9rem;line-height:1.5}
-.local-model-status>strong{font-size:1rem}
-.local-model-status>span{color:var(--text-muted,#64748b);overflow-wrap:anywhere}
-.local-model-actions{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;margin-top:.35rem}
-.local-model-progress{display:grid;gap:.4rem;padding:.75rem;border-radius:.6rem;background:var(--surface,#fff);border:1px solid var(--border-color,#e2e8f0);font-size:.85rem}
-.local-model-progress progress{display:block;width:100%;height:.6rem;accent-color:var(--primary,#2563eb)}
-@media(max-width:640px){.local-model-actions{align-items:stretch;flex-direction:column}.local-model-actions .button{width:100%;justify-content:center}}
 
 .extraction-mode-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;margin:.9rem 0}
 .extraction-mode-card{position:relative;display:grid;gap:.55rem;align-content:start;text-align:left;padding:1rem;border:1px solid var(--border-color,#cbd5e1);border-radius:.75rem;background:var(--surface,#fff);color:inherit;cursor:pointer;min-width:0}

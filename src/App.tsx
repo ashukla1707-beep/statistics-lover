@@ -23,7 +23,6 @@ const ContentManagementPage=lazy(()=>import('./features/admin/ContentManagementP
 const DeliveryManagementPage=lazy(()=>import('./features/admin/DeliveryManagementPage').then((module)=>({default:module.DeliveryManagementPage})))
 const ResourceManagementPage=lazy(()=>import('./features/admin/ResourceManagementPage').then((module)=>({default:module.ResourceManagementPage})))
 const QuestionBankPage=lazy(()=>import('./features/admin/QuestionBankPage').then((module)=>({default:module.QuestionBankPage})))
-const QuestionImportPage=lazy(()=>import('./features/admin/QuestionImportPage').then((module)=>({default:module.QuestionImportPage})))
 const TestBuilderPage=lazy(()=>import('./features/admin/TestBuilderPage').then((module)=>({default:module.TestBuilderPage})))
 const TestSchedulePage=lazy(()=>import('./features/admin/TestSchedulePage').then((module)=>({default:module.TestSchedulePage})))
 const AssessmentAnalyticsPage=lazy(()=>import('./features/admin/AssessmentAnalyticsPage').then((module)=>({default:module.AssessmentAnalyticsPage})))
@@ -301,20 +300,6 @@ export default function App() {
               suspendedFallback={<Navigate to="/account-suspended" replace />}
             >
               <ResourceManagementPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="question-import"
-          element={
-            <RequireAuth
-              roles={['teacher', 'content_manager', 'admin', 'owner']}
-              loadingFallback={<div className="auth-state">Loading question import…</div>}
-              anonymousFallback={<Navigate to="/login" replace />}
-              unauthorizedFallback={<Navigate to="/dashboard" replace />}
-              suspendedFallback={<Navigate to="/account-suspended" replace />}
-            >
-              <QuestionImportPage />
             </RequireAuth>
           }
         />

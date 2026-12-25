@@ -44,47 +44,45 @@ function normalizeText(value:string){return value.replace(/\r/g,'').replace(/[\t
 function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
  const text=normalizeText(raw)
  if(!text)return[]
- // This exam's headings are "Question 1 Answer-A", not "Question 1.".
- // Split on question headers first so one page can never become one giant question.
- const header=/Question\s*(\d{1,3})\s*(?:Answer\s*[-:]\s*([A-D])|Answer\s*[-:]\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*\(\s*NAT\s*\))?/gi
- const matches=[...text.matchAll(header)]
- if(!matches.length)return splitLegacyQuestionText(text,confidence)
- return matches.map((match,index)=>{
-  const start=match.index??0
-  const end=matches[index+1]?.index??text.length
-  const headerEnd=start+match[0].length
-  const answerLetter=(match[2]??'').toUpperCase()
-  const natValue=match[3]
-  let body=text.slice(headerEnd,end).trim()
-  // Remove page furniture that can appear between question blocks.
-  body=body.replace(/^\s*(?:Test Series[- ]?\d+|Page\s+\d+)\s*/i,'').trim()
-  const marker=/(?:^|\s)(?:\(\s*([A-D])\s*\)|([A-D])[.)])\s*/gi
-  const optionMatches=[...body.matchAll(marker)]
+ const lines=text.split('\n').map(line=>line.trim()).filter(Boolean)
+ const headers=lines.map((line,index)=>({line,index,match:line.match(/^Question\s*(\d{1,3})\s*Answer\s*[-:]\s*(?:([A-D])|([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*\(\s*NAT\s*\))\s*$/i)})).filter(item=>item.match)
+ if(!headers.length)return splitLegacyQuestionText(text,confidence)
+ return headers.map((header,questionIndex)=>{
+  const start=header.index+1
+  const end=headers[questionIndex+1]?.index??lines.length
+  const bodyLines=lines.slice(start,end).filter(line=>!/^Test Series[- ]?\d+$/i.test(line)&&!/^Page\s+\d+$/i.test(line))
+  const answerLetter=(header.match?.[2]??'').toUpperCase()
+  const natValue=header.match?.[3]
+  // Only recognize option labels at the beginning of a physical text line.
+  // This avoids treating A, B, C or D inside formulas as answer choices.
+  const optionPattern=/^\s*(?:\(([A-D])\)|([A-D])[.)])(?:\s+|$)/i
+  const optionStarts:number[]=[]
+  bodyLines.forEach((line,index)=>{if(optionPattern.test(line))optionStarts.push(index)})
   const options:ExtractedOption[]=[]
-  let prompt=body
-  if(optionMatches.length>=2&&optionMatches.length<=8){
-   const first=optionMatches[0].index??0
-   prompt=body.slice(0,first).trim()
-   optionMatches.forEach((optionMatch,optionIndex)=>{
-    const label=(optionMatch[1]??optionMatch[2]??'').toUpperCase()
-    const optionStart=(optionMatch.index??0)+optionMatch[0].length
-    const optionEnd=optionMatches[optionIndex+1]?.index??body.length
-    const optionText=body.slice(optionStart,optionEnd).trim().replace(/\s+/g,' ')
-    if(optionText)options.push({text:optionText,is_correct:label===answerLetter})
+  let promptLines=bodyLines
+  if(optionStarts.length>=2&&optionStarts.length<=4){
+   promptLines=bodyLines.slice(0,optionStarts[0])
+   optionStarts.forEach((lineIndex,optionIndex)=>{
+    const next=optionStarts[optionIndex+1]??bodyLines.length
+    const firstLine=bodyLines[lineIndex].replace(optionPattern,'').trim()
+    const continuation=bodyLines.slice(lineIndex+1,next)
+    const optionText=[firstLine,...continuation].filter(Boolean).join(' ').replace(/\s+/g,' ').trim()
+    if(optionText)options.push({text:optionText,is_correct:optionPattern.exec(bodyLines[lineIndex])?.[1]?.toUpperCase()===answerLetter||optionPattern.exec(bodyLines[lineIndex])?.[2]?.toUpperCase()===answerLetter})
    })
   }
+  const prompt=promptLines.join('\n').trim()
   const numericAnswer=natValue?Number(natValue):null
   const questionType:AssessmentQuestionType=natValue?'numeric':options.length>=2?'single_choice':'short_text'
-  const keyNote=answerLetter?'Answer key read from PDF: '+answerLetter+'. Verify it before publishing.':natValue?'Numerical answer read from PDF: '+natValue+'. Verify it before publishing.':'No answer key was found in the question heading.'
+  const answerNote=answerLetter?'Answer key from PDF: '+answerLetter+'. Verify before publishing.':natValue?'NAT answer from PDF: '+natValue+'. Verify before publishing.':'No answer key found in heading.'
   return{
    question_type:questionType,
-   prompt:prompt||body,
+   prompt:prompt||bodyLines.join('\n').trim(),
    options,
    answer_text:null,
    numeric_answer:numericAnswer,
    explanation:'',
    confidence:Math.max(0,Math.min(1,confidence)),
-   review_note:(options.length>=2?'MCQ detected. ':'')+keyNote,
+   review_note:(options.length>=2?'MCQ detected. ':'')+answerNote,
    saved:false
   }
  }).filter(question=>question.prompt.length>=3).slice(0,100)
@@ -99,16 +97,23 @@ function splitLegacyQuestionText(text:string,confidence:number):ExtractedQuestio
  else chunks.push(lines.join('\n'))
  return chunks.map(chunk=>{
   const clean=chunk.replace(/^(?:(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)-:]\s*)/i,'').trim()
-  const marker=/(?:^|\s)(?:\(\s*([A-D])\s*\)|([A-D])[.)])\s*/gi
-  const matches=[...clean.matchAll(marker)]
+  const rows=clean.split('\n')
+  const marker=/^\s*(?:\(([A-D])\)|([A-D])[.)])(?:\s+|$)/i
+  const starts:number[]=[]
+  rows.forEach((line,index)=>{if(marker.test(line))starts.push(index)})
   const options:ExtractedOption[]=[]
   let prompt=clean
-  if(matches.length>=2&&matches.length<=8){
-   prompt=clean.slice(0,matches[0].index??0).trim()
-   matches.forEach((match,index)=>{const from=(match.index??0)+match[0].length;const to=matches[index+1]?.index??clean.length;const optionText=clean.slice(from,to).trim().replace(/\s+/g,' ');if(optionText)options.push({text:optionText,is_correct:false})})
+  if(starts.length>=2&&starts.length<=4){
+   prompt=rows.slice(0,starts[0]).join('\n').trim()
+   starts.forEach((lineIndex,index)=>{
+    const next=starts[index+1]??rows.length
+    const first=rows[lineIndex].replace(marker,'').trim()
+    const value=[first,...rows.slice(lineIndex+1,next)].filter(Boolean).join(' ').trim()
+    if(value)options.push({text:value,is_correct:false})
+   })
   }
   const questionType:AssessmentQuestionType=options.length>=2?'single_choice':'short_text'
-  return{question_type:questionType,prompt:prompt||clean,options,answer_text:null,numeric_answer:null,explanation:'',confidence:Math.max(0,Math.min(1,confidence)),review_note:options.length>=2?'MCQ detected. No answer key was found; select the correct answer manually.':'Check wording, symbols and formulas.',saved:false}
+  return{question_type:questionType,prompt:prompt||clean,options,answer_text:null,numeric_answer:null,explanation:'',confidence:Math.max(0,Math.min(1,confidence)),review_note:options.length>=2?'MCQ detected. No answer key found; verify manually.':'Check wording, symbols and formulas.',saved:false}
  }).filter(question=>question.prompt.length>=3).slice(0,100)
 }
 
@@ -146,9 +151,17 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
    onProgress('Reading PDF page '+pageNumber+' of '+pdfDoc.numPages+'…')
    const page=await pdfDoc.getPage(pageNumber),textContent=await page.getTextContent()
    const items=textContent.items as Array<{str?:string;transform?:number[]}>
-   const lines=new Map<number,{x:number;text:string}[]>()
-   for(const item of items){if(!item.str?.trim())continue;const y=Math.round(item.transform?.[5]??0),x=item.transform?.[4]??0;const line=lines.get(y)??[];line.push({x,text:item.str});lines.set(y,line)}
-   const directText=Array.from(lines.entries()).sort((a,b)=>b[0]-a[0]).map(([,line])=>line.sort((a,b)=>a.x-b.x).map(part=>part.text).join(' ')).join('\n').trim()
+   const lines:Array<{y:number;parts:{x:number;text:string}[]}>=[] 
+   for(const item of items){
+    if(!item.str?.trim())continue
+    const y=item.transform?.[5]??0,x=item.transform?.[4]??0
+    // PDF glyphs on the same visual baseline can differ by a fraction of a point.
+    // Cluster nearby baselines rather than rounding into unrelated exact-y buckets.
+    let line=lines.find(candidate=>Math.abs(candidate.y-y)<=2)
+    if(!line){line={y,parts:[]};lines.push(line)}
+    line.parts.push({x,text:item.str})
+   }
+   const directText=lines.sort((a,b)=>b.y-a.y).map(line=>line.parts.sort((a,b)=>a.x-b.x).map(part=>part.text).join(' ').replace(/\\s+/g,' ').trim()).filter(Boolean).join('\\n').trim()
    if(directText.length>=45){pageTexts.push(directText);totalConfidence+=0.98;continue}
    onProgress('Scanning page '+pageNumber+' with OCR…')
    const viewport=page.getViewport({scale:1.8}),canvas=document.createElement('canvas')

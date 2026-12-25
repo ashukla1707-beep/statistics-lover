@@ -341,7 +341,7 @@ function taggedTextFromPdfItems(items:PdfContentItem[],formulaMap:Map<string,For
  const text=lines.join('\n').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim()
  return formulaCount>0?{text,formulaCount}:null
 }
-type ParsedQuestionChunk={number:number|null;page:number|null;lines:string[];answerLetter:string|null;numericAnswer:number|null}
+type ParsedQuestionChunk={number:number|null;page:number|null;pages:number[];lines:string[];answerLetter:string|null;numericAnswer:number|null}
 
 function parseQuestionHeader(line:string):{number:number;answerLetter:string|null;numericAnswer:number|null}|null{
  const match=line.match(/^(?:Question|Q)\.?\s*(\d{1,3})(?:\s+Answer\s*[-:]\s*(?:\(?([A-E])\)?|([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*\(\s*NAT\s*\)))?\s*$/i)
@@ -433,26 +433,29 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
   const numbered=parseNumberedQuestionLine(line)
   if(explicit){
    flush()
-   current={number:explicit.number,page:entry.page,lines:[],answerLetter:explicit.answerLetter,numericAnswer:explicit.numericAnswer}
+   current={number:explicit.number,page:entry.page,pages:entry.page===null?[]:[entry.page],lines:[],answerLetter:explicit.answerLetter,numericAnswer:explicit.numericAnswer}
    continue
   }
   if(numbered){
    flush()
-   current={number:numbered.number,page:entry.page,lines:[numbered.text],answerLetter:null,numericAnswer:null}
+   current={number:numbered.number,page:entry.page,pages:entry.page===null?[]:[entry.page],lines:[numbered.text],answerLetter:null,numericAnswer:null}
    continue
   }
   if(!current){
-   current={number:null,page:entry.page,lines:[line],answerLetter:null,numericAnswer:null}
+   current={number:null,page:entry.page,pages:entry.page===null?[]:[entry.page],lines:[line],answerLetter:null,numericAnswer:null}
   }else{
    current.lines.push(line)
   }
-  if(entry.page!==null&&current.page===null)current.page=entry.page
+  if(entry.page!==null){if(current.page===null)current.page=entry.page;if(!current.pages.includes(entry.page))current.pages.push(entry.page)}
  }
  flush()
  if(!chunks.length)return[]
 
  const result:ExtractedQuestion[]=[]
- for(const chunk of chunks){
+ const firstNumberedChunk=chunks.findIndex(chunk=>chunk.number!==null)
+ for(const [chunkIndex,chunk] of chunks.entries()){
+  // Ignore a title/instructions block that appears before the first numbered question.
+  if(firstNumberedChunk>0&&chunkIndex<firstNumberedChunk&&chunk.number===null)continue
   const rows=splitInlineOptionRows(chunk.lines)
   const optionPattern=/^\s*(?:\(([A-E])\)|([A-E])[.)])(?:\s+|$)/i
   const optionStarts:number[]=[]
@@ -488,7 +491,7 @@ function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
    ?optionLabels.includes(answerLetter)?'Answer key read from the PDF. Verify it against the printed key before publishing.':'Answer key lists '+answerLetter+', but that option label was not detected. Verify the answer manually.'
    :chunk.numericAnswer!==null?'Numerical answer read from the PDF heading. Verify before publishing.'
    :'No explicit answer key was found. Correct answers have not been guessed.'
-  const pageNumbers=[...new Set([chunk.page].filter((page):page is number=>page!==null))]
+  const pageNumbers=[...new Set(chunk.pages.length?chunk.pages:[chunk.page].filter((page):page is number=>page!==null))]
   result.push({
    question_type:questionType,
    prompt:prompt||rows.join('\n').trim(),

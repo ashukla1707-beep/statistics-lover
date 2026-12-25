@@ -9,13 +9,8 @@ dist/
 *.log
 coverage/
 
-# Python extraction worker
+# Python virtual environments and generated local OCR assets
 .venv/
 __pycache__/
 *.py[cod]
-
-# Local OCR assets and shared-worker Python environment
 public/ocr-core/
-**/.venv/
-**/__pycache__/
-*.py[cod]

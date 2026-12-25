@@ -147,6 +147,8 @@ function reconstructPdfPageText(items:PdfTextItem[]):string{
    if(bottom===top||removed.has(bottom))return false
    const gap=top.y-bottom.y
    if(gap<9||gap>27||Math.abs(rowCenter(top.items)-rowCenter(bottom.items))>8)return false
+   // Never use a second labelled option as a fraction denominator.
+   if(/^\s*\(?[A-Da-d]\)?[.)]/.test(bottom.text))return false
    return (isNumericFractionRow(top.text)&&(isNumericFractionRow(bottom.text)||isMathRow(bottom.text)))||(isMathRow(top.text)&&isMathRow(bottom.text))
   })
   if(!candidates.length)continue

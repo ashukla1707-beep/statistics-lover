@@ -65,10 +65,24 @@ function formatBytes(value:number):string{
 }
 async function checkLocalModelDevice():Promise<ModelDeviceCheck>{
  const diagnostics=await import('@sotaocr/paddleocr-vl-webgpu/diagnostics')
+ let storagePersistent:boolean|null=null
+ try{
+  if(navigator.storage?.persisted)storagePersistent=await navigator.storage.persisted()
+  if(storagePersistent!==true&&navigator.storage?.persist){
+   storagePersistent=await navigator.storage.persist()
+  }
+ }catch{storagePersistent=null}
  const result=await diagnostics.diagnoseBrowser()
- const hardReasons:string[]=[]
  const cacheNames='caches' in globalThis?await caches.keys().catch(()=>[]):[]
  const cached=cacheNames.some(name=>name.startsWith('sotaocr-free-ocr-'))
+ let availableStorageBytes=result.storageAvailableBytes
+ try{
+  const estimate=await navigator.storage?.estimate?.()
+  if(typeof estimate?.quota==='number'&&typeof estimate.usage==='number'){
+   availableStorageBytes=Math.max(0,estimate.quota-estimate.usage)
+  }
+ }catch{/* Use the model diagnostics estimate when StorageManager is unavailable. */}
+ const hardReasons:string[]=[]
  if(!result.webgpu)hardReasons.push('This browser does not expose WebGPU.')
  if(!result.adapter)hardReasons.push('No compatible WebGPU graphics adapter was found.')
  if(!result.shaderF16)hardReasons.push('The graphics adapter does not support shader-f16, which this model requires.')
@@ -76,17 +90,16 @@ async function checkLocalModelDevice():Promise<ModelDeviceCheck>{
     (result.maxStorageBufferBindingSize!==null&&result.maxStorageBufferBindingSize<diagnostics.MIN_STORAGE_BUFFER_BYTES)){
   hardReasons.push('The graphics adapter does not provide the minimum GPU buffer sizes required by the model.')
  }
- if(!cached&&result.storageAvailableBytes!==null&&result.storageAvailableBytes<diagnostics.MIN_STORAGE_BYTES){
-  hardReasons.push('This device has less than 2.5 GB of available browser storage. Free at least 2.5 GB and check again.')
+ const requiredStorageBytes=MODEL_DOWNLOAD_BYTES+128*1024*1024
+ if(!cached&&availableStorageBytes!==null&&availableStorageBytes<requiredStorageBytes){
+  hardReasons.push('Available browser storage is '+formatBytes(availableStorageBytes)+'. This model needs about '+formatBytes(requiredStorageBytes)+' free, including download overhead. Increase this site\'s browser storage or clear space used by this site, then check again.')
  }
- const memoryWarning=result.deviceMemoryGB===null||result.deviceMemoryGB<MODEL_RECOMMENDED_MEMORY_GB||(!cached&&result.storageAvailableBytes===null)||(result.jsHeapLimitBytes!==null&&result.jsHeapLimitBytes<MODEL_REQUIRED_STORAGE_BYTES)
- let storagePersistent:boolean|null=null
- try{storagePersistent=await navigator.storage?.persisted?.()??null}catch{storagePersistent=null}
+ const memoryWarning=result.deviceMemoryGB===null||result.deviceMemoryGB<MODEL_RECOMMENDED_MEMORY_GB||(!cached&&availableStorageBytes===null)||(result.jsHeapLimitBytes!==null&&result.jsHeapLimitBytes<MODEL_REQUIRED_STORAGE_BYTES)
  return{
   compatible:hardReasons.length===0,
   reasons:hardReasons,
   deviceMemoryGB:result.deviceMemoryGB,
-  availableStorageBytes:result.storageAvailableBytes,
+  availableStorageBytes,
   shaderF16:result.shaderF16,
   webgpu:result.webgpu&&result.adapter,
   cached,

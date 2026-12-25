@@ -42,149 +42,209 @@ const errorText=(e:unknown)=>e instanceof Error?e.message:'Could not process thi
 
 function normalizeText(value:string){return value.replace(/\r/g,'').replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
 
-type PdfTextItem={str?:string;transform?:number[];width?:number;height?:number;hasEOL?:boolean}
-type PositionedToken={text:string;x:number;y:number;width:number;size:number}
-type TextRow={y:number;items:PositionedToken[];x0:number;x1:number;center:number;text:string}
+type PdfTextItem={str?:string;transform?:ArrayLike<number>;width?:number;height?:number;hasEOL?:boolean}
+type PdfMarkedContent={type:'beginMarkedContent'|'beginMarkedContentProps'|'endMarkedContent';id?:string}
+type PdfContentItem=PdfTextItem|PdfMarkedContent
+type PdfStructChild=PdfStructNode|{type:'content'|'object'|'annotation';id:string}
+type PdfStructNode={role?:string;mathML?:string;alt?:string;children?:PdfStructChild[]}
+type PdfPageWithStructure={
+ getStructTree:()=>Promise<PdfStructNode|null>
+ getTextContent:(params?:{enableMarkedContent?:boolean})=>Promise<{items:PdfContentItem[]}>
+}
+type FormulaRef={group:string;latex:string}
+type FormulaScope={endIndex:number;hasEOL:boolean}
 
-const SUPERSCRIPT_MAP:Record<string,string>={'0':'⁰','1':'¹','2':'²','3':'³','4':'⁴','5':'⁵','6':'⁶','7':'⁷','8':'⁸','9':'⁹','+':'⁺','-':'⁻','=':'⁼','(':'⁽',')':'⁾','i':'ⁱ','n':'ⁿ','m':'ᵐ'}
-const SUBSCRIPT_MAP:Record<string,string>={'0':'₀','1':'₁','2':'₂','3':'₃','4':'₄','5':'₅','6':'₆','7':'₇','8':'₈','9':'₉','+':'₊','-':'₋','=':'₌','(':'₍',')':'₎','i':'ᵢ','n':'ₙ','m':'ₘ'}
-function mapScript(value:string,map:Record<string,string>){return Array.from(value).map(char=>map[char]??char).join('')}
-
-function toLatexExpression(value:string):string{
- let result=value
- const symbols:Record<string,string>={'𝑋':'X','𝑌':'Y','𝑍':'Z','𝑊':'W','𝑉':'V','𝑁':'N','𝑇':'T','𝑀':'M','𝑥':'x','𝑦':'y','𝑖':'i','𝑛':'n','𝑚':'m','𝑒':'e','𝑓':'f','𝐹':'F','𝑡':'t','𝛼':'\\alpha','𝜃':'\\theta','𝜎':'\\sigma','𝜇':'\\mu','𝜒':'\\chi','𝜖':'\\epsilon','∑':'\\sum','√':'\\sqrt','∞':'\\infty','≤':'\\leq','≥':'\\geq','≠':'\\ne','−':'-','×':'\\times'}
- for(const [from,to] of Object.entries(symbols))result=result.replaceAll(from,to)
- result=result.replace(/[₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ᵢₘₙ]+/g,script=>'_{'+Array.from(script).map(char=>({'₀':'0','₁':'1','₂':'2','₃':'3','₄':'4','₅':'5','₆':'6','₇':'7','₈':'8','₉':'9','₊':'+','₋':'-','₌':'=','ᵢ':'i','ₘ':'m','ₙ':'n'}[char]??char)).join('')+'}')
- result=result.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁱⁿᵐ]+/g,script=>'^{'+Array.from(script).map(char=>({'⁰':'0','¹':'1','²':'2','³':'3','⁴':'4','⁵':'5','⁶':'6','⁷':'7','⁸':'8','⁹':'9','⁺':'+','⁻':'-','⁼':'=','⁽':'(','⁾':')','ⁱ':'i','ⁿ':'n','ᵐ':'m'}[char]??char)).join('')+'}')
- return result.replace(/\s+/g,' ').trim()
+const GREEK_LATEX:Record<string,string>={
+ '𝛼':'\\alpha','𝜶':'\\alpha','α':'\\alpha','𝛽':'\\beta','β':'\\beta','𝛾':'\\gamma','γ':'\\gamma',
+ '𝛿':'\\delta','δ':'\\delta','𝜀':'\\epsilon','𝜖':'\\epsilon','ε':'\\epsilon','𝜁':'\\zeta','ζ':'\\zeta',
+ '𝜂':'\\eta','η':'\\eta','𝜃':'\\theta','θ':'\\theta','𝜅':'\\kappa','κ':'\\kappa','𝜆':'\\lambda','λ':'\\lambda',
+ '𝜇':'\\mu','μ':'\\mu','𝜈':'\\nu','ν':'\\nu','𝜉':'\\xi','ξ':'\\xi','𝜋':'\\pi','π':'\\pi',
+ '𝜌':'\\rho','ρ':'\\rho','𝜎':'\\sigma','σ':'\\sigma','𝜏':'\\tau','τ':'\\tau','𝜐':'\\upsilon','υ':'\\upsilon',
+ '𝜙':'\\phi','φ':'\\phi','𝜒':'\\chi','χ':'\\chi','𝜓':'\\psi','ψ':'\\psi','𝜔':'\\omega','ω':'\\omega',
+ 'Φ':'\\Phi','Γ':'\\Gamma','Δ':'\\Delta','Θ':'\\Theta','Λ':'\\Lambda','Ξ':'\\Xi','Π':'\\Pi','Σ':'\\Sigma',
+ 'Υ':'\\Upsilon','Ψ':'\\Psi','Ω':'\\Omega'
 }
-function toPlainOptionText(value:string):string{
- return value.replace(/\\\(\s*\\frac\{([^{}]+)\}\{([^{}]+)\}\s*\\\)/g,'$1/$2')
+const MATH_OPERATOR_LATEX:Record<string,string>={
+ '∑':'\\sum','∏':'\\prod','∫':'\\int','√':'\\sqrt','∞':'\\infty','≤':'\\leq','≥':'\\geq','≠':'\\ne',
+ '→':'\\to','←':'\\leftarrow','↔':'\\leftrightarrow','∼':'\\sim','≈':'\\approx','≃':'\\simeq',
+ '∈':'\\in','∉':'\\notin','⊂':'\\subset','⊆':'\\subseteq','∩':'\\cap','∪':'\\cup','∅':'\\emptyset',
+ '∀':'\\forall','∃':'\\exists','⋅':'\\cdot','×':'\\times','÷':'\\div','−':'-','⋯':'\\cdots','…':'\\ldots',
+ '¯':'\\bar{}','\u2061':'','\u2001':'\\quad','\u2004':'\\quad','\u00a0':'\\,'
 }
-function rowText(items:PositionedToken[]):string{
- return items.slice().sort((a,b)=>a.x-b.x).map(item=>item.text).join(' ').replace(/\s+/g,' ').replace(/\s+([,.;:)\]])/g,'$1').replace(/([(\[])\s+/g,'$1').trim()
+function mathIdentifier(value:string):string{
+ if(GREEK_LATEX[value])return GREEK_LATEX[value]
+ const functions:Record<string,string>={lim:'\\lim',log:'\\log',min:'\\min',max:'\\max',sin:'\\sin',cos:'\\cos',tan:'\\tan',exp:'\\exp'}
+ if(functions[value])return functions[value]
+ const variants:Record<string,string>={'𝑋':'X','𝑌':'Y','𝑍':'Z','𝑊':'W','𝑉':'V','𝑁':'N','𝑇':'T','𝑀':'M','𝑥':'x','𝑦':'y','𝑖':'i','𝑛':'n','𝑚':'m','𝑒':'e','𝑓':'f','𝐹':'F','𝑡':'t'}
+ return Array.from(value).map(char=>variants[char]??GREEK_LATEX[char]??char).join('')
 }
-function isMathRow(value:string):boolean{
- const words=value.toLowerCase().match(/[a-z]{2,}/g)??[]
- const allowed=new Set(['log','var','lim','sqrt','gamma','exp','sin','cos','tan','min','max','chi','cdf','pdf'])
- if(words.some(word=>!allowed.has(word)))return false
- return /[=+−×÷∑√≤≥∫𝑋𝑌𝑍𝑊𝑉𝑁𝑇𝑀𝑥𝑦𝑈𝑒𝑖𝑛𝑚𝛼𝜃𝜎𝜇𝜒]/.test(value)
+function escapeLatexText(value:string):string{
+ return value.replace(/([\\{}$&#%_])/g,'\\$1').replace(/\s+/g,' ')
 }
-function withoutOptionLabel(value:string){return value.replace(/^\s*\(?[A-Da-d]\)?[.)]\s*/,'').trim()}
-function isNumericFractionRow(value:string):boolean{const body=withoutOptionLabel(value);return /^\s*[\d\s.,()+-]+\s*$/.test(body)&&/\d/.test(body)}
-function rowCenter(items:PositionedToken[]):number{
- const assignment=/^\s*[A-Za-z𝑋𝑌𝑍𝑊𝑉𝑁𝑇𝑀𝑥𝑦]\s*=\s*$/
- const optionLabel=/^\s*\(?[A-Da-d]\)?[.)]?\s*$/
- const body=items.filter(item=>!assignment.test(item.text)&&!optionLabel.test(item.text))
- const measured=body.length?body:items
- const min=Math.min(...measured.map(item=>item.x)),max=Math.max(...measured.map(item=>item.x+item.width))
- return(min+max)/2
-}
-
-function reconstructPdfPageText(items:PdfTextItem[]):string{
- const tokens:PositionedToken[]=items.filter((item):item is PdfTextItem & {transform:number[]}=>Boolean(item.str?.trim())&&Array.isArray(item.transform)&&item.transform.length>=6).map(item=>({
-  text:(item.str??'').trim(),x:item.transform![4],y:item.transform![5],
-  width:Math.max(0,item.width??0),size:Math.hypot(item.transform![2]??0,item.transform![3]??0)||item.height||12
- })).filter(item=>item.text.length>0)
- if(!tokens.length)return''
-
- // Reattach smaller, vertically offset glyphs as superscripts or subscripts.
- const sizes=tokens.map(token=>token.size).sort((a,b)=>a-b)
- const mainSize=sizes[Math.floor(sizes.length/2)]??14
- const main=tokens.filter(token=>token.size>=mainSize*0.82)
- const small=tokens.filter(token=>token.size<mainSize*0.82)
- const scripts=new Map<PositionedToken,{sup:string[];sub:string[]}>()
- const attached=new Set<PositionedToken>()
- for(const script of small){
-  if(!/^[0-9A-Za-z𝑖𝑛𝑚𝑋𝑌𝑍𝑊𝑉𝑁𝑥𝑦𝑡𝛼𝜃𝜎𝜇𝜒+=-]{1,4}$/.test(script.text))continue
-  let best:{base:PositionedToken;cost:number;vertical:number}|null=null
-  const scriptCenter=script.y+script.size*0.5
-  for(const base of main){
-   if(/^\s*\(?[A-Da-d]\)?[.)]?\s*$/.test(base.text))continue
-   const dx=script.x-(base.x+base.width)
-   const vertical=scriptCenter-(base.y+base.size*0.5)
-   if(dx< -3||dx>4||Math.abs(vertical)<0.6||Math.abs(vertical)>12)continue
-   const cost=Math.abs(dx)*1.4+Math.abs(Math.abs(vertical)-4.5)
-   if(!best||cost<best.cost)best={base,cost,vertical}
+function mathMlNodeToLatex(node:Element):string{
+ const tag=node.localName.toLowerCase()
+ const children=Array.from(node.children)
+ const child=(index:number)=>children[index]?mathMlNodeToLatex(children[index]):''
+ const all=()=>children.map(mathMlNodeToLatex).join('')
+ const raw=node.textContent??''
+ switch(tag){
+  case 'math':case 'mrow':case 'mstyle':case 'mpadded':case 'mphantom':case 'mtd':
+   return all()
+  case 'mi':
+   return mathIdentifier(raw.trim())
+  case 'mn':
+   return raw.trim()
+  case 'mo':{
+   const value=raw.replace(/\\\(/g,'(').replace(/\\\)/g,')').trim()
+   return MATH_OPERATOR_LATEX[value]??value
   }
-  if(!best)continue
-  const entry=scripts.get(best.base)??{sup:[],sub:[]}
-  if(best.vertical>0||(Math.abs(best.vertical)<=2.5&&/^\d+$/.test(script.text)))entry.sup.push(script.text)
-  else entry.sub.push(script.text)
-  scripts.set(best.base,entry)
-  attached.add(script)
- }
- const positioned:PositionedToken[]=main.map(base=>{
-  const entry=scripts.get(base)
-  if(!entry)return base
-  const sub=entry.sub.length?mapScript(entry.sub.join(''),SUBSCRIPT_MAP):''
-  const sup=entry.sup.length?mapScript(entry.sup.join(''),SUPERSCRIPT_MAP):''
-  return{...base,text:base.text+sub+sup}
- })
- positioned.push(...small.filter(script=>!attached.has(script)))
-
- // Group actual PDF text baselines; math font metrics can vary by 4-5 points.
- const rows:TextRow[]=[]
- for(const token of positioned.slice().sort((a,b)=>b.y-a.y)){
-  let row=rows.find(candidate=>Math.abs(candidate.y-token.y)<=5.5)
-  if(!row){
-   row={y:token.y,items:[],x0:token.x,x1:token.x+token.width,center:token.x+token.width/2,text:''}
-   rows.push(row)
+  case 'mtext':
+   return '\\text{'+escapeLatexText(raw)+'}'
+  case 'mspace':
+   return '\\,'
+  case 'mfrac':
+   return '\\frac{'+child(0)+'}{'+child(1)+'}'
+  case 'msub':
+   return '{'+child(0)+'}_{'+child(1)+'}'
+  case 'msup':
+   return '{'+child(0)+'}^{'+child(1)+'}'
+  case 'msubsup':
+   return '{'+child(0)+'}_{'+child(1)+'}^{'+child(2)+'}'
+  case 'msqrt':
+   return '\\sqrt{'+all()+'}'
+  case 'mroot':
+   return '\\sqrt['+child(1)+']{'+child(0)+'}'
+  case 'munderover':{
+   const base=child(0),under=child(1),over=child(2)
+   return base+'_{'+under+'}^{'+over+'}'
   }
-  row.items.push(token)
-  row.x0=Math.min(row.x0,token.x)
-  row.x1=Math.max(row.x1,token.x+token.width)
-  row.center=rowCenter(row.items)
-  row.text=rowText(row.items)
+  case 'munder':{
+   const base=child(0),under=child(1)
+   return base==='\\lim'?'\\lim_{'+under+'}':'\\underset{'+under+'}{'+base+'}'
+  }
+  case 'mover':{
+   const base=child(0),over=child(1)
+   if(over==='¯'||node.getAttribute('accent')==='true')return '\\overline{'+base+'}'
+   if(over==='→')return '\\overrightarrow{'+base+'}'
+   if(over==='˜')return '\\widetilde{'+base+'}'
+   return '\\overset{'+over+'}{'+base+'}'
+  }
+  case 'mtable':{
+   const rows=children.filter(element=>element.localName.toLowerCase()==='mtr')
+   const body=rows.map(row=>Array.from(row.children).map(mathMlNodeToLatex).join(' & ')).join(' \\\\ ')
+   return '\\begin{cases}'+body+'\\end{cases}'
+  }
+  case 'mtr':
+   return children.map(mathMlNodeToLatex).join(' & ')
+  default:
+   return all()||escapeLatexText(raw.trim())
  }
+}
+function mathMLToLatex(source:string):string|null{
+ try{
+  const xml=new DOMParser().parseFromString(source,'application/xml')
+  if(xml.getElementsByTagName('parsererror').length)return null
+  const root=xml.documentElement
+  const latex=mathMlNodeToLatex(root).replace(/\s+/g,' ').trim()
+  return latex||null
+ }catch{return null}
+}
 
- // Numerator and denominator are separate positioned rows in many Word PDFs.
- const removed=new Set<TextRow>()
- const fractions:TextRow[]=[]
- for(const top of rows.slice().sort((a,b)=>b.y-a.y)){
-  if(removed.has(top))continue
-  const candidates=rows.filter(bottom=>{
-   if(bottom===top||removed.has(bottom))return false
-   const gap=top.y-bottom.y
-   if(gap<9||gap>27||Math.abs(rowCenter(top.items)-rowCenter(bottom.items))>8)return false
-   // Never use a second labelled option as a fraction denominator.
-   if(/^\s*\(?[A-Da-d]\)?[.)]/.test(bottom.text))return false
-   return (isNumericFractionRow(top.text)&&(isNumericFractionRow(bottom.text)||isMathRow(bottom.text)))||(isMathRow(top.text)&&isMathRow(bottom.text))
-  })
-  if(!candidates.length)continue
-  candidates.sort((a,b)=>
-   (Math.abs(rowCenter(top.items)-rowCenter(a.items))+Math.abs((top.y-a.y)-17))-
-   (Math.abs(rowCenter(top.items)-rowCenter(b.items))+Math.abs((top.y-b.y)-17))
-  )
-  const bottom=candidates[0]
-  const assignment=/^\s*[A-Za-z𝑋𝑌𝑍𝑊𝑉𝑁𝑇𝑀𝑥𝑦]\s*=\s*$/
-  const optionLabel=/^\s*\(?[A-Da-d]\)?[.)]?\s*$/
-  const topPrefix=top.items.filter(item=>assignment.test(item.text))
-  const bottomPrefix=bottom.items.filter(item=>assignment.test(item.text))
-  const optionPrefixes=top.items.filter(item=>optionLabel.test(item.text))
-  const prefix=[...topPrefix,...bottomPrefix].map(item=>item.text).join(' ').trim()
-  const numerator=rowText(top.items.filter(item=>!topPrefix.includes(item)&&!optionPrefixes.includes(item)))
-  const denominator=rowText(bottom.items.filter(item=>!bottomPrefix.includes(item)))
-  if(!numerator||!denominator)continue
-  const optionText=optionPrefixes.map(item=>item.text).join(' ').trim()
-  const fraction=(optionText?optionText+' ':'')+'\\('+(prefix?toLatexExpression(prefix)+' ':'')+'\\frac{'+toLatexExpression(numerator)+'}{'+toLatexExpression(denominator)+'}\\)'
-  const x0=Math.min(top.x0,bottom.x0),x1=Math.max(top.x1,bottom.x1)
-  fractions.push({y:(top.y+bottom.y)/2,items:[{text:fraction,x:x0,y:(top.y+bottom.y)/2,width:x1-x0,size:mainSize}],x0,x1,center:(x0+x1)/2,text:fraction})
-  removed.add(top);removed.add(bottom)
+function collectContentIds(node:PdfStructNode,ids:string[]){
+ for(const child of node.children??[]){
+  if(child.type==='content'){if(child.id)ids.push(child.id)}
+  else if('children' in child)collectContentIds(child,ids)
  }
-
- const finalRows=[...rows.filter(row=>!removed.has(row)),...fractions].sort((a,b)=>b.y-a.y)
- const merged:TextRow[]=[]
- for(const row of finalRows){
-  const previous=merged.find(candidate=>Math.abs(candidate.y-row.y)<=7&&Math.min(candidate.x1,row.x1)-Math.max(candidate.x0,row.x0)>=-10)
-  if(!previous){merged.push({...row,items:row.items.slice()});continue}
-  previous.items.push(...row.items)
-  previous.x0=Math.min(previous.x0,row.x0)
-  previous.x1=Math.max(previous.x1,row.x1)
-  previous.text=rowText(previous.items)
-  previous.y=(previous.y+row.y)/2
+}
+function collectFormulaMap(root:PdfStructNode|null):Map<string,FormulaRef>{
+ const result=new Map<string,FormulaRef>()
+ let nextGroup=0
+ const walk=(node:PdfStructNode)=>{
+  if(node.role==='Formula'&&node.mathML){
+   const latex=mathMLToLatex(node.mathML)
+   const ids:string[]=[]
+   collectContentIds(node,ids)
+   if(latex&&ids.length){
+    const group='formula-'+(nextGroup++)
+    ids.forEach(id=>result.set(id,{group,latex}))
+   }
+   return
+  }
+  for(const child of node.children??[])if('children' in child)walk(child)
  }
- return merged.sort((a,b)=>b.y-a.y).map(row=>row.text).filter(Boolean).join('\n')
+ if(root)walk(root)
+ return result
+}
+function skipMarkedScope(items:PdfContentItem[],start:number):FormulaScope|null{
+ let depth=1,lastTextHasEOL=false
+ for(let index=start+1;index<items.length;index++){
+  const item=items[index]
+  if('type' in item){
+   if(item.type==='beginMarkedContent'||item.type==='beginMarkedContentProps')depth++
+   else if(item.type==='endMarkedContent'){
+    depth--
+    if(depth===0)return{endIndex:index,hasEOL:lastTextHasEOL}
+   }
+  }else lastTextHasEOL=Boolean(item.hasEOL)
+ }
+ return null
+}
+function appendTextItem(line:string,item:PdfTextItem,previous:PdfTextItem|null):string{
+ const text=(item.str??'').replace(/\u00a0/g,' ').trim()
+ if(!text)return line
+ if(previous&&line&&!/\s$/.test(line)){
+  const previousX=previous.transform?.[4]??0
+  const previousRight=previousX+(previous.width??0)
+  const currentX=item.transform?.[4]??previousRight
+  const gap=currentX-previousRight
+  if(gap>Math.max(1.1,(item.height??previous.height??10)*0.12))line+=' '
+ }
+ return line+text
+}
+function plainTextFromPdfItems(items:PdfContentItem[]):string{
+ const lines:string[]=[]
+ let line='',previous:PdfTextItem|null=null
+ for(const item of items){
+  if('type' in item)continue
+  line=appendTextItem(line,item,previous)
+  if(item.hasEOL){if(line.trim())lines.push(line.trim());line='';previous=null}
+  else previous=item
+ }
+ if(line.trim())lines.push(line.trim())
+ return lines.join('\n').replace(/\n{3,}/g,'\n\n').trim()
+}
+function taggedTextFromPdfItems(items:PdfContentItem[],formulaMap:Map<string,FormulaRef>):{text:string;formulaCount:number}|null{
+ if(!formulaMap.size)return null
+ const lines:string[]=[]
+ const handledGroups=new Set<string>()
+ let line='',previous:PdfTextItem|null=null,formulaCount=0
+ const flushLine=()=>{if(line.trim())lines.push(line.trim());line='';previous=null}
+ for(let index=0;index<items.length;index++){
+  const item=items[index]
+  if('type' in item){
+   if(item.type==='beginMarkedContentProps'&&item.id){
+    const formula=formulaMap.get(item.id)
+    if(formula){
+     const scope=skipMarkedScope(items,index)
+     if(!scope)return null
+     if(!handledGroups.has(formula.group)){
+      line+=(line&&!/\s$/.test(line)?' ':'')+'\\\\('+formula.latex+'\\\\)'
+      handledGroups.add(formula.group)
+      formulaCount++
+     }
+     if(scope.hasEOL)flushLine()
+     index=scope.endIndex
+    }
+   }
+   continue
+  }
+  line=appendTextItem(line,item,previous)
+  if(item.hasEOL)flushLine()
+  else previous=item
+ }
+ flushLine()
+ const text=lines.join('\n').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim()
+ return formulaCount>0?{text,formulaCount}:null
 }
 function splitIntoQuestions(raw:string,confidence:number):ExtractedQuestion[]{
  const text=normalizeText(raw)
@@ -305,10 +365,17 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
   const pageTexts:string[]=[];let totalConfidence=0
   for(let pageNumber=1;pageNumber<=pdfDoc.numPages;pageNumber++){
    onProgress('Reading PDF page '+pageNumber+' of '+pdfDoc.numPages+'…')
-   const page=await pdfDoc.getPage(pageNumber),textContent=await page.getTextContent()
-   const items=textContent.items as PdfTextItem[]
-   const directText=reconstructPdfPageText(items).trim()
-   if(directText.length>=45){pageTexts.push(directText);totalConfidence+=0.98;continue}
+   const page=await pdfDoc.getPage(pageNumber)
+   const structuredPage=page as unknown as PdfPageWithStructure
+   const [structTree,textContent]=await Promise.all([
+    structuredPage.getStructTree().catch(()=>null),
+    structuredPage.getTextContent({enableMarkedContent:true})
+   ])
+   const items=textContent.items
+   const formulaMap=collectFormulaMap(structTree)
+   const taggedText=taggedTextFromPdfItems(items,formulaMap)
+   const directText=(taggedText?.text??plainTextFromPdfItems(items)).trim()
+   if(directText.length>=45){pageTexts.push(directText);totalConfidence+=taggedText?1:0.95;continue}
    onProgress('Scanning page '+pageNumber+' with OCR…')
    const viewport=page.getViewport({scale:1.8}),canvas=document.createElement('canvas')
    canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height)

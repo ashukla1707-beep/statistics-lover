@@ -123,46 +123,29 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
  const fileRef=useRef<File|null>(null)
  const restoringRef=useRef(false)
  const localFileKey='question-image:'+subjectId+':'+(moduleId??'')+':'+(lectureId??'')
- const sharedImportIdRef=useRef<string|null>(new URLSearchParams(window.location.search).get('sharedImportId'))
  useEffect(()=>{
   let active=true
   fileRef.current=null
   restoringRef.current=false
   setFile(null)
-  const sharedImportId=sharedImportIdRef.current
-  const clearShareId=()=>{
-   const url=new URL(window.location.href)
-   url.searchParams.delete('sharedImportId')
-   window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash)
-  }
-  const applyRestoredFile=async(restored:File,source:'shared'|'local')=>{
+  const applyRestoredFile=async(restored:File)=>{
    if(!active)return
    if(restored.size>MAX_FILE_BYTES||!isSupportedSourceFile(restored)){
     setMessage('The received file is not supported. Choose a PDF, JPG, PNG or WebP file up to 20 MB.')
     return
    }
-   if(source==='shared'){
-    try{await storeLocalFile(localFileKey,restored);await removeLocalFile('shared:'+sharedImportId).catch(()=>undefined)}catch{
-     setError('The file arrived from Android Files, but local recovery could not be saved. You can still extract it now.')
-    }
-    clearShareId()
-   }
    fileRef.current=restored
    setFile(restored)
    try{if(fileInputRef.current){const transfer=new DataTransfer();transfer.items.add(restored);fileInputRef.current.files=transfer.files}}catch{/* The File remains usable in component state if the browser blocks input restoration. */}
-   setMessage((source==='shared'?'Received from Android Files: ':'File restored from this device: ')+restored.name+'. Tap Extract questions to continue.')
+   setMessage('File restored from this device: '+restored.name+'. Tap Extract questions to continue.')
   }
   const restore=async()=>{
    if(fileRef.current||restoringRef.current)return
    restoringRef.current=true
    setFileRestoring(true)
    try{
-    if(sharedImportId){
-     const shared=await restoreLocalFile('shared:'+sharedImportId)
-     if(shared){await applyRestoredFile(shared,'shared');return}
-    }
     const restored=await restoreLocalFile(localFileKey)
-    if(restored)await applyRestoredFile(restored,'local')
+    if(restored)await applyRestoredFile(restored)
    }catch{
     if(active)setMessage('Could not restore the file from this device. Please share or choose the file again.')
    }finally{

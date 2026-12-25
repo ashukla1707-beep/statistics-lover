@@ -375,7 +375,10 @@ function parseNumberedQuestionLine(line:string):{number:number;text:string}|null
 // questions. Require at least two consecutive numbers to avoid splitting on
 // incidental numbers and formula decimals.
 function splitCompactNumberedQuestions(text:string):string{
- const pattern=/(^|\s)((?:Q(?:uestion)?\s*)?(\d{1,3})[.)])(?=\s*[\p{L}(])/giu
+ // Accept question numbers at a new visual line, or directly after a sentence
+ // boundary. Requiring punctuation before the number avoids false starts such
+ // as the "1." in "variance 1. If P(X...)".
+ const pattern=/(^|[\r\n]|[.!?][ \t]+|\]\][ \t]*[\r\n]+)((?:Q(?:uestion)?\s*)?(\d{1,3})[.):])(?=\s*[\p{L}(])/gimu
  const candidates=[...text.matchAll(pattern)].map(match=>({
   index:(match.index??0)+(match[1]?.length??0),
   number:Number(match[3]),

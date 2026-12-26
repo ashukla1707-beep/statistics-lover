@@ -15,7 +15,7 @@ function readGroup(source:string,start:number):{value:string;end:number}|null{
  const begin=++i
  let depth=1
  for(;i<source.length;i++){
-  if(source[i]==='\\\\'){i++;continue}
+  if(source[i]==='\\'){i++;continue}
   if(source[i]==='{')depth++
   else if(source[i]==='}'&&--depth===0)return{value:source.slice(begin,i),end:i+1}
  }

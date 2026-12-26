@@ -39,7 +39,7 @@ function parsePaper(source:string,selectedType:ImportType):Parsed[]{
  for(const item of commands(source,'Explanation'))if(item.args.length>=2)explanationMap.set(Number(item.args[0]),item.args[1].trim())
  const optionCommands=commands(source,'Option')
  return questions.map((item,index)=>{
-  const number=Number(item.args[0]||index+1)
+  const number=/^\\d+$/.test(item.args[0]??'')?Number(item.args[0]):index+1
   const legacyType=(item.args[1]||'').toLowerCase().replace(/[ -]/g,'_')
   const prompt=item.args.length>=3?(item.args[2]??''):(item.args[1]??'')
   const type:Kind=selectedType==='true_false'||selectedType==='single_choice'?'single_choice':selectedType

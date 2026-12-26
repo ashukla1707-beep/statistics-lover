@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
-import './math-content.css'
+import '../../styles/math-content.css'
 
 type MathPart = { kind: 'text' | 'math'; value: string; display?: boolean }
 

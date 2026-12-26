@@ -3,49 +3,83 @@ import { MathContent } from '../../components/math/MathContent'
 import { saveManagedQuestion } from './questionBankService'
 import '../../styles/bulk-latex-import.css'
 
-type Parsed = { number:number; prompt:string; options:string[]; type:'single_choice'|'multiple_choice'|'numeric'|'short_text'; answer:string|null; confidence:'review'|'ready' }
+type Kind='single_choice'|'multiple_choice'|'numeric'|'short_text'
+type Parsed={number:number;prompt:string;options:string[];type:Kind;answer:string|null;explanation:string;confidence:'review'|'ready'}
 type Props={subjectId:string;moduleId:string|null;lectureId:string|null;onSaved:()=>Promise<void>|void}
-function clean(value:string){return value.replace(/\\begin\{(?:enumerate|itemize)\}(?:\[[^\]]*\])?/g,'').replace(/\\end\{(?:enumerate|itemize)\}/g,'').trim()}
-function parsePaper(source:string):Parsed[]{
- const answers=new Map<number,string>()
- const answerSection=source.match(/(?:answer\s*key|answers)\s*:?([\s\S]*)$/i)?.[1]??''
- for(const m of answerSection.matchAll(/(?:Q(?:uestion)?\s*)?(\d+)\s*[.)\-:]\s*([A-E]|T(?:rue)?|F(?:alse)?|[-+]?\d+(?:\.\d+)?)/gi))answers.set(Number(m[1]),m[2])
- const body=source.replace(/(?:answer\s*key|answers)\s*:?([\s\S]*)$/i,'')
- const chunks=[...body.matchAll(/\\item(?:\s*\[[^\]]*\])?\s*([\s\S]*?)(?=\\item(?:\s*\[[^\]]*\])?\s*|$)/g)].map(x=>x[1].trim()).filter(Boolean)
- const fallback=chunks.length?chunks:body.split(/(?=^\s*\d+[.)]\s)/m).map(x=>x.trim()).filter(Boolean)
- return fallback.map((chunk,index)=>{
-  const number=Number(chunk.match(/^(?:Q(?:uestion)?\s*)?(\d+)[.)\s:-]*/i)?.[1]??index+1)
-  const optionMatches=[...chunk.matchAll(/\\(?:item\s*\[([A-E])\]|textbf\{([A-E])\}\.?)\s*([\s\S]*?)(?=\\(?:item\s*\[[A-E]\]|textbf\{[A-E]\})|$)/g)]
-  const options=optionMatches.map(m=>clean(m[3]).replace(/\s+/g,' ').trim()).filter(Boolean)
-  const prompt=clean(chunk.replace(/\\begin\{(?:enumerate|itemize)\}[\s\S]*?\\end\{(?:enumerate|itemize)\}/g,'')).replace(/^\d+[.)]\s*/,'').trim()
-  const isNumeric=/numerical answer|NAT|enter.*value/i.test(prompt)
-  const isTrueFalse=/true\s*\/\s*false/i.test(prompt)
-  const type:Parsed['type']=isNumeric?'numeric':isTrueFalse?'single_choice':options.length?(options.length>4?'multiple_choice':'single_choice'):'short_text'
-  return {number,prompt,options:isTrueFalse?['True','False']:options,type,answer:answers.get(number)??null,confidence:prompt.length>15?'ready':'review'}
- }).filter(q=>q.prompt.length>0)
+
+function readGroup(source:string,start:number):{value:string;end:number}|null{
+ let i=start
+ while(/\s/.test(source[i]??''))i++
+ if(source[i]!=='{')return null
+ const begin=++i
+ let depth=1
+ for(;i<source.length;i++){
+  if(source[i]==='\\\\'){i++;continue}
+  if(source[i]==='{')depth++
+  else if(source[i]==='}'&&--depth===0)return{value:source.slice(begin,i),end:i+1}
+ }
+ return null
 }
+function commands(source:string,name:string){
+ const found:{args:string[];index:number}[]=[]
+ const re=new RegExp('\\\\\\\\'+name+'\\\\s*','g')
+ let match:RegExpExecArray|null
+ while((match=re.exec(source))){
+  let cursor=re.lastIndex,args:string[]=[]
+  while(true){const group=readGroup(source,cursor);if(!group)break;args.push(group.value);cursor=group.end}
+  found.push({args,index:match.index});re.lastIndex=cursor
+ }
+ return found
+}
+function parsePaper(source:string):Parsed[]{
+ const questions=commands(source,'Question')
+ const answerMap=new Map<number,string>(),explanationMap=new Map<number,string>()
+ for(const item of commands(source,'AnswerKey'))if(item.args.length>=2)answerMap.set(Number(item.args[0]),item.args[1].trim())
+ for(const item of commands(source,'Explanation'))if(item.args.length>=2)explanationMap.set(Number(item.args[0]),item.args[1].trim())
+ const optionCommands=commands(source,'Option')
+ return questions.map((item,index)=>{
+  const number=Number(item.args[0]||index+1)
+  const rawType=(item.args[1]||'mcq').toLowerCase().replace(/[ -]/g,'_')
+  const type:Kind=rawType.includes('multiple')?'multiple_choice':rawType.includes('numeric')?'numeric':rawType.includes('descriptive')?'short_text':'single_choice'
+  const nextQuestion=questions[index+1]?.index??source.length
+  const options=optionCommands.filter(o=>o.index>item.index&&o.index<nextQuestion).map(o=>o.args[1]??'').filter(Boolean)
+  const answer=answerMap.get(number)??null
+  const isTrueFalse=/true_false|truefalse/.test(rawType)
+  const normalizedOptions=isTrueFalse?['True','False']:options
+  return{number,prompt:item.args[2]??'',options:normalizedOptions,type,answer,explanation:explanationMap.get(number)??'',confidence:(item.args[2]??'').trim().length>10?'ready':'review'}
+ }).filter(q=>q.prompt.trim().length>0)
+}
+
 export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
  const [open,setOpen]=useState(false),[source,setSource]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const parsed=useMemo(()=>parsePaper(source),[source])
+ const invalid=parsed.filter(q=>q.type==='single_choice'&&(q.options.length<2||!q.answer)&&!/^true_false/.test(q.type)||q.type==='multiple_choice'&&(q.options.length<2||!q.answer)||q.type==='numeric'&&(!q.answer||!Number.isFinite(Number(q.answer))))
  async function saveAll(){
-  if(!parsed.length)return
+  if(!parsed.length||invalid.length)return
   setBusy(true);setMessage('')
+  let saved=0
   try{
    for(const q of parsed){
-    const answerIndex=q.options.findIndex(o=>q.answer?.toUpperCase()===String.fromCharCode(65+q.options.indexOf(o)))
-    const options=q.options.map((text,position)=>({text,position,isCorrect:answerIndex===position}))
-    await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type:q.type,difficulty:'medium',source:'original',sourceLabel:'Bulk LaTeX import',sourceYear:null,prompt:q.prompt,explanation:'',marks:1,negativeMarks:0,status:'draft',options,answerText:q.type==='short_text'?'':q.answer??'',numericAnswer:q.type==='numeric'&&q.answer?Number(q.answer):null,numericTolerance:0})
+    const answerParts=(q.answer??'').split(/[;,|]/).map(x=>x.trim()).filter(Boolean)
+    const optionLetters=q.options.map((_,i)=>String.fromCharCode(65+i))
+    const correct= new Set(answerParts.map(a=>a.toUpperCase()))
+    const options=q.options.map((text,position)=>({text,position,isCorrect:correct.has(optionLetters[position])||correct.has(text.trim().toUpperCase())}))
+    const isTF=/^true_false$/.test(source.match(/\\\\Question\\\\s*\\\\{\\\\d+\\\\}\\\\s*\\\\{([^}]*)/i)?.[1]??'')
+    const type=isTF?'single_choice':q.type
+    await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type,difficulty:'medium',source:'original',sourceLabel:'Bulk LaTeX import',sourceYear:null,prompt:q.prompt,explanation:q.explanation,marks:1,negativeMarks:0,status:'draft',options,answerText:type==='short_text'?q.answer??'':'',numericAnswer:type==='numeric'?Number(q.answer):null,numericTolerance:0})
+    saved++
    }
-   setMessage(`Saved ${parsed.length} questions as drafts.`);await onSaved();setSource('')
-  }catch(e){setMessage(e instanceof Error?e.message:'Import failed. Some earlier questions may already have been saved.')}
+   setMessage(`Saved ${saved} questions as drafts.`);await onSaved();setSource('')
+  }catch(e){setMessage(`Saved ${saved} of ${parsed.length}. ${e instanceof Error?e.message:'Import failed.'}`)}
   finally{setBusy(false)}
  }
  return <section className="bulk-latex-import admin-panel">
-  <div className="admin-panel-heading"><div><span className="eyebrow">Question paper import</span><h2>Bulk LaTeX Import</h2><p>Paste one complete LaTeX paper. Questions are previewed separately and saved as drafts.</p></div><button className="button button-small" type="button" onClick={()=>setOpen(v=>!v)}>{open?'Close':'Open importer'}</button></div>
-  {open&&<><label className="form-field"><span>Complete LaTeX source</span><textarea rows={12} value={source} onChange={e=>setSource(e.target.value)} placeholder="Paste the complete paper including \begin{enumerate} ..."/></label>
-   <div className="bulk-import-summary">{parsed.length} questions detected</div>
-   {parsed.map(q=><article className="bulk-import-question" key={q.number}><div className="question-tags"><span>Q{q.number}</span><span>{q.type.replace('_',' ')}</span><span>{q.confidence==='review'?'Needs review':'Detected'}</span></div><MathContent content={q.prompt}/>{q.options.map((o,i)=><p key={i}>{String.fromCharCode(65+i)}. <MathContent content={o}/></p>)}{q.answer&&<small>Answer key detected: {q.answer}</small>}</article>)}
-   <div className="admin-form-actions"><button className="button button-small" type="button" disabled={!parsed.length||busy} onClick={()=>void saveAll()}>{busy?'Saving…':`Save ${parsed.length} as drafts`}</button></div>
+  <div className="admin-panel-heading"><div><span className="eyebrow">Question paper import</span><h2>Bulk LaTeX Import</h2><p>Paste the complete structured LaTeX paper. Each question becomes its own draft record.</p></div><button className="button button-small" type="button" onClick={()=>setOpen(v=>!v)}>{open?'Close':'Open importer'}</button></div>
+  {open&&<><label className="form-field"><span>Complete LaTeX source</span><textarea rows={14} value={source} onChange={e=>setSource(e.target.value)} placeholder="Paste the complete paper using \\Question{1}{mcq}{...} markers"/></label>
+   <div className="bulk-import-summary">{parsed.length} questions detected · {invalid.length} need correction</div>
+   {parsed.map(q=><article className="bulk-import-question" key={q.number}><div className="question-tags"><span>Q{q.number}</span><span>{q.type.replace('_',' ')}</span><span>{q.confidence==='review'?'Needs review':'Detected'}</span></div><MathContent content={q.prompt}/>{q.options.map((o,i)=><p key={i}>{String.fromCharCode(65+i)}. <MathContent content={o}/></p>)}{q.answer&&<small>Answer key: {q.answer}</small>}{q.explanation&&<small>Explanation: <MathContent content={q.explanation}/></small>}</article>)}
+   {invalid.length>0&&<p role="alert">Some questions are missing required options or answer keys. Correct the LaTeX before saving. Numerical answers must be numeric.</p>}
+   <div className="admin-form-actions"><button className="button button-small" type="button" disabled={!parsed.length||invalid.length>0||busy} onClick={()=>void saveAll()}>{busy?'Saving…':`Save ${parsed.length} as drafts`}</button></div>
    {message&&<p role="status">{message}</p>}
   </>}
  </section>

@@ -88,7 +88,7 @@ function validateQuestionInput(input:{
     if(input.status!=='draft'&&(correct<1||(input.type==='single_choice'&&correct!==1)))throw new Error(input.type==='single_choice'?'Published single-choice questions need exactly one correct option.':'Published multiple-choice questions need at least one correct option.')
   }else if(input.type==='numeric'&&input.status!=='draft'){
     if(input.numericAnswer===null||!Number.isFinite(input.numericAnswer)||!Number.isFinite(input.numericTolerance)||input.numericTolerance<0)throw new Error('Enter a valid numeric answer and non-negative tolerance.')
-  }else if(input.type==='short_text'&&!input.answerText.trim())throw new Error('Enter the expected text answer.')
+  }else if(input.type==='short_text'&&input.status!=='draft'&&!input.answerText.trim())throw new Error('Enter the expected text answer.')
   if(input.answerText.length>5000)throw new Error('Expected answer cannot exceed 5000 characters.')
 }
 

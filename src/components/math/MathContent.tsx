@@ -14,7 +14,7 @@ const MATH_DELIMITERS = [
 
 function isEscaped(value: string, index: number): boolean {
   let slashes = 0
-  for (let cursor = index - 1; cursor >= 0 && value[cursor] === '\\\\'; cursor--) slashes++
+  for (let cursor = index - 1; cursor >= 0 && value[cursor] === '\\'; cursor--) slashes++
   return slashes % 2 === 1
 }
 
@@ -68,6 +68,6 @@ export function MathContent({ content, className }: { content: string | null | u
   return <span className={['math-content', className].filter(Boolean).join(' ')}>
     {parts.map((part, index) => part.kind === 'text'
       ? <span className="math-content-text" key={index}>{part.value}</span>
-      : <span className={part.display ? 'math-content-display' : 'math-content-inline'} key={index} dangerouslySetInnerHTML={{ __html: katex.renderToString(part.value, { displayMode: Boolean(part.display), throwOnError: false, strict: 'warn', trust: false, output: 'htmlAndmathml', maxExpand: 1000, maxSize: 10 }) }} />)}
+      : <span className={part.display ? 'math-content-display' : 'math-content-inline'} key={index} dangerouslySetInnerHTML={{ __html: katex.renderToString(part.value, { displayMode: Boolean(part.display), throwOnError: false, strict: 'warn', trust: false, output: 'htmlAndMathml', maxExpand: 1000, maxSize: 10 }) }} />)}
   </span>
 }

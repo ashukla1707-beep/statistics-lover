@@ -5,19 +5,19 @@ import '../../styles/bulk-latex-import.css'
 
 type Parsed = { number:number; prompt:string; options:string[]; type:'single_choice'|'multiple_choice'|'numeric'|'short_text'; answer:string|null; confidence:'review'|'ready' }
 type Props={subjectId:string;moduleId:string|null;lectureId:string|null;onSaved:()=>Promise<void>|void}
-function clean(value:string){return value.replace(/\\\\begin\{(?:enumerate|itemize)\}(?:\[[^\]]*\])?/g,'').replace(/\\\\end\{(?:enumerate|itemize)\}/g,'').trim()}
+function clean(value:string){return value.replace(/\\begin\{(?:enumerate|itemize)\}(?:\[[^\]]*\])?/g,'').replace(/\\end\{(?:enumerate|itemize)\}/g,'').trim()}
 function parsePaper(source:string):Parsed[]{
  const answers=new Map<number,string>()
  const answerSection=source.match(/(?:answer\s*key|answers)\s*:?([\s\S]*)$/i)?.[1]??''
  for(const m of answerSection.matchAll(/(?:Q(?:uestion)?\s*)?(\d+)\s*[.)\-:]\s*([A-E]|T(?:rue)?|F(?:alse)?|[-+]?\d+(?:\.\d+)?)/gi))answers.set(Number(m[1]),m[2])
  const body=source.replace(/(?:answer\s*key|answers)\s*:?([\s\S]*)$/i,'')
- const chunks=[...body.matchAll(/\\\\item(?:\s*\[[^\]]*\])?\s*([\s\S]*?)(?=\\\\item(?:\s*\[[^\]]*\])?\s*|$)/g)].map(x=>x[1].trim()).filter(Boolean)
+ const chunks=[...body.matchAll(/\\item(?:\s*\[[^\]]*\])?\s*([\s\S]*?)(?=\\item(?:\s*\[[^\]]*\])?\s*|$)/g)].map(x=>x[1].trim()).filter(Boolean)
  const fallback=chunks.length?chunks:body.split(/(?=^\s*\d+[.)]\s)/m).map(x=>x.trim()).filter(Boolean)
  return fallback.map((chunk,index)=>{
   const number=Number(chunk.match(/^(?:Q(?:uestion)?\s*)?(\d+)[.)\s:-]*/i)?.[1]??index+1)
-  const optionMatches=[...chunk.matchAll(/\\\\(?:item\s*\[([A-E])\]|textbf\{([A-E])\}\.?)\s*([\s\S]*?)(?=\\\\(?:item\s*\[[A-E]\]|textbf\{[A-E]\})|$)/g)]
+  const optionMatches=[...chunk.matchAll(/\\(?:item\s*\[([A-E])\]|textbf\{([A-E])\}\.?)\s*([\s\S]*?)(?=\\(?:item\s*\[[A-E]\]|textbf\{[A-E]\})|$)/g)]
   const options=optionMatches.map(m=>clean(m[3]).replace(/\s+/g,' ').trim()).filter(Boolean)
-  const prompt=clean(chunk.replace(/\\\\begin\{(?:enumerate|itemize)\}[\s\S]*?\\\\end\{(?:enumerate|itemize)\}/g,'')).replace(/^\d+[.)]\s*/,'').trim()
+  const prompt=clean(chunk.replace(/\\begin\{(?:enumerate|itemize)\}[\s\S]*?\\end\{(?:enumerate|itemize)\}/g,'')).replace(/^\d+[.)]\s*/,'').trim()
   const isNumeric=/numerical answer|NAT|enter.*value/i.test(prompt)
   const isTrueFalse=/true\s*\/\s*false/i.test(prompt)
   const type:Parsed['type']=isNumeric?'numeric':isTrueFalse?'single_choice':options.length?(options.length>4?'multiple_choice':'single_choice'):'short_text'

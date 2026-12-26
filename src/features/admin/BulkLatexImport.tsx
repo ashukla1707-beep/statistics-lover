@@ -46,7 +46,7 @@ function parsePaper(source:string):Parsed[]{
   const answer=answerMap.get(number)??null
   const isTrueFalse=/true_false|truefalse/.test(rawType)
   const normalizedOptions=isTrueFalse?['True','False']:options
-  return{number,prompt:item.args[2]??'',options:normalizedOptions,type,answer,explanation:explanationMap.get(number)??'',confidence:(item.args[2]??'').trim().length>10?'ready':'review'}
+  return{number,prompt:item.args[2]??'',options:normalizedOptions,type,answer,explanation:explanationMap.get(number)??'',confidence:((item.args[2]??'').trim().length>10?'ready':'review') as 'ready'|'review'}
  }).filter(q=>q.prompt.trim().length>0)
 }
 

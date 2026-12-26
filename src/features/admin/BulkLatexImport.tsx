@@ -22,7 +22,7 @@ function readGroup(source:string,start:number):{value:string;end:number}|null{
 }
 function commands(source:string,name:string){
  const found:{args:string[];index:number}[]=[]
- const re=new RegExp('\\\\\\\\'+name+'\\\\s*','g')
+ const re=new RegExp('\\\\'+name+'\\s*','g')
  let match:RegExpExecArray|null
  while((match=re.exec(source))){
   let cursor=re.lastIndex,args:string[]=[]

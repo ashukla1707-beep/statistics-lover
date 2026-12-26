@@ -53,7 +53,7 @@ function parsePaper(source:string):Parsed[]{
 export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
  const [open,setOpen]=useState(false),[source,setSource]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const parsed=useMemo(()=>parsePaper(source),[source])
- const invalid=parsed.filter(q=>q.type==='single_choice'&&(q.options.length<2||!q.answer)&&!/^true_false/.test(q.type)||q.type==='multiple_choice'&&(q.options.length<2||!q.answer)||q.type==='numeric'&&(!q.answer||!Number.isFinite(Number(q.answer))))
+ const invalid=parsed.filter(q=>(q.type==='single_choice'||q.type==='multiple_choice')&&q.options.length<2||q.type==='numeric'&&q.answer!==null&&!Number.isFinite(Number(q.answer)))
  async function saveAll(){
   if(!parsed.length||invalid.length)return
   setBusy(true);setMessage('')
@@ -64,9 +64,9 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
     const optionLetters=q.options.map((_,i)=>String.fromCharCode(65+i))
     const correct= new Set(answerParts.map(a=>a.toUpperCase()))
     const options=q.options.map((text,position)=>({text,position,isCorrect:correct.has(optionLetters[position])||correct.has(text.trim().toUpperCase())}))
-    const isTF=/^true_false$/.test(source.match(/\\\\Question\\\\s*\\\\{\\\\d+\\\\}\\\\s*\\\\{([^}]*)/i)?.[1]??'')
-    const type=isTF?'single_choice':q.type
-    await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type,difficulty:'medium',source:'original',sourceLabel:'Bulk LaTeX import',sourceYear:null,prompt:q.prompt,explanation:q.explanation,marks:1,negativeMarks:0,status:'draft',options,answerText:type==='short_text'?q.answer??'':'',numericAnswer:type==='numeric'?Number(q.answer):null,numericTolerance:0})
+    const type=q.type
+    if(q.options.length===2&&q.options[0]==='True'&&q.options[1]==='False'&&q.answer){const value=q.answer.toLowerCase();if(value==='true'||value==='t')correct.add('A');if(value==='false'||value==='f')correct.add('B')}
+    await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type,difficulty:'medium',source:'original',sourceLabel:'Bulk LaTeX import',sourceYear:null,prompt:q.prompt,explanation:q.explanation,marks:1,negativeMarks:0,status:'draft',options,answerText:type==='short_text'?q.answer??'':'',numericAnswer:type==='numeric'&&q.answer!==null?Number(q.answer):null,numericTolerance:0})
     saved++
    }
    setMessage(`Saved ${saved} questions as drafts.`);await onSaved();setSource('')
@@ -78,7 +78,7 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
   {open&&<><label className="form-field"><span>Complete LaTeX source</span><textarea rows={14} value={source} onChange={e=>setSource(e.target.value)} placeholder="Paste the complete paper using \\Question{1}{mcq}{...} markers"/></label>
    <div className="bulk-import-summary">{parsed.length} questions detected · {invalid.length} need correction</div>
    {parsed.map(q=><article className="bulk-import-question" key={q.number}><div className="question-tags"><span>Q{q.number}</span><span>{q.type.replace('_',' ')}</span><span>{q.confidence==='review'?'Needs review':'Detected'}</span></div><MathContent content={q.prompt}/>{q.options.map((o,i)=><p key={i}>{String.fromCharCode(65+i)}. <MathContent content={o}/></p>)}{q.answer&&<small>Answer key: {q.answer}</small>}{q.explanation&&<small>Explanation: <MathContent content={q.explanation}/></small>}</article>)}
-   {invalid.length>0&&<p role="alert">Some questions are missing required options or answer keys. Correct the LaTeX before saving. Numerical answers must be numeric.</p>}
+   {invalid.length>0&&<p role="alert">Choice questions need at least two options. Numerical answer keys, when supplied, must be numeric. Missing answer keys remain blank for review.</p>}
    <div className="admin-form-actions"><button className="button button-small" type="button" disabled={!parsed.length||invalid.length>0||busy} onClick={()=>void saveAll()}>{busy?'Saving…':`Save ${parsed.length} as drafts`}</button></div>
    {message&&<p role="status">{message}</p>}
   </>}

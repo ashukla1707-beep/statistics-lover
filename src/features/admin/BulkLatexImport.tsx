@@ -40,7 +40,6 @@ function parsePaper(source:string,selectedType:ImportType):Parsed[]{
  const optionCommands=commands(source,'Option')
  return questions.map((item,index)=>{
   const number=/^\\d+$/.test(item.args[0]??'')?Number(item.args[0]):index+1
-  const legacyType=(item.args[1]||'').toLowerCase().replace(/[ -]/g,'_')
   const prompt=item.args.length>=3?(item.args[2]??''):(item.args[1]??'')
   const type:Kind=selectedType==='true_false'||selectedType==='single_choice'?'single_choice':selectedType
   const nextQuestion=questions[index+1]?.index??source.length

@@ -47,7 +47,8 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
     setError(null);setNotice(null);setSaving(true)
     try{
       const subjectIds=[...new Set(test.sections.map(section=>section.subjectId))]
-      const loaded=await Promise.all(subjectIds.map(async id=>({id,questions:await listManagedQuestions(id)})))
+      const allQuestions=await listManagedQuestions()
+      const loaded=subjectIds.map(id=>({id,questions:allQuestions}))
       const printBanks=Object.fromEntries(loaded.map(row=>[row.id,row.questions])) as Record<string,ManagedQuestion[]>
       const missing=test.sections.flatMap(section=>section.questions.filter(placement=>!placement.testOnlyQuestion&&!(printBanks[section.subjectId]??[]).some(question=>question.id===placement.questionId)))
       if(missing.length)throw new Error('Some questions or answer keys are unavailable. Check that the test questions still exist in the Question Bank.')

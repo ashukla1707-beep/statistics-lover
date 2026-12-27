@@ -51,7 +51,7 @@ function parsePaper(source:string,selectedType:ImportType):Parsed[]{
 }
 
 export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
- const [open,setOpen]=useState(false),[source,setSource]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
+ const [open,setOpen]=useState(true),[source,setSource]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const [selectedType,setSelectedType]=useState<ImportType>('single_choice')
  const parsed=useMemo(()=>parsePaper(source,selectedType),[source,selectedType])
  const invalid=parsed.filter(q=>(q.type==='single_choice'||q.type==='multiple_choice')&&q.options.length<2||q.type==='numeric'&&q.answer!==null&&!Number.isFinite(Number(q.answer)))

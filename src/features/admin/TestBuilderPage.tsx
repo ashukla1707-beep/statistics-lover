@@ -57,8 +57,9 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
 
   async function ensureBank(subjectId:string){
     if(!subjectId||banks[subjectId])return
-    const rows=await listManagedQuestions(subjectId)
-    setBanks((current)=>({...current,[subjectId]:rows.filter((q)=>q.status!=='archived')}))
+    const rows=await listManagedQuestions()
+    const reusable=rows.filter((q)=>q.status!=='archived')
+    setBanks((current)=>({...current,[subjectId]:reusable}))
   }
   async function refresh(id=batchId){setTests(id?await listManagedTests(id):[])}
   async function chooseBatch(id:string,known=batches){

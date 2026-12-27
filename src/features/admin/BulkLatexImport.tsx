@@ -6,7 +6,7 @@ import '../../styles/bulk-latex-import.css'
 type Kind='single_choice'|'multiple_choice'|'numeric'|'short_text'
 type ImportType=Kind|'true_false'
 type Parsed={number:number;prompt:string;options:string[];type:Kind;answer:string|null;explanation:string;confidence:'review'|'ready'}
-type Props={subjectId:string;moduleId:string|null;lectureId:string|null;onSaved:()=>Promise<void>|void}
+type Props={subjectId:string|null;moduleId:string|null;lectureId:string|null;onSaved:()=>Promise<void>|void}
 
 function readGroup(source:string,start:number):{value:string;end:number}|null{
  let i=start

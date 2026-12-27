@@ -16,6 +16,11 @@ export interface ManagedQuestion{
   subjectId:string|null
   moduleId:string|null
   lectureId:string|null
+  originCourseTitle:string|null
+  originBatchTitle:string|null
+  originSubjectTitle:string|null
+  originModuleTitle:string|null
+  originLectureTitle:string|null
   type:AssessmentQuestionType
   difficulty:AssessmentDifficulty
   source:AssessmentQuestionSource
@@ -33,14 +38,14 @@ export interface ManagedQuestion{
 }
 
 type QuestionRow={
-  id:string;subject_id:string|null;module_id:string|null;lecture_id:string|null;question_type:AssessmentQuestionType
+  id:string;subject_id:string|null;module_id:string|null;lecture_id:string|null;origin_course_title:string|null;origin_batch_title:string|null;origin_subject_title:string|null;origin_module_title:string|null;origin_lecture_title:string|null;question_type:AssessmentQuestionType
   difficulty:AssessmentDifficulty;source_type:AssessmentQuestionSource;source_label:string|null;source_year:number|null
   prompt:string;explanation:string|null;default_marks:number;default_negative_marks:number;status:AssessmentQuestionStatus
 }
 type OptionRow={id:string;question_id:string;option_text:string;position:number;is_correct:boolean}
 type KeyRow={question_id:string;answer_text:string|null;numeric_answer:number|null;numeric_tolerance:number}
 
-const questionColumns='id,subject_id,module_id,lecture_id,question_type,difficulty,source_type,source_label,source_year,prompt,explanation,default_marks,default_negative_marks,status'
+const questionColumns='id,subject_id,module_id,lecture_id,origin_course_title,origin_batch_title,origin_subject_title,origin_module_title,origin_lecture_title,question_type,difficulty,source_type,source_label,source_year,prompt,explanation,default_marks,default_negative_marks,status'
 
 export async function listManagedQuestions(subjectId?:string|null):Promise<ManagedQuestion[]>{
   const client=requireSupabase()
@@ -66,7 +71,7 @@ export async function listManagedQuestions(subjectId?:string|null):Promise<Manag
   return questions.map((q)=>{
     const key=keyMap.get(q.id)
     return{
-      id:q.id,subjectId:q.subject_id,moduleId:q.module_id,lectureId:q.lecture_id,type:q.question_type,difficulty:q.difficulty,
+      id:q.id,subjectId:q.subject_id,moduleId:q.module_id,lectureId:q.lecture_id,originCourseTitle:q.origin_course_title,originBatchTitle:q.origin_batch_title,originSubjectTitle:q.origin_subject_title,originModuleTitle:q.origin_module_title,originLectureTitle:q.origin_lecture_title,type:q.question_type,difficulty:q.difficulty,
       source:q.source_type,sourceLabel:q.source_label,sourceYear:q.source_year,prompt:q.prompt,explanation:q.explanation,
       marks:q.default_marks,negativeMarks:q.default_negative_marks,status:q.status,options:optionMap.get(q.id)??[],
       answerText:key?.answer_text??'',numericAnswer:key?.numeric_answer??null,numericTolerance:key?.numeric_tolerance??0,

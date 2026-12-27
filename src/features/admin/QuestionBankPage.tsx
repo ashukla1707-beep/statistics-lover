@@ -77,8 +77,8 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
         if(!batch){setLoading(false);return}
         setBatchId(batch.id)
         const subjectRows=await listManagedSubjects(batch.id);if(!active)return;setSubjects(subjectRows)
-        const subject=subjectRows.find(x=>x.id===saved.subjectId)??subjectRows[0]
-        if(!subject){setLoading(false);return}
+        const subject=saved.subjectId?subjectRows.find(x=>x.id===saved.subjectId)??subjectRows[0]:null
+        if(!subject){setSubjectId('');setModuleId('');setLectureId('');setModules([]);setLectures([]);setQuestions(await listManagedQuestions());if(active)setLoading(false);return}
         setSubjectId(subject.id)
         const [moduleRows,questionRows]=await Promise.all([listManagedModules(subject.id),listManagedQuestions(subject.id)])
         if(!active)return
@@ -164,7 +164,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
     </div>
     {subjectId&&identity?.userId&&identity.roles.some((role)=>['teacher','content_manager','admin','owner'].includes(role))&&<BulkLatexImport subjectId={subjectId} moduleId={moduleId||null} lectureId={lectureId||null} onSaved={()=>refresh(subjectId)}/>}
     <section className="admin-panel question-list-panel"><div className="admin-panel-heading compact"><div><span>{visible.length} questions</span><h2>{subjectId?(subjects.find((x)=>x.id===subjectId)?.title??'Question Bank'):'All reusable questions'}</h2></div><button className="admin-icon-button" disabled={loading} onClick={()=>setForm(blankForm(subjectId||null,subjectId?moduleId||null:null,subjectId?lectureId||null:null))}>+</button></div>
-      {<CollectionToolbar query={questionQuery} onQueryChange={setQuestionQuery} placeholder="Search question, explanation or PYQ source" shown={visible.length} total={questions.length}/>
+      <CollectionToolbar query={questionQuery} onQueryChange={setQuestionQuery} placeholder="Search question, explanation or PYQ source" shown={visible.length} total={questions.length}/>
       {subjectId&&<div className="question-reuse-toolbar"><label className="form-field"><span>Copy questions to another batch</span><select value={copyTargetSubjectId} onChange={(e)=>setCopyTargetSubjectId(e.target.value)}><option value="">Choose destination subject</option>{reusableSubjects.filter((x)=>x.id!==subjectId).map((x)=><option key={x.id} value={x.id}>{x.label}</option>)}</select></label><small>Copies keep the original question and its answer data unchanged.</small></div>}
       {!visible.length&&<p className="admin-empty">No matching questions yet. Create a question here; it will remain available even if its original course or batch is removed.</p>}
       <div className="question-bank-list">{questionPager.pageItems.map((q)=><article className="question-bank-row" key={q.id}><div><div className="question-tags"><span>{humanize(q.type)}</span><span>{humanize(q.difficulty)}</span><span>{q.source==='pyq'?`PYQ ${q.sourceYear??''}`:'Original'}</span><span>{q.marks} mark{q.marks===1?'':'s'}</span></div><strong><MathContent content={q.prompt}/></strong>

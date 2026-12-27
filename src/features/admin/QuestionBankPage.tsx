@@ -4,7 +4,6 @@ import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
 import { MathContent } from '../../components/math/MathContent'
-import { QuestionImageImport } from './QuestionImageImport'
 import { BulkLatexImport } from './BulkLatexImport'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import { listManagedLectures, listManagedModules, listManagedSubjects, type ManagedLecture, type ManagedModule, type ManagedSubject } from './contentAdminService'
@@ -164,7 +163,6 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
       <label className="form-field"><span>Source</span><select value={sourceFilter} onChange={(e)=>setSourceFilter(e.target.value as 'all'|AssessmentQuestionSource)}><option value="all">All sources</option><option value="original">Original</option><option value="pyq">PYQ</option></select></label>
     </div>
     {subjectId&&identity?.userId&&identity.roles.some((role)=>['teacher','content_manager','admin','owner'].includes(role))&&<BulkLatexImport subjectId={subjectId} moduleId={moduleId||null} lectureId={lectureId||null} onSaved={()=>refresh(subjectId)}/>}
-    {subjectId&&identity?.userId&&identity.roles.some((role)=>['teacher','content_manager','admin','owner'].includes(role))&&<QuestionImageImport subjectId={subjectId} moduleId={moduleId||null} lectureId={lectureId||null} onSaved={()=>refresh(subjectId)}/>}
     <section className="admin-panel question-list-panel"><div className="admin-panel-heading compact"><div><span>{visible.length} questions</span><h2>{subjects.find((x)=>x.id===subjectId)?.title??'Select subject'}</h2></div><button className="admin-icon-button" disabled={!subjectId} onClick={()=>setForm(blankForm(subjectId,moduleId||null,lectureId||null))}>+</button></div>
       {subjectId&&<CollectionToolbar query={questionQuery} onQueryChange={setQuestionQuery} placeholder="Search question, explanation or PYQ source" shown={visible.length} total={questions.length}/>}
       {subjectId&&<div className="question-reuse-toolbar"><label className="form-field"><span>Copy questions to another batch</span><select value={copyTargetSubjectId} onChange={(e)=>setCopyTargetSubjectId(e.target.value)}><option value="">Choose destination subject</option>{reusableSubjects.filter((x)=>x.id!==subjectId).map((x)=><option key={x.id} value={x.id}>{x.label}</option>)}</select></label><small>Copies keep the original question and its answer data unchanged.</small></div>}

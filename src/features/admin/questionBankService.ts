@@ -13,7 +13,7 @@ export interface ManagedQuestionOption{
 }
 export interface ManagedQuestion{
   id:string
-  subjectId:string
+  subjectId:string|null
   moduleId:string|null
   lectureId:string|null
   type:AssessmentQuestionType
@@ -33,7 +33,7 @@ export interface ManagedQuestion{
 }
 
 type QuestionRow={
-  id:string;subject_id:string;module_id:string|null;lecture_id:string|null;question_type:AssessmentQuestionType
+  id:string;subject_id:string|null;module_id:string|null;lecture_id:string|null;question_type:AssessmentQuestionType
   difficulty:AssessmentDifficulty;source_type:AssessmentQuestionSource;source_label:string|null;source_year:number|null
   prompt:string;explanation:string|null;default_marks:number;default_negative_marks:number;status:AssessmentQuestionStatus
 }
@@ -42,9 +42,12 @@ type KeyRow={question_id:string;answer_text:string|null;numeric_answer:number|nu
 
 const questionColumns='id,subject_id,module_id,lecture_id,question_type,difficulty,source_type,source_label,source_year,prompt,explanation,default_marks,default_negative_marks,status'
 
-export async function listManagedQuestions(subjectId:string):Promise<ManagedQuestion[]>{
+export async function listManagedQuestions(subjectId?:string|null):Promise<ManagedQuestion[]>{
   const client=requireSupabase()
-  const {data,error}=await client.from('assessment_questions').select(questionColumns).eq('subject_id',subjectId).order('created_at',{ascending:false})
+  let query=client.from('assessment_questions').select(questionColumns)
+  if(subjectId)query=query.eq('subject_id',subjectId)
+  else if(subjectId===null)query=query.is('subject_id',null)
+  const {data,error}=await query.order('created_at',{ascending:false})
   if(error)throw error
   const questions=(data??[]) as QuestionRow[]
   if(!questions.length)return[]
@@ -72,11 +75,11 @@ export async function listManagedQuestions(subjectId:string):Promise<ManagedQues
 }
 
 function validateQuestionInput(input:{
-  subjectId:string;type:AssessmentQuestionType;status:AssessmentQuestionStatus;source:AssessmentQuestionSource;sourceLabel:string;sourceYear:number|null;
+  subjectId:string|null;type:AssessmentQuestionType;status:AssessmentQuestionStatus;source:AssessmentQuestionSource;sourceLabel:string;sourceYear:number|null;
   prompt:string;explanation:string;marks:number;negativeMarks:number;options:Array<{text:string;position:number;isCorrect:boolean}>;
   answerText:string;numericAnswer:number|null;numericTolerance:number
 }){
-  if(!input.subjectId)throw new Error('Select a subject for this question.')
+  if(input.subjectId===null&&(input.moduleId||input.lectureId))throw new Error('Library questions cannot be assigned to a module or lecture.')
   if(input.prompt.trim().length<2||input.prompt.length>10000)throw new Error('Question must contain between 2 and 10000 characters.')
   if(input.explanation.length>12000)throw new Error('Explanation cannot exceed 12000 characters.')
   if(!Number.isFinite(input.marks)||input.marks<=0||!Number.isFinite(input.negativeMarks)||input.negativeMarks<0||input.negativeMarks>input.marks)throw new Error('Marks must be positive and negative marks cannot exceed the marks.')
@@ -93,7 +96,7 @@ function validateQuestionInput(input:{
 }
 
 export async function saveManagedQuestion(input:{
-  id:string|null;subjectId:string;moduleId:string|null;lectureId:string|null;type:AssessmentQuestionType
+  id:string|null;subjectId:string|null;moduleId:string|null;lectureId:string|null;type:AssessmentQuestionType
   difficulty:AssessmentDifficulty;source:AssessmentQuestionSource;sourceLabel:string;sourceYear:number|null
   prompt:string;explanation:string;marks:number;negativeMarks:number;status:AssessmentQuestionStatus
   options:Array<{text:string;position:number;isCorrect:boolean}>;answerText:string;numericAnswer:number|null;numericTolerance:number

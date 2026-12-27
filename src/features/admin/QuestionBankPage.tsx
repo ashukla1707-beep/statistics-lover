@@ -11,7 +11,7 @@ import { deleteManagedQuestion, listManagedQuestions, saveManagedQuestion, type 
 
 type OptionDraft={text:string;isCorrect:boolean}
 type FormState={
-  id:string|null;subjectId:string;moduleId:string|null;lectureId:string|null;type:AssessmentQuestionType;difficulty:AssessmentDifficulty
+  id:string|null;subjectId:string|null;moduleId:string|null;lectureId:string|null;type:AssessmentQuestionType;difficulty:AssessmentDifficulty
   source:AssessmentQuestionSource;sourceLabel:string;sourceYear:string;prompt:string;explanation:string;marks:string;negativeMarks:string
   status:AssessmentQuestionStatus;options:OptionDraft[];answerText:string;numericAnswer:string;numericTolerance:string
 }
@@ -21,7 +21,7 @@ const statuses:AssessmentQuestionStatus[]=['draft','published','archived']
 const humanize=(v:string)=>v.replaceAll('_',' ').replace(/\b\w/g,(l)=>l.toUpperCase())
 const errorMessage=(e:unknown)=>e instanceof Error?e.message:'Something went wrong.'
 
-function blankForm(subjectId:string,moduleId:string|null,lectureId:string|null):FormState{
+function blankForm(subjectId:string|null,moduleId:string|null,lectureId:string|null):FormState{
   return{id:null,subjectId,moduleId,lectureId,type:'single_choice',difficulty:'medium',source:'original',sourceLabel:'',sourceYear:'',prompt:'',explanation:'',marks:'1',negativeMarks:'0',status:'draft',
     options:[{text:'',isCorrect:true},{text:'',isCorrect:false},{text:'',isCorrect:false},{text:'',isCorrect:false}],answerText:'',numericAnswer:'',numericTolerance:'0'}
 }
@@ -48,10 +48,10 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
   const visible=useMemo(()=>{const query=questionQuery.trim().toLowerCase();return questions.filter((q)=>(!moduleId||q.moduleId===moduleId||q.moduleId===null)&&(!lectureId||q.lectureId===lectureId||q.lectureId===null)&&(typeFilter==='all'||q.type===typeFilter)&&(sourceFilter==='all'||q.source===sourceFilter)&&(!query||[q.prompt,q.explanation??'',q.sourceLabel??'',q.sourceYear?.toString()??''].some((value)=>value.toLowerCase().includes(query))))},[questions,moduleId,lectureId,typeFilter,sourceFilter,questionQuery])
   const questionPager=useCollectionPagination(visible,20,`${subjectId}|${moduleId}|${lectureId}|${typeFilter}|${sourceFilter}|${questionQuery}`)
 
-  async function refresh(id=subjectId){setQuestions(id?await listManagedQuestions(id):[])}
+  async function refresh(id=subjectId){setQuestions(await listManagedQuestions(id||undefined))}
   async function chooseLecture(id:string,known=lectures){setLectures(known);setLectureId(id);setForm(null)}
   async function chooseModule(id:string,known=modules){setModules(known);setModuleId(id);setLectureId('');setForm(null);if(!id){setLectures([]);return}const rows=await listManagedLectures(id);setLectures(rows)}
-  async function chooseSubject(id:string,known=subjects){setSubjects(known);setSubjectId(id);setModuleId('');setLectureId('');setLectures([]);setForm(null);if(!id){setModules([]);setQuestions([]);return}const [m,q]=await Promise.all([listManagedModules(id),listManagedQuestions(id)]);setModules(m);setQuestions(q)}
+  async function chooseSubject(id:string,known=subjects){setSubjects(known);setSubjectId(id);setModuleId('');setLectureId('');setLectures([]);setForm(null);if(!id){setModules([]);setQuestions(await listManagedQuestions());return}const [m,q]=await Promise.all([listManagedModules(id),listManagedQuestions(id)]);setModules(m);setQuestions(q)}
   async function chooseBatch(id:string,known=batches){setBatches(known);setBatchId(id);setSubjectId('');setModuleId('');setLectureId('');setModules([]);setLectures([]);setQuestions([]);setForm(null);if(!id){setSubjects([]);return}const rows=await listManagedSubjects(id);setSubjects(rows);if(rows[0])await chooseSubject(rows[0].id,rows)}
   async function chooseCourse(id:string,known=courses){setCourses(known);setCourseId(id);setBatchId('');setSubjectId('');setModuleId('');setLectureId('');setSubjects([]);setModules([]);setLectures([]);setQuestions([]);setForm(null);if(!id){setBatches([]);return}const rows=await listManagedBatches(id);setBatches(rows);if(rows[0])await chooseBatch(rows[0].id,rows)}
 
@@ -132,10 +132,10 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
     setSaving(true);setError(null);setNotice(null)
     try{
       const options=form.options.map((o,index)=>({text:o.text.trim(),position:index,isCorrect:o.isCorrect})).filter((o)=>o.text)
-      await saveManagedQuestion({id:form.id,subjectId:form.subjectId,moduleId:form.moduleId,lectureId:form.lectureId,type:form.type,difficulty:form.difficulty,source:form.source,
+      await saveManagedQuestion({id:form.id,subjectId:form.subjectId||null,moduleId:form.subjectId?form.moduleId:null,lectureId:form.lectureId,type:form.type,difficulty:form.difficulty,source:form.source,
         sourceLabel:form.sourceLabel,sourceYear:form.sourceYear?Number(form.sourceYear):null,prompt:form.prompt,explanation:form.explanation,marks:Number(form.marks),negativeMarks:Number(form.negativeMarks),
         status:form.status,options,answerText:form.answerText,numericAnswer:form.numericAnswer===''?null:Number(form.numericAnswer),numericTolerance:Number(form.numericTolerance||0)})
-      await refresh(form.subjectId);setForm(null);setNotice('Question saved and answer shape validated.')
+      await refresh(form.subjectId||undefined);setForm(null);setNotice('Question saved and answer shape validated.')
     }catch(e){setError(errorMessage(e))}finally{setSaving(false)}
   }
   async function copyQuestionToSubject(q:ManagedQuestion){
@@ -147,7 +147,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
       setNotice('Question copied with its options, answer key and explanation. The original remains in the library.')
     }catch(e){setError(errorMessage(e))}finally{setCopyingQuestionId(null)}
   }
-  async function remove(q:ManagedQuestion){if(!canDelete||!window.confirm('Delete this question from the bank?'))return;setSaving(true);try{await deleteManagedQuestion(q.id);await refresh(q.subjectId);setNotice('Question deleted.')}catch(e){setError(errorMessage(e))}finally{setSaving(false)}}
+  async function remove(q:ManagedQuestion){if(!canDelete||!window.confirm('Delete this question from the bank? This cannot be undone.'))return;setSaving(true);try{await deleteManagedQuestion(q.id);await refresh(subjectId||undefined);setNotice('Question deleted.')}catch(e){setError(errorMessage(e))}finally{setSaving(false)}}
 
   return <section className="admin-page question-bank-page"><div className="container admin-shell">
     {teacherMode?<div className="teacher-mode-nav"><BackLink to="/teacher">Teacher workspace</BackLink><span>Subject-scoped access</span></div>:<AdminSubnav active="questions"/>}
@@ -156,24 +156,24 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
     <div className="question-context-grid">
       <label className="form-field"><span>Course</span><select value={courseId} disabled={loading||!courses.length} onChange={(e)=>void chooseCourse(e.target.value)}>{courses.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
       <label className="form-field"><span>Batch</span><select value={batchId} disabled={!batches.length} onChange={(e)=>void chooseBatch(e.target.value)}>{batches.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
-      <label className="form-field"><span>Subject</span><select value={subjectId} disabled={!subjects.length} onChange={(e)=>void chooseSubject(e.target.value)}>{subjects.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
+      <label className="form-field"><span>Question library</span><select value={subjectId} onChange={(e)=>void chooseSubject(e.target.value)}><option value="">All reusable questions (independent of batches)</option>{subjects.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
       <label className="form-field"><span>Module filter</span><select value={moduleId} disabled={!modules.length} onChange={(e)=>void chooseModule(e.target.value)}><option value="">All modules</option>{modules.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
       <label className="form-field"><span>Lecture filter</span><select value={lectureId} disabled={!moduleId||!lectures.length} onChange={(e)=>void chooseLecture(e.target.value)}><option value="">All lectures</option>{lectures.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
       <label className="form-field"><span>Type</span><select value={typeFilter} onChange={(e)=>setTypeFilter(e.target.value as 'all'|AssessmentQuestionType)}><option value="all">All types</option>{types.map((x)=><option key={x} value={x}>{humanize(x)}</option>)}</select></label>
       <label className="form-field"><span>Source</span><select value={sourceFilter} onChange={(e)=>setSourceFilter(e.target.value as 'all'|AssessmentQuestionSource)}><option value="all">All sources</option><option value="original">Original</option><option value="pyq">PYQ</option></select></label>
     </div>
     {subjectId&&identity?.userId&&identity.roles.some((role)=>['teacher','content_manager','admin','owner'].includes(role))&&<BulkLatexImport subjectId={subjectId} moduleId={moduleId||null} lectureId={lectureId||null} onSaved={()=>refresh(subjectId)}/>}
-    <section className="admin-panel question-list-panel"><div className="admin-panel-heading compact"><div><span>{visible.length} questions</span><h2>{subjects.find((x)=>x.id===subjectId)?.title??'Select subject'}</h2></div><button className="admin-icon-button" disabled={!subjectId} onClick={()=>setForm(blankForm(subjectId,moduleId||null,lectureId||null))}>+</button></div>
-      {subjectId&&<CollectionToolbar query={questionQuery} onQueryChange={setQuestionQuery} placeholder="Search question, explanation or PYQ source" shown={visible.length} total={questions.length}/>}
+    <section className="admin-panel question-list-panel"><div className="admin-panel-heading compact"><div><span>{visible.length} questions</span><h2>{subjectId?(subjects.find((x)=>x.id===subjectId)?.title??'Question Bank'):'All reusable questions'}</h2></div><button className="admin-icon-button" disabled={loading} onClick={()=>setForm(blankForm(subjectId||null,subjectId?moduleId||null:null,subjectId?lectureId||null:null))}>+</button></div>
+      {<CollectionToolbar query={questionQuery} onQueryChange={setQuestionQuery} placeholder="Search question, explanation or PYQ source" shown={visible.length} total={questions.length}/>
       {subjectId&&<div className="question-reuse-toolbar"><label className="form-field"><span>Copy questions to another batch</span><select value={copyTargetSubjectId} onChange={(e)=>setCopyTargetSubjectId(e.target.value)}><option value="">Choose destination subject</option>{reusableSubjects.filter((x)=>x.id!==subjectId).map((x)=><option key={x.id} value={x.id}>{x.label}</option>)}</select></label><small>Copies keep the original question and its answer data unchanged.</small></div>}
-      {!subjectId&&<p className="admin-empty">Select a subject to open its question bank.</p>}{subjectId&&!visible.length&&<p className="admin-empty">No matching questions yet.</p>}
+      {!visible.length&&<p className="admin-empty">No matching questions yet. Create a question here; it will remain available even if its original course or batch is removed.</p>}
       <div className="question-bank-list">{questionPager.pageItems.map((q)=><article className="question-bank-row" key={q.id}><div><div className="question-tags"><span>{humanize(q.type)}</span><span>{humanize(q.difficulty)}</span><span>{q.source==='pyq'?`PYQ ${q.sourceYear??''}`:'Original'}</span><span>{q.marks} mark{q.marks===1?'':'s'}</span></div><strong><MathContent content={q.prompt}/></strong>
           {(q.type==='single_choice'||q.type==='multiple_choice')&&q.options.length>0&&<ol className="question-bank-options" type="A">{q.options.map((option)=><li key={option.id}><MathContent content={option.text}/>{option.isCorrect&&<span className="question-bank-correct-answer"> · Correct answer</span>}</li>)}</ol>}
           {(q.type==='single_choice'||q.type==='multiple_choice')&&q.options.length===0&&<small className="question-bank-options-empty">No options saved for this question.</small>}
           {q.type==='numeric'&&q.numericAnswer!==null&&<small className="question-bank-answer"><strong>Correct answer:</strong> <MathContent content={String(q.numericAnswer)}/>{q.numericTolerance>0?` (±${q.numericTolerance})`:''}</small>}
           {q.type==='short_text'&&q.answerText&&<div className="question-bank-answer"><strong>Expected answer:</strong> <MathContent content={q.answerText}/></div>}
           {q.explanation&&<div className="question-bank-explanation"><strong>Explanation:</strong> <MathContent content={q.explanation}/></div>}
-          <small>{humanize(q.status)}{q.negativeMarks>0?` · -${q.negativeMarks} negative`:''}</small></div><div className="lecture-admin-actions"><button className="admin-text-button" onClick={()=>setForm(fromQuestion(q))}>Edit</button><button className="admin-text-button" disabled={!copyTargetSubjectId||copyingQuestionId!==null} onClick={()=>void copyQuestionToSubject(q)}>{copyingQuestionId===q.id?'Copying…':'Copy to batch'}</button>{canDelete&&<button className="admin-danger-button" disabled={saving} onClick={()=>void remove(q)}>Delete</button>}</div></article>)}</div>
+          <small>{q.subjectId?humanize(q.status):'Reusable library'}{q.negativeMarks>0?` · -${q.negativeMarks} negative`:''}</small></div><div className="lecture-admin-actions"><button className="admin-text-button" onClick={()=>setForm(fromQuestion(q))}>Edit</button><button className="admin-text-button" disabled={!copyTargetSubjectId||copyingQuestionId!==null} onClick={()=>void copyQuestionToSubject(q)}>{copyingQuestionId===q.id?'Copying…':'Copy to batch'}</button>{canDelete&&<button className="admin-danger-button" disabled={saving} onClick={()=>void remove(q)}>Delete</button>}</div></article>)}</div>
       <CollectionPager page={questionPager.page} totalPages={questionPager.totalPages} pageSize={questionPager.pageSize} totalItems={visible.length} onPageChange={questionPager.setPage} onPageSizeChange={questionPager.setPageSize}/>
     </section>
     {form&&<section className="admin-panel question-editor"><form className="admin-form" onSubmit={save}>

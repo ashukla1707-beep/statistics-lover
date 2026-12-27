@@ -75,7 +75,7 @@ export async function listManagedQuestions(subjectId?:string|null):Promise<Manag
 }
 
 function validateQuestionInput(input:{
-  subjectId:string|null;type:AssessmentQuestionType;status:AssessmentQuestionStatus;source:AssessmentQuestionSource;sourceLabel:string;sourceYear:number|null;
+  subjectId:string|null;moduleId:string|null;lectureId:string|null;type:AssessmentQuestionType;status:AssessmentQuestionStatus;source:AssessmentQuestionSource;sourceLabel:string;sourceYear:number|null;
   prompt:string;explanation:string;marks:number;negativeMarks:number;options:Array<{text:string;position:number;isCorrect:boolean}>;
   answerText:string;numericAnswer:number|null;numericTolerance:number
 }){

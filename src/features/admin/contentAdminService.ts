@@ -159,6 +159,17 @@ function mapLecture(row: LectureRow): ManagedLecture {
   }
 }
 
+
+export async function listAllManagedSubjects(): Promise<ManagedSubject[]> {
+  const client = requireSupabase()
+  const { data, error } = await client
+    .from('subjects')
+    .select(subjectColumns)
+    .order('title')
+  if (error) throw error
+  return ((data ?? []) as SubjectRow[]).map(mapSubject)
+}
+
 export async function listManagedSubjects(batchId: string): Promise<ManagedSubject[]> {
   const client = requireSupabase()
   const { data, error } = await client

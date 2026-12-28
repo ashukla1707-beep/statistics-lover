@@ -49,6 +49,12 @@ begin
  if (select status from public.commerce_orders where id=result_id)<>'paid' then raise exception 'Partial refund must preserve paid order'; end if;
  perform public.record_processed_commerce_refund(result_id,'razorpay','refund:part-1:processed','rfnd_part_1','pay_refund_test',4000,'INR','{"test":"replay"}'::jsonb);
  if (select count(*) from public.commerce_refunds where order_id=result_id)<>1 then raise exception 'Duplicate refund event was stored'; end if;
+ begin
+  perform public.record_processed_commerce_refund(result_id,'razorpay','refund:part-1:processed','rfnd_part_1','pay_refund_test',3999,'INR','{"test":"mismatched replay"}'::jsonb);
+  raise exception 'Mismatched duplicate refund event was accepted';
+ exception when others then
+  if sqlerrm not like '%already used with different refund details%' then raise; end if;
+ end;
  perform public.record_processed_commerce_refund(result_id,'razorpay','refund:part-2:processed','rfnd_part_2','pay_refund_test',6000,'INR','{"test":true}'::jsonb);
  if (select status from public.commerce_orders where id=result_id)<>'refunded' then raise exception 'Full refund did not update order'; end if;
  if not exists(select 1 from public.enrollments where student_id=current_setting('refund_test.student')::uuid and batch_id=current_setting('refund_test.batch')::uuid and status='cancelled' and source='payment:razorpay') then

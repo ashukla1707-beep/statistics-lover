@@ -1738,3 +1738,19 @@ At the latest verified handoff on **2026-10-04**:
   4. Check current Vercel deployment limits/status. The previously observed Vercel rate-limit failure was specific to the then-current commit/time; re-check rather than assuming the limit remains exhausted.
   5. Use the previously established Vercel production release approach only after verifying the target commit and obtaining the owner's explicit go-ahead for the production deployment. Preserve the current production deployment as the rollback point.
 - Until that review and authorization, keep Vercel production and Cloudflare Production unchanged. Cloudflare preview is a verified test environment only; it is not the production release.
+
+
+## ANDROID UPI CHECKOUT — FIX INTEGRATED, PRODUCTION VERIFICATION PENDING (2026-12-29)
+
+- Android app repository: `ashukla1707-beep/statistics-lover-android`; native Android source of truth is that repository, not the legacy `android-app/` mirror in the web repository.
+- Android PR #2 was merged to Android `main`: commit `f5b8df246552a651d5d3a40b985f192f7d863d27`, version **1.0.43 / versionCode 44**. The signed release APK was built/published. The app's WebView startup URL remains `https://statistics-lover.vercel.app/app-start`.
+- Native UPI intent handling is implemented in `NativeMainActivity.java`: intercept `upi:` and `intent:` navigation and open the external payment app; Android manifest package visibility queries include GPay, PhonePe, Paytm and BHIM. Do not replace the native app shell with a full-WebView wrapper.
+- Website-side Razorpay fix was merged through PR #63 into `feature/exam-platform-expansion`, merge commit `f7fa9506d21995703c1fd260282ba6d35bc35166`. In `src/features/commerce/razorpayCheckout.ts`, the Razorpay options type includes `webview_intent: boolean` and checkout initialization sets `webview_intent: true`, enabling UPI Intent app selection from Android WebView.
+- This website fix is present on the feature branch but must not be described as live in production until the exact commit is successfully deployed to Vercel production and verified on the production domain. The Vercel deployment attempt on 2026-12-29 was blocked by the daily deployment API quota (HTTP 402, retry-after 86,400 seconds); re-check quota before retrying.
+- **Verification/fix sequence after the website production release:**
+  1. Confirm Vercel production is READY for the exact feature commit and that `https://statistics-lover.vercel.app` serves the new build.
+  2. On the installed Android **1.0.43 / versionCode 44** app, start a test checkout and confirm Razorpay displays UPI app choices and launches the selected app.
+  3. If UPI choices still do not appear, inspect the actual Razorpay checkout options delivered by the production web build and the Android WebView navigation path in `NativeMainActivity.java`; verify `upi:` / `intent:` URLs are intercepted and handed to Android's external intent resolver, and confirm the manifest package visibility declarations. Use device logs and a safe test-mode checkout to identify whether the remaining fault is website configuration, WebView interception, or installed-app resolution.
+  4. Make only the narrowly scoped correction indicated by that evidence in the authoritative repository (web or Android), run its typecheck/lint/build or Android release checks as applicable, then publish a new signed APK only if native Android code/manifest actually changes.
+  5. Re-test the complete UPI handoff on a physical Android device. Do not make another payment or enable live Razorpay/public checkout merely to test app launching; use an approved sandbox/test flow.
+- No claim of end-to-end Android UPI success has been made yet. The website-side flag is integrated; production deployment and physical-device verification remain outstanding.

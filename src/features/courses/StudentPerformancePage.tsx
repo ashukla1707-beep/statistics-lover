@@ -183,16 +183,84 @@ export function StudentPerformancePage() {
             )}
           </section>
 
-          <section className="performance-section student-practice-tests">
+          <section className="performance-section student-section-performance">
             <div className="student-performance-heading">
-              <span className="eyebrow">Keep practising</span>
-              <h2>Practice Tests</h2>
-              <p>Reattempt a scheduled test after its original window has closed.</p>
+              <span className="eyebrow">Paper structure</span>
+              <h2>Section-wise performance</h2>
+              <p>See how you performed in each section across your released attempts.</p>
             </div>
-            {!closedSchedules.length ? <p className="learning-muted">Closed scheduled tests will appear here for practice reattempts.</p> : closedSchedules.map((test) => <article key={test.scheduleId}>
-              <div><strong>{test.title}</strong><small>Original test closed · {test.durationMinutes ?? '—'} min</small></div>
-              <Link className="button button-small" to={`/learn/${batchId}/test/${test.scheduleId}?mode=practice`}>Reattempt</Link>
-            </article>)}
+            {!analytics.sections.length ? (
+              <div className="learning-empty-card"><h2>Section analysis will appear here</h2><p>Section-wise results appear after a test with section data has been released.</p></div>
+            ) : (
+              <div className="performance-section-grid">
+                {analytics.sections.map((section) => {
+                  const incorrectCount = Math.max(0, section.answered - section.correct)
+                  const unansweredCount = Math.max(0, section.questions - section.answered)
+                  return (
+                    <article className="performance-paper-section-card" key={section.sectionTitle}>
+                      <div className="performance-paper-section-heading">
+                        <div><span>TEST SECTION</span><h3>{section.sectionTitle}</h3></div>
+                        <strong>{pct(section.scorePercentage)}</strong>
+                      </div>
+                      <div className="performance-section-progress"><i style={{ width: `${Math.max(0,Math.min(100,section.scorePercentage))}%` }} /></div>
+                      <div className="performance-paper-section-metrics">
+                        <span><strong>{section.score} / {section.maxScore}</strong>Marks</span>
+                        <span><strong>{pct(section.accuracyPercentage)}</strong>Accuracy</span>
+                        <span><strong>{section.questions}</strong>Questions</span>
+                      </div>
+                      <div className="performance-subject-counts">
+                        <span className="is-correct">{section.correct} correct</span>
+                        <span className="is-incorrect">{incorrectCount} incorrect</span>
+                        <span className="is-unanswered">{unansweredCount} unanswered</span>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="performance-section student-practice-tests">
+            <div className="student-practice-heading-row">
+              <div className="student-performance-heading">
+                <span className="eyebrow">Keep practising</span>
+                <h2>Practice Tests</h2>
+                <p>Build confidence by retrying papers after their scheduled window closes.</p>
+              </div>
+              <span className="student-practice-total">{closedSchedules.length} available</span>
+            </div>
+            {!closedSchedules.length ? (
+              <div className="student-practice-empty">
+                <span className="student-practice-empty-icon">↗</span>
+                <strong>You're all caught up</strong>
+                <p>When a scheduled test closes, it will appear here for another practice attempt.</p>
+              </div>
+            ) : (
+              <div className="student-practice-grid">
+                {closedSchedules.map((test) => {
+                  const testAttempts=attempts.filter((attempt)=>attempt.scheduleId===test.scheduleId)
+                  const latest=testAttempts[0]
+                  return (
+                    <article className="student-practice-card" key={test.scheduleId}>
+                      <div className="student-practice-card-top">
+                        <span className="student-practice-pill">PRACTICE AVAILABLE</span>
+                        <span className="student-practice-duration">{test.durationMinutes??'—'} min</span>
+                      </div>
+                      <h3>{test.title}</h3>
+                      <p className="student-practice-closed-date">Original paper closed {dateLabel(test.closesAt)}</p>
+                      <div className="student-practice-card-meta">
+                        <span><strong>{testAttempts.length}</strong> released result{testAttempts.length===1?'':'s'}</span>
+                        {latest&&<span>Latest score <strong>{pct(latest.percentage)}</strong></span>}
+                      </div>
+                      <div className="student-practice-card-actions">
+                        <Link className="button button-small" to={`/learn/${batchId}/test/${test.scheduleId}?mode=practice`}>Start practice</Link>
+                        {latest&&<Link className="button button-small button-secondary" to={`/learn/${batchId}/test/${test.scheduleId}?attempt=${latest.attemptId}`}>Latest solutions</Link>}
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            )}
           </section>
 
           <section className="performance-section student-recent-tests">

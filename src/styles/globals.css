@@ -40,3 +40,9 @@
 @media(max-width:1180px){
  .site-header .header-inner .primary-nav.is-open>a.primary-nav-tab{justify-content:flex-start!important;width:100%!important;min-height:42px!important}
 }
+
+.dashboard-pill-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dashboard-pill-tabs .dashboard-pill-tab{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 17px;border:1px solid #e8eaf0;border-radius:999px;background:#f3f4f6;color:#344054;font-size:.83rem;font-weight:750;white-space:nowrap;transition:background .16s ease,color .16s ease,border-color .16s ease}
+.dashboard-pill-tabs .dashboard-pill-tab:hover{background:#e9ebef;color:#061b3f}
+.dashboard-pill-tabs .dashboard-pill-tab.is-active{border-color:#061b3f;background:#061b3f;color:#fff}
+@media(max-width:620px){.dashboard-pill-tabs{flex-wrap:nowrap;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}.dashboard-pill-tabs::-webkit-scrollbar{display:none}.dashboard-pill-tabs .dashboard-pill-tab{flex:0 0 auto}}

@@ -68,15 +68,19 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
       const missing=test.sections.flatMap(section=>section.questions.filter(placement=>!placement.testOnlyQuestion&&!(printBanks[section.subjectId]??[]).some(question=>question.id===placement.questionId)))
       if(missing.length)throw new Error('Some questions or answer keys are unavailable. Check that the test questions still exist in the Question Bank.')
       setPrintDocument({test,mode,banks:printBanks})
-    }catch(e){setError(errorMessage(e))}finally{setSaving(false)}
+      setNotice(mode==='paper'?'Question paper ready.':mode==='key'?'Answer key ready.':'Solutions document ready.')
+    }catch(e){setError(errorMessage(e));setNotice(null)}finally{setSaving(false);setActiveExport(null)}
   }
 
   async function ensureBank(subjectId='__all__'){
     const bankKey=subjectId||'__all__'
     if(banks[bankKey])return
-    const rows=await listManagedQuestions()
-    const reusable=rows.filter((q)=>q.status!=='archived')
-    setBanks((current)=>({...current,[bankKey]:reusable}))
+    setBankLoading(true)
+    try{
+      const rows=await listManagedQuestions()
+      const reusable=rows.filter((q)=>q.status!=='archived')
+      setBanks((current)=>({...current,[bankKey]:reusable}))
+    }finally{setBankLoading(false)}
   }
   async function refresh(id=batchId){setTests(id?await listManagedTests(id):[])}
   async function chooseBatch(id:string,known=batches){

@@ -54,16 +54,12 @@ function parsePaper(source:string,selectedType:ImportType):Parsed[]{
     visualContent.push({kind,source} as QuestionVisual)
     return '\n'
    })
-  const cleanedPrompt=prompt
-   .replace(/\\textbf\s*\{([^{}]*)\}/g,'$1')
-   .replace(/\\textit\s*\{([^{}]*)\}/g,'$1')
-   .replace(/\\emph\s*\{([^{}]*)\}/g,'$1')
   const type:Kind=selectedType==='true_false'||selectedType==='single_choice'?'single_choice':selectedType
   const nextQuestion=questions[index+1]?.index??source.length
   const options=optionCommands.filter(o=>o.index>item.index&&o.index<nextQuestion).map(o=>o.args.length>=2?o.args[1]:(o.args[0]??'')).filter(Boolean)
   const answer=answerMap.get(number)??null
   const normalizedOptions=selectedType==='true_false'?['True','False']:options
-  return{number,prompt:cleanedPrompt,options:normalizedOptions,type,answer,explanation:explanationMap.get(number)??'',visualContent,confidence:(prompt.trim().length>10?'ready':'review') as 'ready'|'review'}
+  return{number,prompt,options:normalizedOptions,type,answer,explanation:explanationMap.get(number)??'',visualContent,confidence:(prompt.trim().length>10?'ready':'review') as 'ready'|'review'}
  }).filter(q=>q.prompt.trim().length>0)
 }
 

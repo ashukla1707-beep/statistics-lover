@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import '../../styles/math-content.css'
@@ -63,11 +63,44 @@ function splitMath(value: string): MathPart[] {
   return parts.length ? parts : [{ kind: 'text', value }]
 }
 
+
+function renderTextFormatting(value: string, keyPrefix = 'text'): ReactNode[] {
+  const nodes: ReactNode[] = []
+  const command = /\\(textbf|textit|emph)\s*\{/g
+  let cursor = 0
+  let match: RegExpExecArray | null
+  let part = 0
+
+  while ((match = command.exec(value))) {
+    let depth = 1
+    let end = command.lastIndex
+    for (; end < value.length && depth > 0; end++) {
+      if (value[end] === '\\') { end++; continue }
+      if (value[end] === '{') depth++
+      else if (value[end] === '}') depth--
+    }
+    if (depth !== 0) continue
+
+    const contentEnd = end - 1
+    if (match.index > cursor) nodes.push(value.slice(cursor, match.index))
+    const children = renderTextFormatting(value.slice(command.lastIndex, contentEnd), keyPrefix + '-' + part)
+    const key = keyPrefix + '-' + part++
+    nodes.push(match[1] === 'textbf'
+      ? <strong key={key}>{children}</strong>
+      : <em key={key}>{children}</em>)
+    cursor = end
+    command.lastIndex = end
+  }
+
+  if (cursor < value.length) nodes.push(value.slice(cursor))
+  return nodes.length ? nodes : [value]
+}
+
 export function MathContent({ content, className }: { content: string | null | undefined; className?: string }) {
   const parts = useMemo(() => splitMath(content ?? ''), [content])
   return <span className={['math-content', className].filter(Boolean).join(' ')}>
     {parts.map((part, index) => part.kind === 'text'
-      ? <span className="math-content-text" key={index}>{part.value}</span>
+      ? <span className="math-content-text" key={index}>{renderTextFormatting(part.value, 'math-text-' + index)}</span>
       : <span className={part.display ? 'math-content-display' : 'math-content-inline'} key={index} dangerouslySetInnerHTML={{ __html: katex.renderToString(part.value, { displayMode: Boolean(part.display), throwOnError: false, strict: 'warn', trust: false, output: 'htmlAndMathml', maxExpand: 1000, maxSize: 10 }) }} />)}
   </span>
 }

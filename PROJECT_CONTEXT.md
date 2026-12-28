@@ -1689,3 +1689,17 @@ At the latest verified handoff on **2026-10-04**:
   - Record exact test environment, commands, results and any fixes here before merge.
 - No live payment/refund should be initiated as part of these tests. The earlier Stage 7E ₹1 sandbox payment remains a separate historical checkout verification; it does not validate the new refund feature.
 - Current next action: complete the isolated/staging acceptance tests and code/security review. Keep PR #59 open and production unchanged until results are documented and separately approved.
+
+
+### TEST UPDATE — 2026-12-28 (isolated test project)
+- Created separate Supabase project statistics-lover-refunds-test (blzfvnhmcxknukonpzzk) in ap-northeast-2; quoted project cost was $0/month. It is isolated from Statistics Lover Dev/production and started with no tables or migrations.
+- Applied repository migrations 0001–0037 to the isolated project. The clean install exposed that migration 0002 expects Supabase's public.rls_auto_enable() helper, which is not present in a newly created project. For this isolated test harness only, a no-op event-trigger function with that signature was created so the repository migration sequence could be exercised. This is a harness compatibility shim, not a production change and not proof of the actual automatic-RLS extension behavior.
+- Seeded one synthetic auth user/profile with student role in the isolated project only; no production user data was copied.
+- First acceptance run exposed a PL/pgSQL ambiguous reference in migration 0037's refund event conflict target. Fixed by using the named unique constraint. Second run exposed another ambiguous duplicate-event lookup; fixed by qualifying the table alias and using positional function arguments.
+- Added an acceptance assertion that reusing a refund event ID with a different amount is rejected.
+- Latest feature branch commit: 2601b24fe7d7d7b0084b85a003a4caee310ed032.
+- Latest database acceptance test result on the isolated project: PASS for partial refund, cumulative full refund, exact duplicate idempotency, mismatched duplicate rejection, late-failure order preservation, and payment-created enrollment cancellation. The script rolls back its test fixtures.
+- GitHub Quality workflow for latest commit is queued at last check; previous commit's Quality run passed typecheck, lint and build. Re-check latest run before merge.
+- Cloudflare preview URL from an earlier commit exists, but direct browser reachability could not be verified in this session. Do not treat that as UI acceptance. Vercel preview is currently rate-limited by its daily deployment quota.
+- Webhook endpoint integration tests (HMAC, duplicate deliveries, refund-before-capture, mismatch, unsupported event) and receipt browser/access/print tests remain pending. Do not merge/deploy until these are completed and reviewed.
+- The test project is a disposable test environment. No production migration, live payment/refund, production secret change, or production Edge Function deployment was performed.

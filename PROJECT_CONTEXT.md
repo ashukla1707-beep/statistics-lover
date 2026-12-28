@@ -1663,3 +1663,29 @@ At the latest verified handoff on **2026-10-04**:
 - Keep `/app-start` as the intended APK startup route; do not replace it with `/` as a workaround because the route handles native splash/session restoration and role-aware startup.
 - Before executing the deferred release, re-check current `develop` and `main` heads, inspect the full diff and release scope (develop may contain unrelated work), confirm the latest Vercel production deployment/alias, and run route checks for both `/` and `/app-start`. Then ask/obtain explicit authorization before promoting/deploying. After deployment, test the APK cold launch, Go home, back navigation, and signed-in/signed-out startup.
 - No application code or deployment was changed as part of the 2026-11-12 investigation.
+
+
+---
+
+## RAZORPAY REFUNDS + STUDENT RECEIPTS — TESTING GATE (2026-12-28)
+
+- Feature branch: `feature/razorpay-refunds-receipts`; pull request: [#59](https://github.com/ashukla1707-beep/statistics-lover/pull/59), targeting `develop`.
+- Latest verified feature commit at handoff: `e8c869416d356b67b1db4e4fe95a343b08978d1c`.
+- GitHub Quality workflow run **52326086630**: SUCCESS (typecheck, lint, build).
+- Cloudflare Workers preview build check: SUCCESS for the same commit. This is build/preview validation only, not authorization to deploy to production.
+- PR remains OPEN and unmerged. **Do not merge or deploy until the test gate below is completed and explicitly reviewed.**
+- No production migration was applied and no production Edge Function was deployed for this feature. Existing live Razorpay settings and the global `commerce_razorpay_enabled` rollout flag were not changed by this work.
+- Feature changes:
+  1. `database/migrations/0037_razorpay_refund_processing.sql`: idempotent refund ledger and server-side refund reconciliation; partial refunds preserve paid order/enrollment; full cumulative refunds transition the order and cancel only active enrollments created by the Razorpay payment flow.
+  2. `supabase/functions/razorpay-webhook/index.ts`: signature-validated handling for captured, failed and processed-refund events; retryable handling when refund arrives before capture mapping; late failure events must not downgrade paid/refunded orders.
+  3. `src/features/commerce/StudentReceiptPage.tsx`, route in `src/App.tsx`, link in `src/features/commerce/MyOrdersPage.tsx`, and print styles in `src/styles/commerce.css`: authenticated printable student receipt / Save PDF.
+  4. `database/tests/razorpay_refund_acceptance.sql`: rollback-only acceptance test script.
+- Required tests before merge:
+  - Review migration 0037 against the current schema, grants/RLS, function security/search_path and existing commerce RPCs.
+  - Apply migration only to a disposable/staging database; run `database/tests/razorpay_refund_acceptance.sql` and verify partial refund, cumulative full refund, duplicate event idempotency, late payment-failed event, and correct enrollment cancellation. Do not run against production.
+  - Test webhook HMAC rejection for invalid signatures, valid captured/refund events, duplicate deliveries, refund-before-capture retry behavior, currency/amount mismatch, and unsupported event acknowledgement. Use controlled test fixtures; do not issue a real refund.
+  - Test receipt route with signed-in owner student, another student's order, signed-out user, missing/invalid order, paid and refunded order states, and print/Save PDF layout.
+  - Confirm no regressions to existing checkout, order history, receipt creation, enrollment and existing Razorpay sandbox behavior.
+  - Record exact test environment, commands, results and any fixes here before merge.
+- No live payment/refund should be initiated as part of these tests. The earlier Stage 7E ₹1 sandbox payment remains a separate historical checkout verification; it does not validate the new refund feature.
+- Current next action: complete the isolated/staging acceptance tests and code/security review. Keep PR #59 open and production unchanged until results are documented and separately approved.

@@ -4,6 +4,7 @@ import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
 import { MathContent } from '../../components/math/MathContent'
+import { QuestionVisuals } from '../../components/QuestionVisuals'
 import { BulkLatexImport } from './BulkLatexImport'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import { listManagedLectures, listManagedModules, listManagedSubjects, type ManagedLecture, type ManagedModule, type ManagedSubject } from './contentAdminService'
@@ -153,7 +154,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
       <CollectionToolbar query={questionQuery} onQueryChange={setQuestionQuery} placeholder="Search question, explanation or PYQ source" shown={visible.length} total={questions.length}/>
 
       {!visible.length&&<p className="admin-empty">No matching questions yet. Create a question here; it will remain available even if its original course or batch is removed.</p>}
-      <div className="question-bank-list">{questionPager.pageItems.map((q)=><article className="question-bank-row" key={q.id}><div><div className="question-tags"><span>{humanize(q.type)}</span><span>{humanize(q.difficulty)}</span><span>{q.source==='pyq'?`PYQ ${q.sourceYear??''}`:'Original'}</span><span>{q.marks} mark{q.marks===1?'':'s'}</span></div><strong><MathContent content={q.prompt}/></strong>
+      <div className="question-bank-list">{questionPager.pageItems.map((q)=><article className="question-bank-row" key={q.id}><div><div className="question-tags"><span>{humanize(q.type)}</span><span>{humanize(q.difficulty)}</span><span>{q.source==='pyq'?`PYQ ${q.sourceYear??''}`:'Original'}</span><span>{q.marks} mark{q.marks===1?'':'s'}</span></div><strong><MathContent content={q.prompt}/></strong><QuestionVisuals visuals={q.visualContent}/>
           {(q.type==='single_choice'||q.type==='multiple_choice')&&q.options.length>0&&<ol className="question-bank-options" type="A">{q.options.map((option)=><li key={option.id}><MathContent content={option.text}/>{option.isCorrect&&<span className="question-bank-correct-answer"> · Correct answer</span>}</li>)}</ol>}
           {(q.type==='single_choice'||q.type==='multiple_choice')&&q.options.length===0&&<small className="question-bank-options-empty">No options saved for this question.</small>}
           {q.type==='numeric'&&q.numericAnswer!==null&&<small className="question-bank-answer"><strong>Correct answer:</strong> <MathContent content={String(q.numericAnswer)}/>{q.numericTolerance>0?` (±${q.numericTolerance})`:''}</small>}

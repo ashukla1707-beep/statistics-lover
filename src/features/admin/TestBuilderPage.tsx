@@ -112,7 +112,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
       if(!current)return current
       const subjectId=scope==='subject'?(current.subjectId||subjects[0]?.id||''):''
       const sections=current.sections.map((s)=>({...s,subjectId:scope==='subject'?subjectId:s.subjectId}))
-      if(subjectId)void ensureBank()
+      if(subjectId)void ensureBank().catch(e=>setError(errorMessage(e)))
       return{...current,scope,subjectId,sections}
     })
   }
@@ -128,7 +128,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
     const subjectId=form.scope==='subject'?form.subjectId:''
     if(form.scope==='subject'&&!subjectId)return
     setForm({...form,sections:[...form.sections,{subjectId,title:`Section ${form.sections.length+1}`,instructions:'',durationMinutes:'',questions:[]}]})
-    void ensureBank()
+    void ensureBank().catch(e=>setError(errorMessage(e)))
   }
   function addQuestion(sectionIndex:number,q:ManagedQuestion){
     setForm((current)=>{
@@ -220,7 +220,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
       <div className="admin-form-grid">
         <label className="form-field admin-field-wide"><span>Title</span><input required minLength={2} maxLength={180} value={form.title} onChange={(e)=>setForm((x)=>x&&({...x,title:e.target.value}))}/></label>
         {form.id&&<label className="form-field"><span>Legacy test scope</span><select value={form.scope} onChange={(e)=>changeScope(e.target.value as AssessmentTestScope)}><option value="subject">Subject</option><option value="batch">Whole batch</option></select></label>}
-        {form.scope==='subject'&&<label className="form-field"><span>Subject</span><select value={form.subjectId} onChange={(e)=>{const id=e.target.value;setForm((x)=>x&&({...x,subjectId:id,sections:x.sections.map((s)=>({...s,subjectId:id}))}));void ensureBank(id)}}>{subjects.map((s)=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>}
+        {form.scope==='subject'&&<label className="form-field"><span>Subject</span><select value={form.subjectId} onChange={(e)=>{const id=e.target.value;setForm((x)=>x&&({...x,subjectId:id,sections:x.sections.map((s)=>({...s,subjectId:id}))}));void ensureBank(id).catch(e=>setError(errorMessage(e)))}}>{subjects.map((s)=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>}
         <label className="form-field"><span>Status</span><select value={form.status} onChange={(e)=>setForm((x)=>x&&({...x,status:e.target.value as AssessmentTestStatus}))}>{statuses.map((s)=><option key={s} value={s}>{humanize(s)}</option>)}</select></label>
         <label className="form-field"><span>Total duration (min)</span><input type="number" min={1} value={form.durationMinutes} onChange={(e)=>setForm((x)=>x&&({...x,durationMinutes:e.target.value}))}/></label>
         <label className="form-field"><span>Max attempts</span><input type="number" min={1} max={100} value={form.maxAttempts} onChange={(e)=>setForm((x)=>x&&({...x,maxAttempts:e.target.value}))}/></label>

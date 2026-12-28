@@ -40,7 +40,7 @@ begin
  if upper(currency)<>order_row.currency then raise exception 'Refund currency does not match the order'; end if;
  insert into public.commerce_refunds(order_id,provider,provider_event_id,provider_refund_reference,provider_payment_reference,amount_minor,currency,payload)
  values(order_row.id,payment_provider,trim(provider_event_id),trim(provider_refund_reference),trim(provider_payment_reference),amount_minor,upper(currency),payload)
- on conflict(provider,provider_event_id) do nothing returning id into refund_row_id;
+ on conflict on constraint commerce_refunds_event_key do nothing returning id into refund_row_id;
  if refund_row_id is null then
    select * into existing_refund from public.commerce_refunds
    where provider=payment_provider and provider_event_id=trim($3)

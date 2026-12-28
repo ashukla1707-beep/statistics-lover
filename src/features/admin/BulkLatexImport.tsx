@@ -74,7 +74,7 @@ function parsePaper(input:string,fallback:ImportType):Parsed[]{
   const imageRefs=imageCommands.filter(image=>image.index>item.index&&image.index<next).map(image=>image.args[0]).filter((url):url is string=>Boolean(url&&/^https:\/\//i.test(url.trim())))
   const extracted=extractImages(promptRaw)
   const normalizedOptions=type==='single_choice'&&fallback==='true_false'?['True','False']:options
-  return{number:explicitNumber,prompt:extracted.text,options:normalizedOptions,type,answer:answer??inlineAnswer??null,explanation,images:[...extracted.images,...imageRefs],confidence:extracted.text.trim().length>10?'ready':'review'}
+  return{number:explicitNumber,prompt:extracted.text,options:normalizedOptions,type,answer:answer??inlineAnswer??null,explanation,images:[...extracted.images,...imageRefs],confidence:extracted.text.trim().length>10?'ready' as const:'review' as const}
  }).filter(question=>question.prompt.trim().length>0)
 }
 

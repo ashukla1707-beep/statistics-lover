@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { MathContent } from '../../components/math/MathContent'
+import { QuestionVisuals } from '../../components/QuestionVisuals'
 import type { QuestionVisual } from './questionBankService'
 import { saveManagedQuestion } from './questionBankService'
 import '../../styles/bulk-latex-import.css'

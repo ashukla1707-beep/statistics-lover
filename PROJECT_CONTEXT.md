@@ -1754,3 +1754,31 @@ At the latest verified handoff on **2026-10-04**:
   4. Make only the narrowly scoped correction indicated by that evidence in the authoritative repository (web or Android), run its typecheck/lint/build or Android release checks as applicable, then publish a new signed APK only if native Android code/manifest actually changes.
   5. Re-test the complete UPI handoff on a physical Android device. Do not make another payment or enable live Razorpay/public checkout merely to test app launching; use an approved sandbox/test flow.
 - No claim of end-to-end Android UPI success has been made yet. The website-side flag is integrated; production deployment and physical-device verification remain outstanding.
+
+
+## REPOSITORY INTEGRATION PLAN — ALL FEATURE BRANCHES (2026-12-29)
+
+This is the owner's latest confirmed workflow and supersedes the earlier 2026-12-28 deployment checkpoint's proposed direct feature-branch-to-production release path.
+
+### Canonical branch workflow
+- `main` is production.
+- `develop` is the integration branch and source of truth for ongoing development.
+- Feature branches are reviewed and merged into `develop) through pull requests.
+- A production release is prepared from `develop` to `main` through a release pull request, after integration checks and acceptance testing.
+- Vercel is the active frontend host. Production deployment must follow the configured production branch/release process; do not bypass the branch workflow with a direct feature-branch production deployment.
+
+### Next work session — complete integration audit
+1. Inventory all relevant feature branches in the web repository, not only `feature/exam-platform-expansion`. Also identify open PRs, recently merged branches, stale branches, and feature work that may already be present in `develop`.
+2. Compare each candidate branch against current `develop` and inspect its commits, file diff, dependencies, migrations, and test status. Identify overlap, conflicts, prerequisites, and unfinished work.
+3. Prepare a prioritized integration sequence. Do not assume every branch is ready; leave incomplete, redundant, risky, or conflicting work separate and report why.
+4. Integrate each approved, completed feature through an appropriately scoped PR into `develop`. Resolve conflicts deliberately and preserve all existing work. Do not merge the old heavily diverged PR #58 blindly.
+5. Run the relevant checks and regression tests on the integrated `develop`: typecheck, lint, production build, CI, and feature-level acceptance tests. Review Supabase migration ordering, RLS/RPC/security changes, and required backend dependencies before applying any migration. Do not apply production migrations without explicit authorization.
+6. Once `develop` is stable, prepare a release PR from `develop` to `main`. Review the full release diff and obtain the owner's explicit approval before merging/deploying production.
+7. Verify the Vercel production deployment and live domain after release. Then verify Razorpay UPI checkout on a physical Android device using an approved safe test flow.
+
+### Scope and safety
+- The first task is the **complete feature-branch inventory and audit**, followed by feature-to-`develop` integration; it is not an immediate production deployment.
+- Preserve branch history and avoid force pushes, destructive resets, blind bulk merges, or dropping unmerged commits.
+- Keep unrelated or unfinished feature work out of the release until reviewed and approved.
+- Do not claim a feature is integrated, tested, deployed, or production-ready until the corresponding GitHub/CI/Vercel/backend evidence is checked.
+- The scheduled Vercel quota/readiness check is informational only; it does not authorize or perform deployment.

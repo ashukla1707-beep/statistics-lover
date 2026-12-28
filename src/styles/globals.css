@@ -7,3 +7,77 @@
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 .route-loading{min-height:42vh;display:grid;place-items:center;padding:36px;color:var(--muted);font-weight:800;background:var(--paper)}
 
+/* Consistent compact heading scale across the entire application. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  overflow-wrap: anywhere;
+}
+main h1,
+main h1 *,
+.page-heading h1,
+.admin-page-heading h1,
+.admin-course-summary h2,
+.student-dashboard-shell h1,
+.student-dashboard-shell h2,
+.student-dashboard-shell h3,
+.teacher-dashboard-shell h1,
+.teacher-dashboard-shell h2,
+.teacher-dashboard-shell h3,
+.admin-shell h1,
+.admin-shell h2,
+.admin-shell h3,
+.admin-shell h4,
+.admin-detail-panel h1,
+.admin-detail-panel h2,
+.admin-detail-panel h3,
+.admin-detail-panel h4 {
+  letter-spacing: -0.025em;
+}
+main h1,
+.admin-page-heading h1,
+.student-dashboard-shell h1,
+.teacher-dashboard-shell h1,
+.admin-shell h1 {
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
+  line-height: 1.15;
+}
+main h2,
+.admin-shell h2,
+.student-dashboard-shell h2,
+.teacher-dashboard-shell h2 {
+  font-size: clamp(1.35rem, 2.2vw, 1.7rem);
+  line-height: 1.2;
+}
+main h3,
+.admin-shell h3,
+.student-dashboard-shell h3,
+.teacher-dashboard-shell h3 {
+  font-size: clamp(1.12rem, 1.7vw, 1.35rem);
+  line-height: 1.3;
+}
+main h4,
+.admin-shell h4,
+.student-dashboard-shell h4,
+.teacher-dashboard-shell h4 {
+  font-size: 1.05rem;
+  line-height: 1.35;
+}
+@media (max-width: 620px) {
+  main h1,
+  .admin-page-heading h1,
+  .student-dashboard-shell h1,
+  .teacher-dashboard-shell h1,
+  .admin-shell h1 {
+    font-size: 1.7rem;
+  }
+  main h2,
+  .admin-shell h2,
+  .student-dashboard-shell h2,
+  .teacher-dashboard-shell h2 {
+    font-size: 1.35rem;
+  }
+}

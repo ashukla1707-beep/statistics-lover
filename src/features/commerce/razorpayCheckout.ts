@@ -21,6 +21,7 @@ type RazorpayOptions={
   description:string
   image:string
   order_id:string
+  webview_intent:boolean
   prefill:{name:string;email:string;contact:string}
   theme:{color:string}
   retry:{enabled:boolean}
@@ -102,6 +103,8 @@ export async function launchRazorpayCheckout(orderId:string):Promise<'paid'|'dis
       description:checkout.description,
       image:'/brand/statistics-lover-logo-clean.jpg?v=20261004-5',
       order_id:checkout.razorpayOrderId,
+      // Ask Razorpay Checkout to expose UPI Intent app choices in Android WebViews.
+      webview_intent:true,
       prefill:checkout.prefill,
       theme:{color:'#071f46'},
       retry:{enabled:true},

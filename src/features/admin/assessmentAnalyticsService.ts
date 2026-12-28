@@ -59,6 +59,7 @@ export interface StudentSubjectAnalytics{
 }
 export interface StudentAttemptAnalytics{
   attemptId:string
+  scheduleId:string
   testTitle:string
   score:number
   maxScore:number
@@ -107,6 +108,17 @@ export async function loadMyAssessmentAnalytics(batchId:string):Promise<StudentA
   const {data,error}=await requireSupabase().rpc('get_my_assessment_analytics',{target_batch:batchId})
   if(error)throw error
   const raw=(data??{}) as RawStudentAnalytics
+  const recentAttempts=(raw.recent_attempts??[])
+  const attemptIds=recentAttempts.map((attempt)=>attempt.attempt_id)
+  const scheduleByAttempt=new Map<string,string>()
+  if(attemptIds.length){
+    const {data:attemptRows,error:attemptError}=await requireSupabase()
+      .from('assessment_attempts').select('id,schedule_id').in('id',attemptIds)
+    if(attemptError)throw attemptError
+    for(const row of (attemptRows??[]) as Array<{id:string;schedule_id:string}>){
+      scheduleByAttempt.set(row.id,row.schedule_id)
+    }
+  }
   return{
     summary:{
       attemptCount:numeric(raw.summary?.attempt_count),averagePercentage:numeric(raw.summary?.average_percentage),
@@ -114,6 +126,9 @@ export async function loadMyAssessmentAnalytics(batchId:string):Promise<StudentA
       totalIncorrect:numeric(raw.summary?.total_incorrect),totalUnanswered:numeric(raw.summary?.total_unanswered),
     },
     subjects:(raw.subjects??[]).map((s)=>({subjectId:s.subject_id,subjectTitle:s.subject_title,questions:numeric(s.questions),answered:numeric(s.answered),correct:numeric(s.correct),accuracyPercentage:numeric(s.accuracy_percentage),score:numeric(s.score),maxScore:numeric(s.max_score),scorePercentage:numeric(s.score_percentage)})),
-    recentAttempts:(raw.recent_attempts??[]).map((a)=>({attemptId:a.attempt_id,testTitle:a.test_title,score:numeric(a.score),maxScore:numeric(a.max_score),percentage:numeric(a.percentage),submittedAt:a.submitted_at,attemptNumber:numeric(a.attempt_number)})),
+    recentAttempts:recentAttempts.flatMap((a)=>{
+      const scheduleId=scheduleByAttempt.get(a.attempt_id)
+      return scheduleId?[{attemptId:a.attempt_id,scheduleId,testTitle:a.test_title,score:numeric(a.score),maxScore:numeric(a.max_score),percentage:numeric(a.percentage),submittedAt:a.submitted_at,attemptNumber:numeric(a.attempt_number)}]:[]
+    }),
   }
 }

@@ -87,14 +87,14 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
   async function editTest(test:ManagedTest){
     setBankSourceFilter('all');setPyqYearFilter('all')
     setForm(fromTest(test));setError(null);setNotice(null)
-    for(const section of test.sections) await ensureBank(section.subjectId)
+    await ensureBank()
   }
   function changeScope(scope:AssessmentTestScope){
     setForm((current)=>{
       if(!current)return current
       const subjectId=scope==='subject'?(current.subjectId||subjects[0]?.id||''):''
       const sections=current.sections.map((s)=>({...s,subjectId:scope==='subject'?subjectId:s.subjectId}))
-      if(subjectId)void ensureBank(subjectId)
+      if(subjectId)void ensureBank()
       return{...current,scope,subjectId,sections}
     })
   }

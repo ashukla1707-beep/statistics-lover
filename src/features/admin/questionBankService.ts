@@ -42,7 +42,7 @@ export async function listManagedQuestions(subjectId?:string|null):Promise<Manag
 function validateQuestionInput(input:{subjectId:string|null;moduleId:string|null;lectureId:string|null;type:AssessmentQuestionType;status:AssessmentQuestionStatus;source:AssessmentQuestionSource;sourceLabel:string;sourceYear:number|null;prompt:string;explanation:string;marks:number;negativeMarks:number;options:Array<{text:string;position:number;isCorrect:boolean}>;answerText:string;numericAnswer:number|null;numericTolerance:number}){
   if(input.subjectId===null&&(input.moduleId||input.lectureId))throw new Error('Library questions cannot be assigned to a module or lecture.')
   if(input.prompt.trim().length<2||input.prompt.length>10000)throw new Error('Question must contain between 2 and 10000 characters.')
-  if(input.explanation.length>12000)throw new Error('Explanation cannot exceed 12000 characters.')
+  if(input.explanation.length>100000)throw new Error('Explanation cannot exceed 100000 characters.')
   if(!Number.isFinite(input.marks)||input.marks<=0||!Number.isFinite(input.negativeMarks)||input.negativeMarks<0||input.negativeMarks>input.marks)throw new Error('Marks must be positive and negative marks cannot exceed the marks.')
   if(input.source==='pyq'&&input.sourceYear!==null&&(!Number.isInteger(input.sourceYear)||input.sourceYear<1900||input.sourceYear>2200))throw new Error('Enter a valid PYQ year between 1900 and 2200.')
   if(input.sourceLabel.length>180)throw new Error('Source label cannot exceed 180 characters.')

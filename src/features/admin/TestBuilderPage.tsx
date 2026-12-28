@@ -5,7 +5,7 @@ import { listManagedBatches, listManagedCourses, type ManagedBatch, type Managed
 import { AdminSubnav } from './AdminSubnav'
 import { MathContent } from '../../components/math/MathContent'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
-import { listManagedSubjects, type ManagedSubject } from './contentAdminService'
+import { listAllManagedSubjects, type ManagedSubject } from './contentAdminService'
 import { listManagedQuestions, type ManagedQuestion, type AssessmentQuestionType } from './questionBankService'
 import { deleteManagedTest, listManagedTests, saveManagedTest, type AssessmentTestScope, type AssessmentTestStatus, type ManagedTest, type TestOnlyQuestion } from './testBuilderService'
 import { AssessmentPrintDocument, type AssessmentPrintMode } from './AssessmentPrintDocument'
@@ -67,8 +67,8 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
   async function chooseBatch(id:string,known=batches){
     setBatches(known);setBatchId(id);setForm(null);setBanks({})
     if(!id){setSubjects([]);setTests([]);return}
-    const [s,t]=await Promise.all([listManagedSubjects(id),listManagedTests(id)])
-    setSubjects(s);setTests(t)
+    const [allSubjects,t]=await Promise.all([listAllManagedSubjects(),listManagedTests(id)])
+    setSubjects(allSubjects.filter((subject)=>subject.batchId===id));setTests(t)
   }
   async function chooseCourse(id:string,known=courses){
     setCourses(known);setCourseId(id);setBatchId('');setSubjects([]);setTests([]);setForm(null)

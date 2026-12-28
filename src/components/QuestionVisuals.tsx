@@ -25,7 +25,7 @@ function sanitizeInlineSvg(source:string):string{
   return new XMLSerializer().serializeToString(root)
 }
 
-function InlineSvgDiagram({source}:{source:string}){
+export function InlineSvgDiagram({source}:{source:string}){
   const safeSvg=useMemo(()=>sanitizeInlineSvg(source),[source])
   if(!safeSvg)return <p className="question-visual-warning">This embedded SVG is invalid or contains unsupported content.</p>
   return <span className="question-visual-svg" role="img" dangerouslySetInnerHTML={{__html:safeSvg}}/>

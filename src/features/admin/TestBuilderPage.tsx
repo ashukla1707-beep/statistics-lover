@@ -52,6 +52,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
   const [testQuery,setTestQuery]=useState(''),[testStatusFilter,setTestStatusFilter]=useState<'all'|AssessmentTestStatus>('all')
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[bankLoading,setBankLoading]=useState(false),[openingTestId,setOpeningTestId]=useState<string|null>(null),[activeExport,setActiveExport]=useState<{testId:string;mode:AssessmentPrintMode}|null>(null),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null)
   const editorRef=useRef<HTMLElement>(null)
+  const titleInputRef=useRef<HTMLInputElement>(null)
   const [printDocument,setPrintDocument]=useState<{test:ManagedTest;mode:AssessmentPrintMode;banks:Record<string,ManagedQuestion[]>}|null>(null)
   const closePrint=useCallback(()=>{setPrintDocument(null);setNotice('PDF preview closed.')},[])
 
@@ -199,7 +200,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
     setSaving(true);setError(null);setNotice(null)
     try{
       if(form.scope==='subject'&&!form.subjectId)throw new Error('Choose a subject or switch the test scope to Whole batch.')
-      await saveManagedTest({id:form.id,batchId:form.batchId,scope:form.scope,subjectId:form.subjectId||null,title:form.title,description:form.description,instructions:form.instructions,status:form.status,durationMinutes:form.durationMinutes?Number(form.durationMinutes):null,maxAttempts:Number(form.maxAttempts||1),shuffleQuestions:form.shuffleQuestions,shuffleOptions:form.shuffleOptions,sections:form.sections.map((s,position)=>({subjectId:s.subjectId,title:s.title,instructions:s.instructions,position,durationMinutes:s.durationMinutes?Number(s.durationMinutes):null,questions:s.questions.map((q,qPosition)=>({questionId:q.questionId,testOnlyQuestion:q.testOnlyQuestion,position:qPosition,marks:Number(q.marks),negativeMarks:Number(q.negativeMarks||0)}))}))})
+      await saveManagedTest({id:form.id,batchId:form.batchId,scope:form.scope,subjectId:form.subjectId||null,title:titleInputRef.current?.value??form.title,description:form.description,instructions:form.instructions,status:form.status,durationMinutes:form.durationMinutes?Number(form.durationMinutes):null,maxAttempts:Number(form.maxAttempts||1),shuffleQuestions:form.shuffleQuestions,shuffleOptions:form.shuffleOptions,sections:form.sections.map((s,position)=>({subjectId:s.subjectId,title:s.title,instructions:s.instructions,position,durationMinutes:s.durationMinutes?Number(s.durationMinutes):null,questions:s.questions.map((q,qPosition)=>({questionId:q.questionId,testOnlyQuestion:q.testOnlyQuestion,position:qPosition,marks:Number(q.marks),negativeMarks:Number(q.negativeMarks||0)}))}))})
       await refresh(form.batchId);setForm(null);setNotice('Test structure saved.')
     }catch(e){setError(errorMessage(e))}finally{setSaving(false)}
   }
@@ -224,7 +225,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
     {form&&<section className="admin-panel test-editor" ref={editorRef}><form className="admin-form" onSubmit={save}>
       <div className="admin-form-subheading"><div><strong>{form.id?'Edit test':'New test'}</strong><small className="test-builder-action-status" role="status" aria-live="polite">{bankLoading?'Loading question bank…':bankSourceFilter==='pyq'?'PYQ mode active · Previous-year questions are shown below.':'Builder ready · Add sections and questions below.'}</small></div><button type="button" className="admin-text-button" onClick={()=>setForm(null)}>Close</button></div>
       <div className="admin-form-grid">
-        <label className="form-field admin-field-wide"><span>Title</span><input required minLength={2} maxLength={180} value={form.title} onChange={(e)=>setForm((x)=>x&&({...x,title:e.target.value}))}/></label>
+        <label className="form-field admin-field-wide"><span>Title</span><input ref={titleInputRef} required minLength={2} maxLength={180} defaultValue={form.title} autoComplete="off"/></label>
         {form.id&&<label className="form-field"><span>Legacy test scope</span><select value={form.scope} onChange={(e)=>changeScope(e.target.value as AssessmentTestScope)}><option value="subject">Subject</option><option value="batch">Whole batch</option></select></label>}
         {form.scope==='subject'&&<label className="form-field"><span>Subject</span><select value={form.subjectId} onChange={(e)=>{const id=e.target.value;setForm((x)=>x&&({...x,subjectId:id,sections:x.sections.map((s)=>({...s,subjectId:id}))}));void ensureBank(id).catch(e=>setError(errorMessage(e)))}}>{subjects.map((s)=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>}
         <label className="form-field"><span>Status</span><select value={form.status} onChange={(e)=>setForm((x)=>x&&({...x,status:e.target.value as AssessmentTestStatus}))}>{statuses.map((s)=><option key={s} value={s}>{humanize(s)}</option>)}</select></label>

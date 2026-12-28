@@ -1,0 +1,5 @@
+.student-test-actions{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+.student-test-actions .button{flex:1 1 180px;text-align:center}
+.student-test-completed-label{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 15px;border:1px solid #a8d8bb;border-radius:999px;background:#e7f5ed;color:#17633b;font-size:13px;font-weight:700}
+.student-test-state.is-completed{background:#e7f5ed;color:#17633b}
+@media(max-width:560px){.student-test-actions{align-items:stretch}.student-test-actions .button{flex-basis:100%}.student-test-completed-label{justify-content:flex-start}}

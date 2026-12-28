@@ -58,3 +58,18 @@
 .assessment-review-explanation summary{cursor:pointer;color:#315fba;font-size:12px;font-weight:700}
 .assessment-review-explanation>div{padding-top:9px;font-size:13px;line-height:1.55}
 @media(max-width:760px){.assessment-runner-body{grid-template-columns:1fr;gap:10px;padding-top:10px}.assessment-palette{position:static;padding:10px 12px}.assessment-palette>div:first-child{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.assessment-palette-grid{display:flex;overflow-x:auto;padding:2px 1px 5px}.assessment-palette-grid button{flex:0 0 34px}.assessment-exit-button{width:auto;margin-top:8px}.assessment-question-stage{padding:15px}.assessment-review-options{grid-template-columns:1fr}.assessment-review-card{padding:13px}}
+
+.assessment-result-counts{align-items:center;gap:8px}
+.assessment-result-counts button{display:inline-flex;align-items:center;gap:4px;padding:7px 12px;border:1px solid transparent;border-radius:999px;background:#f1f4f8;color:#5f6b7b;font:inherit;font-size:12px;cursor:pointer;transition:background .15s,border-color .15s,box-shadow .15s}
+.assessment-result-counts button:hover{border-color:#cbd5e1;background:#e9eef5}
+.assessment-result-counts button:focus-visible{outline:2px solid #315fba;outline-offset:2px}
+.assessment-result-counts button.is-active{border-color:currentColor;box-shadow:0 0 0 2px rgb(49 95 186 / 10%);font-weight:700}
+.assessment-result-counts button.is-correct{color:#17633b}
+.assessment-result-counts button.is-correct.is-active{background:#e1f3e8}
+.assessment-result-counts button.is-incorrect{color:#a52e2e}
+.assessment-result-counts button.is-incorrect.is-active{background:#ffebeb}
+.assessment-result-counts button.is-unanswered{color:#946316}
+.assessment-result-counts button.is-unanswered.is-active{background:#fff4dc}
+.assessment-result-counts .assessment-result-show-all{color:#315fba;background:transparent;border-color:#d5deeb}
+.assessment-review-empty{padding:24px;border:1px dashed #cbd5e1;border-radius:10px;background:#fff;color:#64748b;text-align:center;font-size:13px}
+@media(max-width:520px){.assessment-result-counts{gap:7px}.assessment-result-counts button{padding:7px 10px;font-size:11px}}

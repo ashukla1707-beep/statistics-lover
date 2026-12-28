@@ -100,7 +100,10 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
     if(!batchId)return
     setBankSourceFilter(pyqMode?'pyq':'all');setPyqYearFilter('all')
     const next:TestForm={id:null,batchId,scope:'batch',subjectId:'',title:pyqMode?'PYQ Practice Test':'',description:pyqMode?'Practice test built from previous-year questions.':'',instructions:'',status:'draft',durationMinutes:'60',maxAttempts:'1',shuffleQuestions:false,shuffleOptions:false,sections:[{subjectId:'',title:'Section 1',instructions:'',durationMinutes:'',questions:[]}]}
-    setError(null);setNotice(pyqMode?'PYQ test builder opened. Choose previous-year questions from the filtered question bank.':'New test builder opened. Add sections and questions below.')\n    setForm(next);void ensureBank().catch(e=>setError(errorMessage(e))).catch(e=>setError(errorMessage(e)))
+    setError(null)
+    setNotice(pyqMode?'PYQ test builder opened. Choose previous-year questions from the filtered question bank.':'New test builder opened. Add sections and questions below.')
+    setForm(next)
+    void ensureBank().catch(e=>setError(errorMessage(e)))
   }
   async function editTest(test:ManagedTest){
     setBankSourceFilter('all');setPyqYearFilter('all')

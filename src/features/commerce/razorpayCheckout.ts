@@ -103,6 +103,17 @@ export async function launchRazorpayCheckout(orderId:string):Promise<'paid'|'dis
   if(!Razorpay)throw new Error('Secure payment checkout is unavailable.')
 
   const checkout=created.checkout
+
+  // Android WebView requires Razorpay's native UPI bridge SDK in addition to
+  // webview_intent. Chrome has no native bridge and continues with web checkout.
+  const nativeBridge=(window as Window & {
+    StatisticsLoverNative?: { initializeRazorpay?: (keyId:string)=>boolean }
+  }).StatisticsLoverNative
+  if(nativeBridge?.initializeRazorpay){
+    const initialized=nativeBridge.initializeRazorpay(checkout.keyId)
+    if(!initialized)throw new Error('UPI checkout could not be initialized in this app. Please update Statistics Lover and try again.')
+  }
+
   return await new Promise<'paid'|'dismissed'>((resolve,reject)=>{
     let settled=false
     const finish=(value:'paid'|'dismissed')=>{if(!settled){settled=true;resolve(value)}}

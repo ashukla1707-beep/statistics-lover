@@ -38,6 +38,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
   const [inlineQuestion,setInlineQuestion]=useState<InlineQuestionDraft|null>(null)
   const [courseId,setCourseId]=useState(''),[batchId,setBatchId]=useState(''),[form,setForm]=useState<TestForm|null>(null)
   const [bankSourceFilter,setBankSourceFilter]=useState<'all'|'original'|'pyq'>('all'),[pyqYearFilter,setPyqYearFilter]=useState('all')
+  const [originCourseFilter,setOriginCourseFilter]=useState('all'),[originBatchFilter,setOriginBatchFilter]=useState('all'),[originModuleFilter,setOriginModuleFilter]=useState('all')
   const [testQuery,setTestQuery]=useState(''),[testStatusFilter,setTestStatusFilter]=useState<'all'|AssessmentTestStatus>('all')
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null)
   const [printDocument,setPrintDocument]=useState<{test:ManagedTest;mode:AssessmentPrintMode;banks:Record<string,ManagedQuestion[]>}|null>(null)
@@ -182,6 +183,10 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
 
   const filteredTests=useMemo(()=>{const query=testQuery.trim().toLowerCase();return tests.filter((test)=>(testStatusFilter==='all'||test.status===testStatusFilter)&&(!query||[test.title,test.description??'',test.scope,test.status].some((value)=>value.toLowerCase().includes(query))))},[tests,testQuery,testStatusFilter])
   const testPager=useCollectionPagination(filteredTests,20,`${batchId}|${testQuery}|${testStatusFilter}`)
+  const allLoadedQuestions=[...new Map(Object.values(banks).flat().map((q)=>[q.id,q])).values()]
+  const originCourses=[...new Set(allLoadedQuestions.map((q)=>q.originCourseTitle).filter((v):v is string=>Boolean(v)))].sort((a,b)=>a.localeCompare(b))
+  const originBatches=[...new Set(allLoadedQuestions.filter((q)=>originCourseFilter==='all'||q.originCourseTitle===originCourseFilter).map((q)=>q.originBatchTitle).filter((v):v is string=>Boolean(v)))].sort((a,b)=>a.localeCompare(b))
+  const originModules=[...new Set(allLoadedQuestions.filter((q)=>(originCourseFilter==='all'||q.originCourseTitle===originCourseFilter)&&(originBatchFilter==='all'||q.originBatchTitle===originBatchFilter)).map((q)=>q.originModuleTitle).filter((v):v is string=>Boolean(v)))].sort((a,b)=>a.localeCompare(b))
   const pyqYears=[...new Set(Object.values(banks).flatMap((questions)=>questions.filter((q)=>q.source==='pyq'&&q.sourceYear!==null).map((q)=>q.sourceYear as number)))].sort((a,b)=>b-a)
 
   return <section className="admin-page test-builder-page"><div className="container admin-shell">
@@ -204,10 +209,16 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
         <label className="staff-check"><input type="checkbox" checked={form.shuffleQuestions} onChange={(e)=>setForm((x)=>x&&({...x,shuffleQuestions:e.target.checked}))}/><span>Shuffle questions</span></label>
         <label className="staff-check"><input type="checkbox" checked={form.shuffleOptions} onChange={(e)=>setForm((x)=>x&&({...x,shuffleOptions:e.target.checked}))}/><span>Shuffle options</span></label>
       </div>
+      <div className="test-bank-filters test-origin-filters">
+        <div><span className="test-builder-label">Question course</span><select value={originCourseFilter} onChange={(e)=>{setOriginCourseFilter(e.target.value);setOriginBatchFilter('all');setOriginModuleFilter('all')}}><option value="all">All courses</option>{originCourses.map((name)=><option key={name} value={name}>{name}</option>)}</select></div>
+        <div><span className="test-builder-label">Question batch</span><select value={originBatchFilter} onChange={(e)=>{setOriginBatchFilter(e.target.value);setOriginModuleFilter('all')}}><option value="all">All batches</option>{originBatches.map((name)=><option key={name} value={name}>{name}</option>)}</select></div>
+        <div><span className="test-builder-label">Question module</span><select value={originModuleFilter} onChange={(e)=>setOriginModuleFilter(e.target.value)}><option value="all">All modules</option>{originModules.map((name)=><option key={name} value={name}>{name}</option>)}</select></div>
+      </div>
       <div className="test-bank-filters"><div><span className="test-builder-label">Question source</span><select value={bankSourceFilter} onChange={(e)=>{setBankSourceFilter(e.target.value as 'all'|'original'|'pyq');if(e.target.value!=='pyq')setPyqYearFilter('all')}}><option value="all">All questions</option><option value="original">Original only</option><option value="pyq">PYQ only</option></select></div>{bankSourceFilter==='pyq'&&<div><span className="test-builder-label">PYQ year</span><select value={pyqYearFilter} onChange={(e)=>setPyqYearFilter(e.target.value)}><option value="all">All years</option>{pyqYears.map((year)=><option key={year} value={year}>{year}</option>)}</select></div>}<p>PYQ filters affect only the question picker; selected questions stay in the test.</p></div>
       <div className="test-section-editor-list">{form.sections.map((section,sectionIndex)=>{
         const allBank=(banks[section.subjectId]??[]).filter((q)=>q.status==='published'||q.status==='draft')
-        const bank=allBank.filter((q)=>(bankSourceFilter==='all'||q.source===bankSourceFilter)&&(pyqYearFilter==='all'||q.sourceYear===Number(pyqYearFilter)))
+        const originFilteredBank=allBank.filter((q)=>(originCourseFilter==='all'||q.originCourseTitle===originCourseFilter)&&(originBatchFilter==='all'||q.originBatchTitle===originBatchFilter)&&(originModuleFilter==='all'||q.originModuleTitle===originModuleFilter))
+        const bank=originFilteredBank.filter((q)=>(bankSourceFilter==='all'||q.source===bankSourceFilter)&&(pyqYearFilter==='all'||q.sourceYear===Number(pyqYearFilter)))
         const selectedIds=new Set(section.questions.filter((q)=>q.questionId).map((q)=>q.questionId as string))
         return <section className="test-section-editor" key={sectionIndex}>
           <div className="test-section-heading"><strong>Section {sectionIndex+1}</strong><button type="button" className="admin-danger-button" disabled={form.sections.length===1} onClick={()=>setForm((x)=>x&&({...x,sections:x.sections.filter((_,i)=>i!==sectionIndex)}))}>Remove section</button></div>

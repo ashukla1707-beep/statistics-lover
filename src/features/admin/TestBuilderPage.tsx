@@ -107,8 +107,11 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
   }
   async function editTest(test:ManagedTest){
     setBankSourceFilter('all');setPyqYearFilter('all')
-    setForm(fromTest(test));setError(null);setNotice(null)
-    await ensureBank()
+    setError(null);setNotice(`Opening builder for “${test.title}”…`);setOpeningTestId(test.id)
+    setForm(fromTest(test))
+    try{await ensureBank();setNotice(`Builder ready for “${test.title}”.`)}
+    catch(e){setError(errorMessage(e));setNotice(null)}
+    finally{setOpeningTestId(null)}
   }
   function changeScope(scope:AssessmentTestScope){
     setForm((current)=>{

@@ -46,7 +46,7 @@ function parsePaper(source:string,selectedType:ImportType):Parsed[]{
   const visualContent:QuestionVisual[]=[]
   const prompt=rawPrompt.replace(/\\includegraphics(?:\[[^\]]*\])?\{([^}\s]+)\}/g,(_match,url:string)=>{try{if(new URL(url).protocol==='https:'){visualContent.push({kind:'image',source:url,alt:'Question illustration'})}}catch{/* Ignore invalid image references. */}return ''})
   const tikz=/\\begin\{tikzpicture\}([\s\S]*?)\\end\{tikzpicture\}/.exec(prompt)
-  if(tikz)visualContent.push({kind:'tikz',source:'\\\\begin{tikzpicture}'+tikz[1].trim()+'\\\\end{tikzpicture}'})
+  if(tikz)visualContent.push({kind:'tikz',source:'\\begin{tikzpicture}'+tikz[1].trim()+'\\end{tikzpicture}'})
   const pgf=/\\begin\{axis\}([\s\S]*?)\\end\{axis\}/.exec(prompt)
   if(pgf)visualContent.push({kind:'pgfplots',source:pgf[0]})
   const type:Kind=selectedType==='true_false'||selectedType==='single_choice'?'single_choice':selectedType

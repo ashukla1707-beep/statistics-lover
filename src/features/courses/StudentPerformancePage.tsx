@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { BackLink } from '../../components/ui/BackLink'
+import { CourseSectionTabs } from './CourseSectionTabs'
 import { ScoreTrendChart } from '../../components/charts/ScoreTrendChart'
 import '../../styles/score-trend-chart.css'
 import './StudentPerformancePage.css'
@@ -83,6 +84,7 @@ export function StudentPerformancePage() {
     <section className="student-performance-page">
       <div className="container student-performance-shell">
         <BackLink className="learning-back-link" to={`/learn/${batchId}`}>Learning space</BackLink>
+        <CourseSectionTabs batchId={batchId} />
         <header className="student-performance-hero">
           <span className="eyebrow">My performance</span>
           <h1>Performance report</h1>

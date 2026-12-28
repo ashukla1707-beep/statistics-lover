@@ -7,7 +7,7 @@ export function StudentReceiptPage(){
  const {orderId}=useParams();const [receipt,setReceipt]=useState<ReceiptRow|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState<string|null>(null)
  useEffect(()=>{
   let active=true
-  if(!orderId){setError('Receipt not found.');setLoading(false);return}
+  if(!orderId)return
   void (async()=>{
    try{
     const {data,error:queryError}=await requireSupabase().from('commerce_receipts').select(`

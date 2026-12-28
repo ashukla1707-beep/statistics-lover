@@ -85,10 +85,10 @@
 
 /* Performance page hierarchy: compact headings and a balanced five-card summary. */
 .performance-overview-grid{grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}
-.student-performance-hero h1{font-size:clamp(2rem,3.6vw,3rem);line-height:1.08;letter-spacing:-.025em}
-.performance-section .student-performance-heading h2{font-size:clamp(1.2rem,2vw,1.55rem);line-height:1.2;letter-spacing:-.015em}
+.student-performance-hero h1{font-size:clamp(1.75rem,3vw,2.45rem);line-height:1.12;letter-spacing:-.02em}
+.performance-section .student-performance-heading h2{font-size:clamp(1.05rem,1.5vw,1.28rem);line-height:1.25;letter-spacing:-.01em}
 .performance-section .student-performance-heading .eyebrow{font-size:.68rem}
 .performance-rank-card{border-color:#ead2df;background:linear-gradient(135deg,#fff 0%,#fff7fb 100%)}
 .performance-rank-card>strong{color:#b8004e}
 .performance-rank-card>small{line-height:1.45}
-@media(max-width:480px){.student-performance-hero h1{font-size:2rem}.performance-section .student-performance-heading h2{font-size:1.2rem}.performance-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.student-performance-hero h1{font-size:1.7rem}.performance-section .student-performance-heading h2{font-size:1.08rem}.performance-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

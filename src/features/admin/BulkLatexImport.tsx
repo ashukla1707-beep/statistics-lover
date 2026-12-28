@@ -53,11 +53,6 @@ function parsePaper(source:string,selectedType:ImportType):Parsed[]{
     try{if(new URL(url).protocol==='https:')visualContent.push({kind:'image',source:url,alt:'Question illustration'})}catch{/* Ignore invalid image references. */}
     return ''
    })
-   .replace(/\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}/g,(source:string)=>{
-    const kind= /\\begin\{axis\}/.test(source)?'pgfplots':'tikz'
-    visualContent.push({kind,source} as QuestionVisual)
-    return '\n'
-   })
   const type:Kind=selectedType==='true_false'||selectedType==='single_choice'?'single_choice':selectedType
   const nextQuestion=questions[index+1]?.index??source.length
   const options=optionCommands.filter(o=>o.index>item.index&&o.index<nextQuestion).map(o=>o.args.length>=2?o.args[1]:(o.args[0]??'')).filter(Boolean)

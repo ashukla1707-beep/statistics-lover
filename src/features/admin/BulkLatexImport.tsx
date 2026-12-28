@@ -49,7 +49,6 @@ function parsePaper(source:string,selectedType:ImportType):Parsed[]{
    try{if(new URL(url).protocol==='https:')visualContent.push({kind:'image',source:url,alt:'Question illustration'})}catch{/* Ignore invalid image references. */}
    return ''
   })
-  })
   const type:Kind=selectedType==='true_false'||selectedType==='single_choice'?'single_choice':selectedType
   const nextQuestion=questions[index+1]?.index??source.length
   const options=optionCommands.filter(o=>o.index>item.index&&o.index<nextQuestion).map(o=>o.args.length>=2?o.args[1]:(o.args[0]??'')).filter(Boolean)

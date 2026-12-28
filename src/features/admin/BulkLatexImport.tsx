@@ -44,10 +44,10 @@ function parsePaper(source:string,selectedType:ImportType):Parsed[]{
   const number=/^\\d+$/.test(item.args[0]??'')?Number(item.args[0]):index+1
   const rawPrompt=item.args.length>=3?(item.args[2]??''):(item.args[1]??'')
   const visualContent:QuestionVisual[]=[]
-  const prompt=rawPrompt.replace(/\\\\includegraphics(?:\\[[^\\]]*\\])?\\{(https:\\/\\/[^}\\s]+)\\}/g,(_match,url:string)=>{visualContent.push({kind:'image',source:url,alt:'Question illustration'});return ''})
-  const tikz=/\\\\begin\\{tikzpicture\\}([\\s\\S]*?)\\\\end\\{tikzpicture\\}/.exec(prompt)
+  const prompt=rawPrompt.replace(/\\includegraphics(?:\[[^\]]*\])?\{([^}\s]+)\}/g,(_match,url:string)=>{try{if(new URL(url).protocol==='https:'){visualContent.push({kind:'image',source:url,alt:'Question illustration'})}}catch{/* Ignore invalid image references. */}return ''})
+  const tikz=/\\begin\{tikzpicture\}([\s\S]*?)\\end\{tikzpicture\}/.exec(prompt)
   if(tikz)visualContent.push({kind:'tikz',source:tikz[1].trim()})
-  const pgf=/\\\\begin\\{axis\\}([\\s\\S]*?)\\\\end\\{axis\\}/.exec(prompt)
+  const pgf=/\\begin\{axis\}([\s\S]*?)\\end\{axis\}/.exec(prompt)
   if(pgf)visualContent.push({kind:'pgfplots',source:pgf[0]})
   const type:Kind=selectedType==='true_false'||selectedType==='single_choice'?'single_choice':selectedType
   const nextQuestion=questions[index+1]?.index??source.length

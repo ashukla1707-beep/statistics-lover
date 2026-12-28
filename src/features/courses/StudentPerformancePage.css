@@ -1,0 +1,52 @@
+.performance-overview-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:22px 0}
+.performance-overview-card{display:flex;flex-direction:column;gap:7px;padding:18px;border:1px solid #e4e7ee;border-radius:15px;background:#fff;min-width:0}
+.performance-overview-card>span,.performance-question-stats span{color:#687386;font-size:12px}
+.performance-overview-card>strong{color:#071d43;font-size:clamp(24px,3vw,34px);line-height:1.1}
+.performance-overview-card>small{color:#8490a0;font-size:11px;line-height:1.4}
+.performance-overview-primary{border-color:#f0c4d8;background:linear-gradient(135deg,#fff 0%,#fff7fb 100%)}
+.performance-section{margin:18px 0;padding:22px;border:1px solid #e7e8ed;border-radius:17px;background:#fff}
+.performance-section .student-performance-heading{margin-bottom:16px}
+.performance-section .student-performance-heading p{margin:6px 0 0;color:#7a8493;font-size:13px}
+.performance-question-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.performance-question-stats article{display:flex;flex-direction:column;gap:5px;padding:13px;border-radius:12px;background:#f7f8fb}
+.performance-question-stats article strong{font-size:22px;color:#0a2048}
+.performance-answer-rate{margin-top:20px}
+.performance-answer-rate>div:first-child,.performance-secondary-metrics{display:flex;justify-content:space-between;gap:12px;color:#667085;font-size:12px}
+.performance-answer-rate>div:first-child strong,.performance-secondary-metrics strong{color:#0a2048}
+.performance-stacked-bar{display:flex;overflow:hidden;height:12px;margin:9px 0;border-radius:99px;background:#eef1f5}
+.performance-stacked-bar i{display:block;height:100%}
+.performance-stacked-bar .is-correct{background:#269767}
+.performance-stacked-bar .is-incorrect{background:#d94a58}
+.performance-stacked-bar .is-unanswered{background:#d9a441}
+.performance-legend{display:flex;flex-wrap:wrap;gap:16px;color:#748092;font-size:11px}
+.performance-legend span:before{display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:#269767;content:""}
+.performance-legend span:nth-child(2):before{background:#d94a58}
+.performance-legend span:nth-child(3):before{background:#d9a441}
+.performance-secondary-metrics{justify-content:flex-start;flex-wrap:wrap;gap:12px 24px;margin-top:15px;padding-top:13px;border-top:1px solid #edf0f4}
+.performance-subject-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.performance-subject-card{padding:16px;border:1px solid #e8ebf0;border-radius:13px;background:#fff}
+.performance-subject-title{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.performance-subject-title h3{margin:0;color:#12264a;font-size:15px}
+.performance-subject-title>strong{color:#c2185b;font-size:16px}
+.performance-subject-progress{height:7px;overflow:hidden;margin:12px 0;border-radius:99px;background:#f0f1f5}
+.performance-subject-progress i{display:block;height:100%;border-radius:99px;background:#c2185b}
+.performance-subject-metrics{display:flex;justify-content:space-between;gap:10px;color:#758092;font-size:11px}
+.performance-subject-metrics strong{display:block;margin-top:3px;color:#20304a;font-size:13px}
+.performance-subject-counts{display:flex;flex-wrap:wrap;gap:6px;margin:13px 0 9px}
+.performance-subject-counts span{padding:5px 8px;border-radius:99px;font-size:10px;font-weight:650}
+.performance-subject-counts .is-correct{background:#e8f6ee;color:#18734a}
+.performance-subject-counts .is-incorrect{background:#fff0f0;color:#a9343e}
+.performance-subject-counts .is-unanswered{background:#fff6e5;color:#92651b}
+.performance-subject-card>small{color:#8993a1;font-size:10px}
+.performance-history-list{display:flex;flex-direction:column}
+.performance-history-list article{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:16px;padding:14px 0;border-top:1px solid #edf0f4}
+.performance-history-main{display:flex;flex-direction:column;gap:5px;min-width:0}
+.performance-history-main strong{overflow:hidden;color:#14294b;font-size:13px;text-overflow:ellipsis;white-space:nowrap}
+.performance-history-main small{color:#8993a1;font-size:10px}
+.performance-history-score{text-align:right;white-space:nowrap}
+.performance-history-score strong,.performance-history-score span{display:block;font-size:12px}
+.performance-history-score span{margin-top:3px;color:#c2185b;font-weight:700}
+.score-trend-change.is-positive{color:#18734a}
+.score-trend-change.is-negative{color:#a9343e}
+@media(max-width:760px){.performance-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.performance-subject-grid{grid-template-columns:1fr}.performance-section{padding:16px}}
+@media(max-width:480px){.performance-question-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.performance-history-list article{grid-template-columns:minmax(0,1fr) auto;gap:10px}.performance-history-list article .button{grid-column:1/-1;width:100%;text-align:center}.performance-secondary-metrics{flex-direction:column;gap:8px}.performance-overview-card{padding:14px}}

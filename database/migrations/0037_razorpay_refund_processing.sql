@@ -43,14 +43,14 @@ begin
  on conflict(provider,provider_event_id) do nothing returning id into refund_row_id;
  if refund_row_id is null then
    select * into existing_refund from public.commerce_refunds
-   where provider=payment_provider and provider_event_id=trim(provider_event_id)
+   where provider=payment_provider and provider_event_id=trim($3)
    for update;
    if existing_refund.id is null
       or existing_refund.order_id<>order_row.id
       or existing_refund.provider_refund_reference<>trim(provider_refund_reference)
       or existing_refund.provider_payment_reference<>trim(provider_payment_reference)
-      or existing_refund.amount_minor<>amount_minor
-      or existing_refund.currency<>upper(currency) then
+      or existing_refund.amount_minor<>$6
+      or existing_refund.currency<>upper($7) then
      raise exception 'Refund event ID was already used with different refund details';
    end if;
    return order_row.id;

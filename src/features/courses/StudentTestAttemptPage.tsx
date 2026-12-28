@@ -1,9 +1,9 @@
 import { useEffect,useMemo,useRef,useState } from 'react'
-import { Link,useNavigate,useParams } from 'react-router-dom'
+import { Link,useNavigate,useParams,useSearchParams } from 'react-router-dom'
 import { BackLink } from '../../components/ui/BackLink'
 import { MathContent } from '../../components/math/MathContent'
 import './StudentTestAttemptPage.css'
-import { loadAssessmentAttempt,loadAssessmentResult,saveAssessmentAnswer,startAssessmentAttempt,submitAssessmentAttempt,type AssessmentAttemptPayload,type AssessmentAttemptResult,type AttemptQuestion } from './assessmentAttemptService'
+import { loadAssessmentAttempt,loadAssessmentResult,saveAssessmentAnswer,startAssessmentAttempt,startAssessmentPracticeAttempt,submitAssessmentAttempt,type AssessmentAttemptPayload,type AssessmentAttemptResult,type AttemptQuestion } from './assessmentAttemptService'
 
 type LocalAnswer={selectedOptionIds:string[];answerText:string;numericAnswer:string}
 const errorMessage=(e:unknown)=>e instanceof Error?e.message:'Something went wrong.'
@@ -12,6 +12,8 @@ const formatTime=(seconds:number)=>{const safe=Math.max(0,seconds);const h=Math.
 export function StudentTestAttemptPage(){
   const {batchId='',scheduleId=''}=useParams()
   const navigate=useNavigate()
+  const [searchParams]=useSearchParams()
+  const practiceMode=searchParams.get('mode')==='practice'
   const [payload,setPayload]=useState<AssessmentAttemptPayload|null>(null)
   const [result,setResult]=useState<AssessmentAttemptResult|null>(null)
   const [answers,setAnswers]=useState<Record<string,LocalAnswer>>({})
@@ -51,7 +53,7 @@ export function StudentTestAttemptPage(){
   useEffect(()=>{
     if(!scheduleId)return
     let active=true
-    void startAssessmentAttempt(scheduleId).then(async(attemptId)=>{
+    void (practiceMode?startAssessmentPracticeAttempt(scheduleId):startAssessmentAttempt(scheduleId)).then(async(attemptId)=>{
       const data=await loadAssessmentAttempt(attemptId)
       if(!active)return
       setPayload(data)
@@ -60,7 +62,7 @@ export function StudentTestAttemptPage(){
       if(data.attempt.status!=='in_progress') setResult(await loadAssessmentResult(attemptId))
     }).catch((e)=>{if(active)setError(errorMessage(e))}).finally(()=>{if(active)setLoading(false)})
     return()=>{active=false}
-  },[scheduleId])
+  },[scheduleId,practiceMode])
 
   useEffect(()=>{
     if(!payload||payload.attempt.status!=='in_progress'||result||saving||!Object.keys(answers).length)return
@@ -131,7 +133,7 @@ export function StudentTestAttemptPage(){
   if(!payload||!current)return null
   const local=answers[current.id]??{selectedOptionIds:[],answerText:'',numericAnswer:''}
   const answered=(q:AttemptQuestion)=>{const a=answers[q.id];return Boolean(a&&(a.selectedOptionIds.length||a.answerText.trim()||a.numericAnswer!==''))}
-  return <section className="assessment-runner"><header className="assessment-runner-header"><div><span>Statistics Lover Assessment</span><strong>{payload.attempt.title}</strong></div><div className={remaining<=300?'assessment-timer is-urgent':'assessment-timer'}>{formatTime(remaining)}</div></header>
+  return <section className="assessment-runner"><header className="assessment-runner-header"><div><span>{practiceMode?'Practice reattempt':'Statistics Lover Assessment'}</span><strong>{payload.attempt.title}</strong></div><div className={remaining<=300?'assessment-timer is-urgent':'assessment-timer'}>{formatTime(remaining)}</div></header>
     <div className="assessment-runner-body"><aside className="assessment-palette"><div><span>Attempt {payload.attempt.attempt_number}</span><strong>{questions.filter(answered).length}/{questions.length} answered</strong></div><div className="assessment-palette-grid">{questions.map((q,index)=><button key={q.id} aria-label={"Question "+(index+1)+(answered(q)?", answered":", unanswered")+(markedForReview[q.id]?", marked for review":"")} title={markedForReview[q.id]?"Marked for review":answered(q)?"Answered":"Not answered"} className={(index===currentIndex?"is-current ":"")+(answered(q)?"is-answered ":"")+(markedForReview[q.id]?"is-review":"")} onClick={()=>setCurrentIndex(index)}>{index+1}</button>)}</div><button type="button" className="assessment-exit-button" disabled={saving} onClick={()=>void saveAndExit()}>{saving?"Saving…":"Save & exit"}</button></aside>
       <main className="assessment-question-stage"><div className="assessment-question-meta"><span>{current.sectionTitle}</span><span>{current.marks} marks{current.negative_marks>0?` · -${current.negative_marks}`:''}</span></div><h1><span>Q{currentIndex+1}.</span> <MathContent content={current.prompt}/></h1>
         {(current.type==='single_choice'||current.type==='multiple_choice')&&<div className="assessment-options">{current.options.map(option=><label key={option.id} className={local.selectedOptionIds.includes(option.id)?'is-selected':''}><input type={current.type==='single_choice'?'radio':'checkbox'} name={current.type==='single_choice'?current.id:undefined} checked={local.selectedOptionIds.includes(option.id)} disabled={saving} onChange={(e)=>void selectOption(current,option.id,e.target.checked)}/><span><MathContent content={option.text}/></span></label>)}</div>}

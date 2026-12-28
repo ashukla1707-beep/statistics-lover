@@ -35,8 +35,8 @@ begin
  if (select status from public.commerce_orders where id=current_setting('refund_test.order')::uuid)<>'paid' then
   raise exception 'Late failed event downgraded a captured order';
  end if;
-end $;
-do $
+end $late_failure$;
+do $refund_lifecycle$
 declare result_id uuid;
 begin
  result_id:=public.record_processed_commerce_refund(current_setting('refund_test.order')::uuid,'razorpay','refund:part-1:processed','rfnd_part_1','pay_refund_test',4000,'INR','{"test":true}'::jsonb);

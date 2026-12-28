@@ -112,6 +112,11 @@ export function StudentPerformancePage() {
               <strong>{analytics.summary.attemptCount}</strong>
               <small>{activeSchedules.length} currently open · {closedSchedules.length} closed</small>
             </article>
+            <article className="performance-overview-card performance-rank-card">
+              <span>Batch rank</span>
+              <strong>{analytics.rank.rank===null?'—':`#${analytics.rank.rank}`}</strong>
+              <small>{analytics.rank.rank===null?'Rank appears after a released result':`Among ${analytics.rank.cohortSize} students with released results`}</small>
+            </article>
           </section>
 
           <section className="performance-section performance-question-summary">

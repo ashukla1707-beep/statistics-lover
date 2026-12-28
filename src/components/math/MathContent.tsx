@@ -67,7 +67,7 @@ function splitMath(value: string): MathPart[] {
 
 function splitContent(value: string): MathPart[] {
   const parts: MathPart[] = []
-  const svgPattern = /<svg\\b[\\s\\S]*?<\\/svg\\s*>/gi
+  const svgPattern = /<svg\b[\s\S]*?<\/svg\s*>/gi
   let cursor = 0
   let match: RegExpExecArray | null
 

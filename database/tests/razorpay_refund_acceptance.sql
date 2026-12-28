@@ -1,0 +1,44 @@
+-- Rollback-only refund lifecycle acceptance. No Razorpay API calls or live refunds.
+begin;
+select set_config('refund_test.student',(
+ select p.id::text from public.profiles p
+ where p.account_status='active'::public.account_status
+ and exists(select 1 from public.user_roles ur where ur.user_id=p.id and ur.role='student'::public.app_role)
+ and not exists(select 1 from public.user_roles ur where ur.user_id=p.id and ur.role<>'student'::public.app_role)
+ order by p.created_at limit 1
+),true);
+with c as (
+ insert into public.courses(slug,title,status,published_at)
+ values('refund-test-'||substr(gen_random_uuid()::text,1,8),'Refund Acceptance Course','published',now()) returning id
+), b as (
+ insert into public.batches(course_id,slug,title,status)
+ select id,'refund-test-batch','Refund Acceptance Batch','active' from c returning id
+), o as (
+ insert into public.batch_offers(batch_id,currency,list_price_minor,status)
+ select id,'INR',10000,'active' from b returning id,batch_id
+)
+select set_config('refund_test.batch',(select batch_id::text from o),true);
+select set_config('request.jwt.claims',json_build_object('sub',current_setting('refund_test.student'),'role','authenticated')::text,true);
+set local role authenticated;
+select set_config('refund_test.order',public.create_commerce_order(current_setting('refund_test.batch')::uuid,null,'razorpay')::text,true);
+reset role;
+select set_config('request.jwt.claims',json_build_object('role','service_role')::text,true);
+set local role service_role;
+select public.bind_commerce_provider_order(current_setting('refund_test.order')::uuid,'razorpay','order_refund_test');
+select public.record_verified_commerce_payment(current_setting('refund_test.order')::uuid,'razorpay','payment:refund-test:captured','pay_refund_test',10000,'INR','{"test":true}'::jsonb);
+do $$
+declare result_id uuid;
+begin
+ result_id:=public.record_processed_commerce_refund(current_setting('refund_test.order')::uuid,'razorpay','refund:part-1:processed','rfnd_part_1','pay_refund_test',4000,'INR','{"test":true}'::jsonb);
+ if (select status from public.commerce_orders where id=result_id)<>'paid' then raise exception 'Partial refund must preserve paid order'; end if;
+ perform public.record_processed_commerce_refund(result_id,'razorpay','refund:part-1:processed','rfnd_part_1','pay_refund_test',4000,'INR','{"test":"replay"}'::jsonb);
+ if (select count(*) from public.commerce_refunds where order_id=result_id)<>1 then raise exception 'Duplicate refund event was stored'; end if;
+ perform public.record_processed_commerce_refund(result_id,'razorpay','refund:part-2:processed','rfnd_part_2','pay_refund_test',6000,'INR','{"test":true}'::jsonb);
+ if (select status from public.commerce_orders where id=result_id)<>'refunded' then raise exception 'Full refund did not update order'; end if;
+ if not exists(select 1 from public.enrollments where student_id=current_setting('refund_test.student')::uuid and batch_id=current_setting('refund_test.batch')::uuid and status='cancelled' and source='payment:razorpay') then
+  raise exception 'Full refund did not cancel payment-created active enrollment';
+ end if;
+end $$;
+reset role;
+rollback;
+select 'PASS: refund idempotency, partial/full refund and access reconciliation' as result;

@@ -43,6 +43,7 @@ const LecturePlayerPage=lazy(()=>import('./features/courses/LecturePlayerPage').
 const DashboardPage=lazy(()=>import('./features/dashboard/DashboardPage').then((module)=>({default:module.DashboardPage})))
 const StorePage=lazy(()=>import('./features/commerce/StorePage').then((module)=>({default:module.StorePage})))
 const MyOrdersPage=lazy(()=>import('./features/commerce/MyOrdersPage').then((module)=>({default:module.MyOrdersPage})))
+const StudentReceiptPage=lazy(()=>import('./features/commerce/StudentReceiptPage').then((module)=>({default:module.StudentReceiptPage})))
 const NotificationsPage=lazy(()=>import('./features/communications/NotificationsPage').then((module)=>({default:module.NotificationsPage})))
 const TeacherWorkspacePage=lazy(()=>import('./features/teacher/TeacherWorkspacePage').then((module)=>({default:module.TeacherWorkspacePage})))
 
@@ -174,6 +175,18 @@ export default function App() {
           }
         />
         <Route
+        <Route
+          path="orders/:orderId/receipt"
+          element={
+            <RequireAuth
+              loadingFallback={<div className="auth-state">Loading receipt…</div>}
+              anonymousFallback={<Navigate to="/login" replace />}
+              suspendedFallback={<Navigate to="/account-suspended" replace />}
+            >
+              <StudentReceiptPage />
+            </RequireAuth>
+          }
+        />
           path="dashboard"
           element={
             <RequireAuth

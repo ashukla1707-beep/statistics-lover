@@ -81,7 +81,7 @@ export async function saveManagedQuestion(input:{
     target_question:input.id,target_subject:input.subjectId,target_module:input.moduleId,target_lecture:input.lectureId,
     target_type:input.type,target_difficulty:input.difficulty,target_source:input.source,target_source_label:input.sourceLabel.trim()||null,
     target_source_year:input.source==='pyq'?input.sourceYear:null,target_prompt:input.prompt,target_explanation:input.explanation.trim()||null,
-    target_marks:input.marks,target_negative_marks:input.negativeMarks,target_status:input.status,target_options:input.options,
+    target_marks:input.marks,target_negative_marks:input.negativeMarks,target_status:input.status,target_options:input.options.map((option)=>({text:option.text,position:option.position,is_correct:option.isCorrect})),
     target_answer_text:input.type==='short_text'?input.answerText:null,target_numeric_answer:input.type==='numeric'?input.numericAnswer:null,
     target_numeric_tolerance:input.type==='numeric'?input.numericTolerance:0,
   })

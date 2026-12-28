@@ -1,9 +1,9 @@
 -- Question visual content: keep source markup separate from text and preserve it in snapshots.
 alter table public.assessment_questions
-  add column if not exists visual_content jsonb not null default '{}'::jsonb;
+  add column if not exists visual_content jsonb not null default '[]'::jsonb;
 alter table public.assessment_questions
   add constraint assessment_questions_visual_content_object
-  check (jsonb_typeof(visual_content) = 'object');
+  check (jsonb_typeof(visual_content) = 'array');
 
 alter table public.assessment_attempt_questions
   add column if not exists visual_content jsonb not null default '{}'::jsonb;

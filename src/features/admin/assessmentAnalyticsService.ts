@@ -77,10 +77,12 @@ export interface StudentSectionAnalytics {
   accuracyPercentage: number
   scorePercentage: number
 }
+export interface StudentAssessmentRank { rank: number | null; cohortSize: number; averagePercentage: number | null }
 export interface StudentAssessmentAnalytics{
   summary:StudentAnalyticsSummary
   subjects:StudentSubjectAnalytics[]
   sections:StudentSectionAnalytics[]
+  rank: StudentAssessmentRank
   recentAttempts:StudentAttemptAnalytics[]
 }
 
@@ -119,6 +121,9 @@ export async function loadMyAssessmentAnalytics(batchId:string):Promise<StudentA
   const {data,error}=await requireSupabase().rpc('get_my_assessment_analytics',{target_batch:batchId})
   if(error)throw error
   const raw=(data??{}) as RawStudentAnalytics
+  const {data:rankData,error:rankError}=await requireSupabase().rpc('get_my_assessment_batch_rank',{target_batch:batchId})
+  if(rankError)throw rankError
+  const rankRaw=(rankData??{}) as {rank:number|null;cohort_size?:number;average_percentage:number|null}
   const recentAttempts=(raw.recent_attempts??[])
   const attemptIds=recentAttempts.map((attempt)=>attempt.attempt_id)
   const scheduleByAttempt=new Map<string,string>()
@@ -161,6 +166,7 @@ export async function loadMyAssessmentAnalytics(batchId:string):Promise<StudentA
     },
     subjects:(raw.subjects??[]).map((s)=>({subjectId:s.subject_id,subjectTitle:s.subject_title,questions:numeric(s.questions),answered:numeric(s.answered),correct:numeric(s.correct),accuracyPercentage:numeric(s.accuracy_percentage),score:numeric(s.score),maxScore:numeric(s.max_score),scorePercentage:numeric(s.score_percentage)})),
     sections,
+    rank:{rank:rankRaw.rank===null?null:Number(rankRaw.rank),cohortSize:numeric(rankRaw.cohort_size),averagePercentage:rankRaw.average_percentage===null?null:Number(rankRaw.average_percentage)},
     recentAttempts:recentAttempts.flatMap((a)=>{
       const scheduleId=scheduleByAttempt.get(a.attempt_id)
       return scheduleId?[{attemptId:a.attempt_id,scheduleId,testTitle:a.test_title,score:numeric(a.score),maxScore:numeric(a.max_score),percentage:numeric(a.percentage),submittedAt:a.submitted_at,attemptNumber:numeric(a.attempt_number)}]:[]

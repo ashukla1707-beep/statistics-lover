@@ -5,12 +5,27 @@ type ReceiptRow={id:string;receipt_number:string;student_name:string|null;studen
 const money=(minor:number,currency:string)=>new Intl.NumberFormat('en-IN',{style:'currency',currency,maximumFractionDigits:2}).format(minor/100)
 export function StudentReceiptPage(){
  const {orderId}=useParams();const [receipt,setReceipt]=useState<ReceiptRow|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState<string|null>(null)
- useEffect(()=>{let active=true;if(!orderId){setError('Receipt not found.');setLoading(false);return}
- void requireSupabase().from('commerce_receipts').select(`
- id,receipt_number,student_name,student_email,course_title,batch_title,currency,subtotal_minor,discount_minor,total_minor,issued_at,
- order:commerce_orders!commerce_receipts_order_id_fkey(order_number,provider,provider_payment_reference,paid_at,created_at,status)
- `).eq('order_id',orderId).maybeSingle().then(({data,error:queryError})=>{if(!active)return;if(queryError)throw queryError;if(!data){setError('No receipt is available for this order.');return}setReceipt(data as unknown as ReceiptRow)}).catch(e=>active&&setError(e instanceof Error?e.message:'Unable to load receipt.')).finally(()=>active&&setLoading(false))
- return()=>{active=false}},[orderId])
+ useEffect(()=>{
+  let active=true
+  if(!orderId){setError('Receipt not found.');setLoading(false);return}
+  void (async()=>{
+   try{
+    const {data,error:queryError}=await requireSupabase().from('commerce_receipts').select(`
+     id,receipt_number,student_name,student_email,course_title,batch_title,currency,subtotal_minor,discount_minor,total_minor,issued_at,
+     order:commerce_orders!commerce_receipts_order_id_fkey(order_number,provider,provider_payment_reference,paid_at,created_at,status)
+    `).eq('order_id',orderId).maybeSingle()
+    if(!active)return
+    if(queryError)throw queryError
+    if(!data){setError('No receipt is available for this order.');return}
+    setReceipt(data as unknown as ReceiptRow)
+   }catch(e){
+    if(active)setError(e instanceof Error?e.message:'Unable to load receipt.')
+   }finally{
+    if(active)setLoading(false)
+   }
+  })()
+  return()=>{active=false}
+ },[orderId])
  return <section className="commerce-orders-page"><div className="container commerce-orders-shell">
  <div className="learning-hero-actions receipt-actions"><Link className="button button-small button-secondary" to="/orders">Back to My Orders</Link><button className="button button-small" type="button" onClick={()=>window.print()} disabled={!receipt}>Print / Save PDF</button></div>
  {loading?<div className="learning-empty-card"><h2>Loading receipt…</h2></div>:error?<div className="admin-alert admin-alert-error">{error}</div>:receipt&&<article className="student-receipt" aria-label="Payment receipt">

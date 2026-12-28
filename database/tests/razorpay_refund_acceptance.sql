@@ -26,7 +26,17 @@ select set_config('request.jwt.claims',json_build_object('role','service_role'):
 set local role service_role;
 select public.bind_commerce_provider_order(current_setting('refund_test.order')::uuid,'razorpay','order_refund_test');
 select public.record_verified_commerce_payment(current_setting('refund_test.order')::uuid,'razorpay','payment:refund-test:captured','pay_refund_test',10000,'INR','{"test":true}'::jsonb);
-do $$
+-- Late failed-payment notifications are audit-only and must not downgrade capture.
+insert into public.commerce_payments(order_id,provider,provider_event_id,provider_payment_reference,amount_minor,currency,status,payload)
+values(current_setting('refund_test.order')::uuid,'razorpay','payment:refund-test:failed','pay_refund_test',10000,'INR','failed','{"test":"late failure"}'::jsonb)
+on conflict(provider,provider_event_id) do nothing;
+do $
+begin
+ if (select status from public.commerce_orders where id=current_setting('refund_test.order')::uuid)<>'paid' then
+  raise exception 'Late failed event downgraded a captured order';
+ end if;
+end $;
+do $
 declare result_id uuid;
 begin
  result_id:=public.record_processed_commerce_refund(current_setting('refund_test.order')::uuid,'razorpay','refund:part-1:processed','rfnd_part_1','pay_refund_test',4000,'INR','{"test":true}'::jsonb);

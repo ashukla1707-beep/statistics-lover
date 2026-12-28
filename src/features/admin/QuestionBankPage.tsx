@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { BackLink } from '../../components/ui/BackLink'
 import { RichContent } from '../../components/ui/RichContent'
 import { RichContentPreview } from '../../components/ui/RichContentPreview'
+import { LatexQuestionImporter } from './LatexQuestionImporter'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
@@ -38,6 +39,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
   const [courses,setCourses]=useState<ManagedCourse[]>([]),[batches,setBatches]=useState<ManagedBatch[]>([])
   const [subjects,setSubjects]=useState<ManagedSubject[]>([]),[modules,setModules]=useState<ManagedModule[]>([]),[lectures,setLectures]=useState<ManagedLecture[]>([])
   const [questions,setQuestions]=useState<ManagedQuestion[]>([]),[form,setForm]=useState<FormState|null>(null)
+  const [importOpen,setImportOpen]=useState(false)
   const [courseId,setCourseId]=useState(''),[batchId,setBatchId]=useState(''),[subjectId,setSubjectId]=useState(''),[moduleId,setModuleId]=useState(''),[lectureId,setLectureId]=useState('')
   const [typeFilter,setTypeFilter]=useState<'all'|AssessmentQuestionType>('all'),[sourceFilter,setSourceFilter]=useState<'all'|AssessmentQuestionSource>('all'),[questionQuery,setQuestionQuery]=useState('')
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null)
@@ -85,15 +87,15 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
     <div className="question-context-grid">
       <label className="form-field"><span>Course</span><select value={courseId} disabled={loading||!courses.length} onChange={(e)=>void chooseCourse(e.target.value)}>{courses.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
       <label className="form-field"><span>Batch</span><select value={batchId} disabled={!batches.length} onChange={(e)=>void chooseBatch(e.target.value)}>{batches.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
-      <label className="form-field"><span>Subject</span><select value={subjectId} disabled={!subjects.length} onChange={(e)=>void chooseSubject(e.target.value)}>{subjects.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
+      <label className="form-field"><span>Subject (optional filter)</span><select value={subjectId} onChange={(e)=>void chooseSubject(e.target.value)}><option value="">Select subject</option>{subjects.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
       <label className="form-field"><span>Module filter</span><select value={moduleId} disabled={!modules.length} onChange={(e)=>void chooseModule(e.target.value)}><option value="">All modules</option>{modules.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
       <label className="form-field"><span>Lecture filter</span><select value={lectureId} disabled={!moduleId||!lectures.length} onChange={(e)=>void chooseLecture(e.target.value)}><option value="">All lectures</option>{lectures.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
       <label className="form-field"><span>Type</span><select value={typeFilter} onChange={(e)=>setTypeFilter(e.target.value as 'all'|AssessmentQuestionType)}><option value="all">All types</option>{types.map((x)=><option key={x} value={x}>{humanize(x)}</option>)}</select></label>
       <label className="form-field"><span>Source</span><select value={sourceFilter} onChange={(e)=>setSourceFilter(e.target.value as 'all'|AssessmentQuestionSource)}><option value="all">All sources</option><option value="original">Original</option><option value="pyq">PYQ</option></select></label>
     </div>
-    <section className="admin-panel question-list-panel"><div className="admin-panel-heading compact"><div><span>{visible.length} questions</span><h2>{subjects.find((x)=>x.id===subjectId)?.title??'Select subject'}</h2></div><button className="admin-icon-button" disabled={!subjectId} onClick={()=>setForm(blankForm(subjectId,moduleId||null,lectureId||null))}>+</button></div>
+    <section className="admin-panel question-list-panel"><div className="admin-panel-heading compact"><div><span>{visible.length} questions</span><h2>{subjects.find((x)=>x.id===subjectId)?.title??'Question Bank'}</h2></div><div className="question-bank-header-actions"><button type="button" className="button button-small button-secondary" onClick={()=>setImportOpen((value)=>!value)}>Import LaTeX</button><button className="admin-icon-button" disabled={!subjectId} onClick={()=>setForm(blankForm(subjectId,moduleId||null,lectureId||null))}>+</button></div></div>
       {subjectId&&<CollectionToolbar query={questionQuery} onQueryChange={setQuestionQuery} placeholder="Search question, explanation or PYQ source" shown={visible.length} total={questions.length}/>}
-      {!subjectId&&<p className="admin-empty">Select a subject to open its question bank.</p>}{subjectId&&!visible.length&&<p className="admin-empty">No matching questions yet.</p>}
+      {!subjectId&&<p className="admin-empty">Select a subject to view or create its questions. You can open the LaTeX importer without selecting one.</p>}{importOpen&&<LatexQuestionImporter subjectId={subjectId} onClose={()=>setImportOpen(false)} onImported={(count)=>{void refresh();setImportOpen(false);setNotice(`${count} question(s) imported as drafts.`)}}/>}{subjectId&&!visible.length&&<p className="admin-empty">No matching questions yet.</p>}
       <div className="question-bank-list">{questionPager.pageItems.map((q)=><article className="question-bank-row" key={q.id}><div><div className="question-tags"><span>{humanize(q.type)}</span><span>{humanize(q.difficulty)}</span><span>{q.source==='pyq'?`PYQ ${q.sourceYear??''}`:'Original'}</span><span>{q.marks} mark{q.marks===1?'':'s'}</span></div><RichContent content={q.prompt} className="rich-content-question"/><small>{humanize(q.status)}{q.negativeMarks>0?` · -${q.negativeMarks} negative`:''}</small></div><div className="lecture-admin-actions"><button className="admin-text-button" onClick={()=>setForm(fromQuestion(q))}>Edit</button>{canDelete&&<button className="admin-danger-button" disabled={saving} onClick={()=>void remove(q)}>Delete</button>}</div></article>)}</div>
       <CollectionPager page={questionPager.page} totalPages={questionPager.totalPages} pageSize={questionPager.pageSize} totalItems={visible.length} onPageChange={questionPager.setPage} onPageSizeChange={questionPager.setPageSize}/>
     </section>

@@ -8,7 +8,7 @@ let tikzLoad:Promise<void>|null=null
 
 function loadTikzRuntime():Promise<void>{
   if(tikzLoad)return tikzLoad
-  tikzLoad=new Promise((resolve,reject)=>{
+  tikzLoad=new Promise<void>((resolve,reject)=>{
     const cssHref=tikzAssetBase+'/fonts.css'
     if(!document.querySelector('link[data-tikzjax-fonts]')){
       const link=document.createElement('link')
@@ -33,7 +33,7 @@ function loadTikzRuntime():Promise<void>{
     script.onload=()=>{script.dataset.loaded='true';resolve()}
     script.onerror=()=>reject(new Error('Self-hosted TikZJax script failed to load from '+tikzAssetBase+'.'))
     document.head.appendChild(script)
-  }).catch(error=>{
+  }).catch((error:unknown)=>{
     tikzLoad=null
     throw error
   })

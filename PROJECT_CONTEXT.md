@@ -1782,3 +1782,11 @@ This is the owner's latest confirmed workflow and supersedes the earlier 2026-12
 - Keep unrelated or unfinished feature work out of the release until reviewed and approved.
 - Do not claim a feature is integrated, tested, deployed, or production-ready until the corresponding GitHub/CI/Vercel/backend evidence is checked.
 - The scheduled Vercel quota/readiness check is informational only; it does not authorize or perform deployment.
+
+
+### Conflict-resolution rule — latest change takes precedence, with review
+- When two feature branches or commits conflict, compare their commit dates/order and inspect the actual code and intent.
+- If the newer commit clearly supersedes the older implementation for the same behavior, use the newer implementation and do not reintroduce the older version.
+- Do not resolve every conflict by blindly choosing the newest file or commit: preserve non-conflicting changes from both branches, and reconcile independent functionality where possible.
+- If the newer change is incomplete, breaks required behavior, has unresolved dependencies, or the intent is ambiguous, pause that conflict, explain the trade-off, and ask the owner before choosing.
+- Run the relevant tests and regression checks after resolving conflicts. Record which change was retained and why.

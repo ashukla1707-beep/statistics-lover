@@ -498,7 +498,6 @@ At the latest verified handoff on **2026-10-04**:
 - Extracted APK SHA-256: `c362630e985019c84f0a952b651cc2c1a6e4709accfa1db442fab83272114e1b`.
 - Next: install this A2 APK on the real Android phone and validate that startup lands in Login/Dashboard rather than marketing Home, then validate session persistence, recording desktop-UA/fullscreen landscape, assignment uploads, external Meet routing and screenshot blocking.
 
-
 ### Android checkpoint A3 — true native client build complete
 
 - User explicitly rejected the WebView-based A1/A2 builds, so Android direction changed to a true native client.
@@ -997,8 +996,7 @@ At the latest verified handoff on **2026-10-04**:
 - Launch behavior:
   - APK cold-start URL is `https://statistics-lover.vercel.app/app-start`;
   - anonymous -> Home;
-  - authenticated -> Dashboard;
-  - suspended -> Account suspended;
+  - authenticated -> Dashboard;  - suspended -> Account suspended;
   - menu/brand Home links continue to `/` and always show Home, including for authenticated users.
 - Splash behavior:
   - old `SplashActivity` + 350 ms handoff removed;
@@ -1497,7 +1495,6 @@ At the latest verified handoff on **2026-10-04**:
 
 
 ## RAZORPAY TEST-MODE SETUP RESUMED — 2026-10-06
-
 - The Razorpay merchant account exists and KYC is **under review**, not yet approved.
 - The owner explicitly authorized proceeding with **Test Mode** setup while KYC review is pending.
 - Test-mode configuration and a sandbox transaction may proceed one step at a time; production/live payment activation still requires appropriate merchant approval and successful payment verification.
@@ -1719,3 +1716,25 @@ At the latest verified handoff on **2026-10-04**:
 
 ### Owner's latest instruction
 - Owner asked to update this project context and continue tomorrow. Pause work here; resume from the checklist above in the next session.
+
+## DEPLOYMENT CHECKPOINT — CLOUDFLARE FEATURE PREVIEW VERIFIED; VERCEL RELEASE DEFERRED (2026-12-28)
+
+- Owner chose to pause the Cloudflare production switch and resume the release through **Vercel tomorrow**. This is the latest hosting/release decision and supersedes any implication that the Cloudflare production branch should be changed now.
+- Cloudflare remains connected to the GitHub repository and has successful feature-branch build/deploy evidence:
+  - Worker/service: `statistics-lover`;
+  - branch: `feature/exam-platform-expansion`;
+  - source commit shown in Cloudflare: `1af9f12` (full SHA previously verified as `1af9f126421376bb17a388c1e5acbebf64334ac3`);
+  - build ID: `bcadac7b`;
+  - build command: `npm run build`;
+  - deploy command: `npx wrangler preview`;
+  - Cloudflare displayed successful initialization, clone, install, build and deploy stages.
+- The owner opened the feature preview at `https://feature-exam-platform-expansion-statistics-lover.hiddenlovewithstatistics.workers.dev/dashboard` and explicitly confirmed that the dashboard and login work and that they can use the application. This is user-reported browser acceptance, not an independently automated end-to-end test.
+- Cloudflare Production was inspected and remains on branch `main`; active production version shown was `1180efc4`, deployed 11 days earlier at the time of inspection. No Cloudflare production branch setting, traffic allocation, production deployment, Git merge, PR, or Supabase migration was changed.
+- Cloudflare settings showed this service is a static-assets-only Worker. The production Builds settings were not inspected to completion; do not infer that changing the branch is the correct release action.
+- **Next session (owner requested Vercel tomorrow):**
+  1. Re-check current GitHub heads for `feature/exam-platform-expansion`, `main`, and `develop`; the feature SHA above is the last confirmed checkpoint, not an assumption about tomorrow's latest head.
+  2. Re-check Vercel project/deployment history, current production alias and exact deployment commit. Earlier successful production history showed a direct Vercel production deployment from `feature/exam-platform-expansion`; do not merge the heavily diverged feature branch into `main` merely to release it.
+  3. Verify the exact intended feature commit with current CI/build checks and inspect any required Supabase migrations/schema dependencies before release. A Cloudflare preview build does not prove database compatibility or production readiness.
+  4. Check current Vercel deployment limits/status. The previously observed Vercel rate-limit failure was specific to the then-current commit/time; re-check rather than assuming the limit remains exhausted.
+  5. Use the previously established Vercel production release approach only after verifying the target commit and obtaining the owner's explicit go-ahead for the production deployment. Preserve the current production deployment as the rollback point.
+- Until that review and authorization, keep Vercel production and Cloudflare Production unchanged. Cloudflare preview is a verified test environment only; it is not the production release.

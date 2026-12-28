@@ -90,6 +90,34 @@ function TikzDiagram({source,pgfplots=false}:{source:string;pgfplots?:boolean}){
   </div>
 }
 
+const SVG_ELEMENTS=new Set(['svg','g','path','line','polyline','polygon','circle','ellipse','rect','text','tspan','defs','clippath','lineargradient','radialgradient','stop'])
+const SVG_ATTRIBUTES=new Set(['xmlns','viewbox','width','height','x','y','x1','y1','x2','y2','cx','cy','r','rx','ry','d','points','fill','fill-rule','stroke','stroke-width','stroke-linecap','stroke-linejoin','stroke-dasharray','stroke-dashoffset','opacity','fill-opacity','stroke-opacity','transform','offset','stop-color','stop-opacity','font-size','font-family','font-weight','text-anchor','dominant-baseline','preserveaspectratio','role','aria-label'])
+
+function sanitizeInlineSvg(source:string):string{
+  if(source.length>200000)return ''
+  const parsed=new DOMParser().parseFromString(source,'image/svg+xml')
+  const root=parsed.documentElement
+  if(root.localName.toLowerCase()!=='svg'||parsed.querySelector('parsererror'))return ''
+  const clean=(element:Element)=>{
+    for(const attribute of Array.from(element.attributes)){
+      const name=attribute.name.toLowerCase()
+      if(!SVG_ATTRIBUTES.has(name)||/url\\s*\\(|javascript:|data:/i.test(attribute.value))element.removeAttribute(attribute.name)
+    }
+    for(const child of Array.from(element.children)){
+      if(!SVG_ELEMENTS.has(child.localName.toLowerCase()))child.remove()
+      else clean(child)
+    }
+  }
+  clean(root)
+  return new XMLSerializer().serializeToString(root)
+}
+
+function InlineSvgDiagram({source}:{source:string}){
+  const safeSvg=useMemo(()=>sanitizeInlineSvg(source),[source])
+  if(!safeSvg)return <p className="question-visual-warning">This embedded SVG is invalid or contains unsupported content.</p>
+  return <div className="question-visual-svg" role="img" dangerouslySetInnerHTML={{__html:safeSvg}}/>
+}
+
 function QuestionImage({visual}:{visual:QuestionVisual}){
   const [src,setSrc]=useState('')
   const [error,setError]=useState('')
@@ -116,7 +144,7 @@ export function QuestionVisuals({ visuals, compact = false }: { visuals: Questio
   if (!visuals.length) return null
   return <div className={compact ? 'question-visuals is-compact' : 'question-visuals'}>
     {visuals.map((visual,index)=><div key={index}>
-      {visual.kind==='image'?<QuestionImage visual={visual}/>:visual.kind==='tikz'?<><strong>TikZ diagram</strong><TikzDiagram source={visual.source}/></>:<><strong>PGFPlots graph</strong><TikzDiagram source={visual.source.includes('\\begin{tikzpicture}')?visual.source:'\\begin{tikzpicture}'+visual.source+'\\end{tikzpicture}'} pgfplots/></>}
+      {visual.kind==='image'?<QuestionImage visual={visual}/>:visual.kind==='svg'?<><strong>SVG diagram</strong><InlineSvgDiagram source={visual.source}/></>:visual.kind==='tikz'?<><strong>TikZ diagram</strong><TikzDiagram source={visual.source}/></>:<><strong>PGFPlots graph</strong><TikzDiagram source={visual.source.includes('\\begin{tikzpicture}')?visual.source:'\\begin{tikzpicture}'+visual.source+'\\end{tikzpicture}'} pgfplots/></>}
     </div>)}
   </div>
 }

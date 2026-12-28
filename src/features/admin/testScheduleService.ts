@@ -41,7 +41,7 @@ type StudentRow={schedule_id:string;test_id:string;test_title:string;test_descri
 
 export async function listManagedTestSchedules(testId:string):Promise<ManagedTestSchedule[]>{
   const client=requireSupabase()
-  const {data,error}=await client.from('assessment_test_schedules').select('id,test_id,title,opens_at,closes_at,audience,result_policy,results_release_at,is_active,manual_results_released').eq('test_id',testId).order('opens_at',{ascending:false})
+  const {data,error}=await client.from('assessment_test_schedules').select('id,test_id,title,opens_at,closes_at,audience,result_policy,results_release_at,is_active,manual_results_released').eq('test_id',testId).is('deleted_at',null).order('opens_at',{ascending:false})
   if(error)throw error
   const rows=(data??[]) as ScheduleRow[]
   if(!rows.length)return[]
@@ -75,7 +75,8 @@ export async function saveManagedTestSchedule(input:{
   return data as string
 }
 export async function deleteManagedTestSchedule(id:string){
-  const {error}=await requireSupabase().from('assessment_test_schedules').delete().eq('id',id)
+  // Keep historical attempts and their schedule snapshots intact; hide the schedule instead of deleting it.
+  const {error}=await requireSupabase().from('assessment_test_schedules').update({is_active:false,deleted_at:new Date().toISOString()}).eq('id',id)
   if(error)throw error
 }
 export async function loadMyAssessmentSchedules(batchId:string):Promise<StudentTestSchedule[]>{

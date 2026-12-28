@@ -76,6 +76,7 @@ public class NativeMainActivity extends AppCompatActivity {
     private boolean webUiReady;
     private boolean splashRevealScheduled;
     private long launchOverlayShownAt;
+    private String mobileUserAgent;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -286,11 +287,13 @@ public class NativeMainActivity extends AppCompatActivity {
         settings.setAllowContentAccess(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setSupportMultipleWindows(false);
-        settings.setUserAgentString(
-                DESKTOP_USER_AGENT
-                        + " StatisticsLoverAndroid/"
-                        + BuildConfig.VERSION_NAME
-        );
+        // Use the device's real mobile WebView user-agent for normal app
+        // routes so Razorpay presents its mobile UPI-app checkout. Lecture routes
+        // switch to the desktop UA only when Google Drive playback needs it.
+        mobileUserAgent = settings.getUserAgentString()
+                + " StatisticsLoverAndroid/"
+                + BuildConfig.VERSION_NAME;
+        settings.setUserAgentString(mobileUserAgent);
 
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
@@ -440,6 +443,19 @@ public class NativeMainActivity extends AppCompatActivity {
     private void syncRecordingMode(String url, boolean allowReload) {
         boolean recording = isRecordingUrl(url);
 
+        // Set the UA before an in-app route is loaded (also called from
+        // shouldOverrideUrlLoading). This keeps Drive's desktop rendering isolated
+        // to lecture playback and lets Razorpay detect the APK as a mobile browser.
+        if (webView != null) {
+            String desiredUserAgent = recording
+                    ? DESKTOP_USER_AGENT + " StatisticsLoverAndroid/" + BuildConfig.VERSION_NAME
+                    : mobileUserAgent;
+            if (desiredUserAgent != null
+                    && !desiredUserAgent.equals(webView.getSettings().getUserAgentString())) {
+                webView.getSettings().setUserAgentString(desiredUserAgent);
+            }
+        }
+
         if (recording) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {
@@ -451,10 +467,8 @@ public class NativeMainActivity extends AppCompatActivity {
             }
         }
 
-        // Proven A15 behavior: the Drive-capable desktop UA is present from app
-        // startup, so entering a lecture route never changes UA or reloads the page.
-        // The JS-visible Android marker is masked on normal website routes by the
-        // document-start script and exposed only on lecture routes.
+        // The desktop UA is scoped to lecture routes; all other routes retain
+        // the real mobile WebView UA so mobile payment methods are available.
     }
 
     private void installRecordingTouchReset() {
@@ -756,12 +770,29 @@ public class NativeMainActivity extends AppCompatActivity {
 
     private void openExternal(Uri uri) {
         try {
+            if ("intent".equalsIgnoreCase(uri.getScheme())) {
+                // Razorpay and UPI apps may return Android intent:// URLs with a
+                // target package and a browser fallback URL.
+                Intent intent = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME);
+                try {
+                    startActivity(intent);
+                    return;
+                } catch (ActivityNotFoundException missingTarget) {
+                    String fallback = intent.getStringExtra("browser_fallback_url");
+                    if (fallback != null && !fallback.isBlank()) {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fallback)));
+                        return;
+                    }
+                    throw missingTarget;
+                }
+            }
+
             Intent intent = new Intent(Intent.ACTION_VIEW, uri);
             startActivity(intent);
         } catch (Exception error) {
             Toast.makeText(
                     this,
-                    "No app is available to open this link.",
+                    "No compatible payment app is available to open this link.",
                     Toast.LENGTH_LONG
             ).show();
         }

@@ -28,7 +28,7 @@ function sanitizeInlineSvg(source:string):string{
 function InlineSvgDiagram({source}:{source:string}){
   const safeSvg=useMemo(()=>sanitizeInlineSvg(source),[source])
   if(!safeSvg)return <p className="question-visual-warning">This embedded SVG is invalid or contains unsupported content.</p>
-  return <div className="question-visual-svg" role="img" dangerouslySetInnerHTML={{__html:safeSvg}}/>
+  return <span className="question-visual-svg" role="img" dangerouslySetInnerHTML={{__html:safeSvg}}/>
 }
 
 function QuestionImage({visual}:{visual:QuestionVisual}){

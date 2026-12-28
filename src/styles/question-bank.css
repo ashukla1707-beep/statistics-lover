@@ -3,3 +3,5 @@
 .question-bank-options{display:grid;gap:7px;margin:4px 0 2px;padding-left:2rem;color:var(--navy-900)}.question-bank-options li{padding-left:5px;line-height:1.55;white-space:pre-wrap}.question-bank-options-empty{color:#a11d3b}
 
 .question-bank-correct-answer{color:#087443;font-size:.78rem;font-weight:800}.question-bank-answer,.question-bank-explanation{display:block;color:var(--navy-800);line-height:1.6;white-space:pre-wrap}.question-bank-answer strong,.question-bank-explanation strong{color:var(--navy-950)}
+
+.question-editor{scroll-margin-top:96px}

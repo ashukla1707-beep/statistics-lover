@@ -1,9 +1,10 @@
 import { useMemo, type ReactNode } from 'react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
+import { InlineSvgDiagram } from '../QuestionVisuals'
 import '../../styles/math-content.css'
 
-type MathPart = { kind: 'text' | 'math'; value: string; display?: boolean }
+type MathPart = { kind: 'text' | 'math' | 'svg'; value: string; display?: boolean }
 
 const MATH_DELIMITERS = [
   { open: '$$', close: '$$', display: true },
@@ -64,6 +65,23 @@ function splitMath(value: string): MathPart[] {
 }
 
 
+function splitContent(value: string): MathPart[] {
+  const parts: MathPart[] = []
+  const svgPattern = /<svg\\b[\\s\\S]*?<\\/svg\\s*>/gi
+  let cursor = 0
+  let match: RegExpExecArray | null
+
+  while ((match = svgPattern.exec(value))) {
+    if (match.index > cursor) parts.push(...splitMath(value.slice(cursor, match.index)))
+    parts.push({ kind: 'svg', value: match[0] })
+    cursor = svgPattern.lastIndex
+  }
+
+  if (cursor < value.length) parts.push(...splitMath(value.slice(cursor)))
+  return parts.length ? parts : splitMath(value)
+}
+
+
 function renderTextFormatting(value: string, keyPrefix = 'text'): ReactNode[] {
   const nodes: ReactNode[] = []
   const command = /\\(textbf|textit|emph)\s*\{/g
@@ -97,10 +115,12 @@ function renderTextFormatting(value: string, keyPrefix = 'text'): ReactNode[] {
 }
 
 export function MathContent({ content, className }: { content: string | null | undefined; className?: string }) {
-  const parts = useMemo(() => splitMath(content ?? ''), [content])
+  const parts = useMemo(() => splitContent(content ?? ''), [content])
   return <span className={['math-content', className].filter(Boolean).join(' ')}>
-    {parts.map((part, index) => part.kind === 'text'
-      ? <span className="math-content-text" key={index}>{renderTextFormatting(part.value, 'math-text-' + index)}</span>
-      : <span className={part.display ? 'math-content-display' : 'math-content-inline'} key={index} dangerouslySetInnerHTML={{ __html: katex.renderToString(part.value, { displayMode: Boolean(part.display), throwOnError: false, strict: 'warn', trust: false, output: 'htmlAndMathml', maxExpand: 1000, maxSize: 10 }) }} />)}
+    {parts.map((part, index) => part.kind === 'svg'
+      ? <InlineSvgDiagram source={part.value} key={index}/>
+      : part.kind === 'text'
+        ? <span className="math-content-text" key={index}>{renderTextFormatting(part.value, 'math-text-' + index)}</span>
+        : <span className={part.display ? 'math-content-display' : 'math-content-inline'} key={index} dangerouslySetInnerHTML={{ __html: katex.renderToString(part.value, { displayMode: Boolean(part.display), throwOnError: false, strict: 'warn', trust: false, output: 'htmlAndMathml', maxExpand: 1000, maxSize: 10 }) }} />)}
   </span>
 }

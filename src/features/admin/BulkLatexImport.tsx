@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { MathContent } from '../../components/math/MathContent'
-import { QuestionVisuals } from '../../components/QuestionVisuals'
 import type { QuestionVisual } from './questionBankService'
 import { saveManagedQuestion } from './questionBankService'
 import '../../styles/bulk-latex-import.css'
@@ -43,16 +42,10 @@ function parsePaper(source:string,selectedType:ImportType):Parsed[]{
  return questions.map((item,index)=>{
   const number=/^\\d+$/.test(item.args[0]??'')?Number(item.args[0]):index+1
   const rawPrompt=item.args.length>=3?(item.args[2]??''):(item.args[1]??'')
+  // Keep SVG markup inside the prompt so MathContent renders it inline at its original position.
+  // Do not move diagrams into visualContent, which would separate them from surrounding text.
   const visualContent:QuestionVisual[]=[]
   const prompt=rawPrompt
-   .replace(/<svg\b[\s\S]*?<\/svg\s*>/gi,(source:string)=>{
-    visualContent.push({kind:'svg',source,alt:'Embedded SVG diagram'})
-    return '\n'
-   })
-   .replace(/\\includegraphics(?:\[[^\]]*\])?\{([^}\s]+)\}/g,(_match,url:string)=>{
-    try{if(new URL(url).protocol==='https:')visualContent.push({kind:'image',source:url,alt:'Question illustration'})}catch{/* Ignore invalid image references. */}
-    return ''
-   })
   const type:Kind=selectedType==='true_false'||selectedType==='single_choice'?'single_choice':selectedType
   const nextQuestion=questions[index+1]?.index??source.length
   const options=optionCommands.filter(o=>o.index>item.index&&o.index<nextQuestion).map(o=>o.args.length>=2?o.args[1]:(o.args[0]??'')).filter(Boolean)

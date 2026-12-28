@@ -30,7 +30,7 @@ function TikzDiagram({source,pgfplots=false}:{source:string;pgfplots?:boolean}){
       const node=document.createElement('script');node.type='text/tikz';if(pgfplots)node.setAttribute('data-tex-packages','{"pgfplots":""}');node.textContent=source
       host.appendChild(node)
       setStatus('Rendering diagram…')
-      window.setTimeout(()=>{if(active){if(host.querySelector('svg'))setStatus('');else setStatus('The TikZ source could not be rendered. Check package support and syntax.')}},1200)
+      window.setTimeout(()=>{if(active){if(host.querySelector('svg'))setStatus('');else setStatus('The TikZ source could not be rendered. Check package support and syntax.')}},10000)
     }).catch(e=>{if(active)setStatus(e instanceof Error?e.message:'TikZ renderer unavailable.')})
     return()=>{active=false}
   },[host,source,pgfplots])
@@ -63,7 +63,7 @@ export function QuestionVisuals({ visuals, compact = false }: { visuals: Questio
   if (!visuals.length) return null
   return <div className={compact ? 'question-visuals is-compact' : 'question-visuals'}>
     {visuals.map((visual,index)=><div key={index}>
-      {visual.kind==='image'?<QuestionImage visual={visual}/>:visual.kind==='tikz'?<><strong>TikZ diagram</strong><TikzDiagram source={visual.source}/></>:<><strong>PGFPlots graph</strong><TikzDiagram source={visual.source.includes('\\\\begin{tikzpicture}')?visual.source:'\\\\begin{tikzpicture}'+visual.source+'\\\\end{tikzpicture}'} pgfplots/></>}
+      {visual.kind==='image'?<QuestionImage visual={visual}/>:visual.kind==='tikz'?<><strong>TikZ diagram</strong><TikzDiagram source={visual.source}/></>:<><strong>PGFPlots graph</strong><TikzDiagram source={visual.source.includes('\\begin{tikzpicture}')?visual.source:'\\begin{tikzpicture}'+visual.source+'\\end{tikzpicture}'} pgfplots/></>}
     </div>)}
   </div>
 }

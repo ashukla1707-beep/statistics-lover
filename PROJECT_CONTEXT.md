@@ -1667,39 +1667,9 @@ At the latest verified handoff on **2026-10-04**:
 
 ---
 
-## RAZORPAY REFUNDS + STUDENT RECEIPTS — TESTING GATE (2026-12-28)
-
-- Feature branch: `feature/razorpay-refunds-receipts`; pull request: [#59](https://github.com/ashukla1707-beep/statistics-lover/pull/59), targeting `develop`.
-- Latest verified feature commit at handoff: `e8c869416d356b67b1db4e4fe95a343b08978d1c`.
-- GitHub Quality workflow run **52326086630**: SUCCESS (typecheck, lint, build).
-- Cloudflare Workers preview build check: SUCCESS for the same commit. This is build/preview validation only, not authorization to deploy to production.
-- PR remains OPEN and unmerged. **Do not merge or deploy until the test gate below is completed and explicitly reviewed.**
-- No production migration was applied and no production Edge Function was deployed for this feature. Existing live Razorpay settings and the global `commerce_razorpay_enabled` rollout flag were not changed by this work.
-- Feature changes:
-  1. `database/migrations/0037_razorpay_refund_processing.sql`: idempotent refund ledger and server-side refund reconciliation; partial refunds preserve paid order/enrollment; full cumulative refunds transition the order and cancel only active enrollments created by the Razorpay payment flow.
-  2. `supabase/functions/razorpay-webhook/index.ts`: signature-validated handling for captured, failed and processed-refund events; retryable handling when refund arrives before capture mapping; late failure events must not downgrade paid/refunded orders.
-  3. `src/features/commerce/StudentReceiptPage.tsx`, route in `src/App.tsx`, link in `src/features/commerce/MyOrdersPage.tsx`, and print styles in `src/styles/commerce.css`: authenticated printable student receipt / Save PDF.
-  4. `database/tests/razorpay_refund_acceptance.sql`: rollback-only acceptance test script.
-- Required tests before merge:
-  - Review migration 0037 against the current schema, grants/RLS, function security/search_path and existing commerce RPCs.
-  - Apply migration only to a disposable/staging database; run `database/tests/razorpay_refund_acceptance.sql` and verify partial refund, cumulative full refund, duplicate event idempotency, late payment-failed event, and correct enrollment cancellation. Do not run against production.
-  - Test webhook HMAC rejection for invalid signatures, valid captured/refund events, duplicate deliveries, refund-before-capture retry behavior, currency/amount mismatch, and unsupported event acknowledgement. Use controlled test fixtures; do not issue a real refund.
-  - Test receipt route with signed-in owner student, another student's order, signed-out user, missing/invalid order, paid and refunded order states, and print/Save PDF layout.
-  - Confirm no regressions to existing checkout, order history, receipt creation, enrollment and existing Razorpay sandbox behavior.
-  - Record exact test environment, commands, results and any fixes here before merge.
-- No live payment/refund should be initiated as part of these tests. The earlier Stage 7E ₹1 sandbox payment remains a separate historical checkout verification; it does not validate the new refund feature.
-- Current next action: complete the isolated/staging acceptance tests and code/security review. Keep PR #59 open and production unchanged until results are documented and separately approved.
-
-
-### TEST UPDATE — 2026-12-28 (isolated test project)
-- Created separate Supabase project statistics-lover-refunds-test (blzfvnhmcxknukonpzzk) in ap-northeast-2; quoted project cost was $0/month. It is isolated from Statistics Lover Dev/production and started with no tables or migrations.
-- Applied repository migrations 0001–0037 to the isolated project. The clean install exposed that migration 0002 expects Supabase's public.rls_auto_enable() helper, which is not present in a newly created project. For this isolated test harness only, a no-op event-trigger function with that signature was created so the repository migration sequence could be exercised. This is a harness compatibility shim, not a production change and not proof of the actual automatic-RLS extension behavior.
-- Seeded one synthetic auth user/profile with student role in the isolated project only; no production user data was copied.
-- First acceptance run exposed a PL/pgSQL ambiguous reference in migration 0037's refund event conflict target. Fixed by using the named unique constraint. Second run exposed another ambiguous duplicate-event lookup; fixed by qualifying the table alias and using positional function arguments.
-- Added an acceptance assertion that reusing a refund event ID with a different amount is rejected.
-- Latest feature branch commit: 2601b24fe7d7d7b0084b85a003a4caee310ed032.
-- Latest database acceptance test result on the isolated project: PASS for partial refund, cumulative full refund, exact duplicate idempotency, mismatched duplicate rejection, late-failure order preservation, and payment-created enrollment cancellation. The script rolls back its test fixtures.
-- GitHub Quality workflow for latest commit is queued at last check; previous commit's Quality run passed typecheck, lint and build. Re-check latest run before merge.
-- Cloudflare preview URL from an earlier commit exists, but direct browser reachability could not be verified in this session. Do not treat that as UI acceptance. Vercel preview is currently rate-limited by its daily deployment quota.
-- Webhook endpoint integration tests (HMAC, duplicate deliveries, refund-before-capture, mismatch, unsupported event) and receipt browser/access/print tests remain pending. Do not merge/deploy until these are completed and reviewed.
-- The test project is a disposable test environment. No production migration, live payment/refund, production secret change, or production Edge Function deployment was performed.
+## STUDENT PAYMENT RECEIPTS — FEATURE BRANCH (2026-12-28)
+- PR #59 retains the student receipt feature only: authenticated route `/orders/:orderId/receipt`, View receipt link in My Orders, and print / Save PDF.
+- Statistics Lover does not offer refunds. Do not add refund processing, refund webhooks, refund ledger, refund status, or refund-related student UI.
+- Existing payment capture/failure webhook is restored unchanged from `develop`; no refund event is handled.
+- Receipt shows payment as Paid / Verified and the original order total without refund wording.
+- Feature branch remains unmerged. Do not deploy production without separate explicit approval.

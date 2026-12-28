@@ -30,7 +30,7 @@ select public.record_verified_commerce_payment(current_setting('refund_test.orde
 insert into public.commerce_payments(order_id,provider,provider_event_id,provider_payment_reference,amount_minor,currency,status,payload)
 values(current_setting('refund_test.order')::uuid,'razorpay','payment:refund-test:failed','pay_refund_test',10000,'INR','failed','{"test":"late failure"}'::jsonb)
 on conflict(provider,provider_event_id) do nothing;
-do $
+do $late_failure$
 begin
  if (select status from public.commerce_orders where id=current_setting('refund_test.order')::uuid)<>'paid' then
   raise exception 'Late failed event downgraded a captured order';
@@ -48,7 +48,7 @@ begin
  if not exists(select 1 from public.enrollments where student_id=current_setting('refund_test.student')::uuid and batch_id=current_setting('refund_test.batch')::uuid and status='cancelled' and source='payment:razorpay') then
   raise exception 'Full refund did not cancel payment-created active enrollment';
  end if;
-end $$;
+end $refund_lifecycle$;
 reset role;
 rollback;
 select 'PASS: refund idempotency, partial/full refund and access reconciliation' as result;

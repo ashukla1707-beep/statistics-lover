@@ -21,6 +21,7 @@ type RazorpayOptions={
   description:string
   image:string
   order_id:string
+  webview_intent?:boolean
   prefill:{name:string;email:string;contact:string}
   theme:{color:string}
   retry:{enabled:boolean}
@@ -79,6 +80,19 @@ async function invokeCheckout(body:Record<string,unknown>){
   return payload
 }
 
+async function reconcileCheckout(orderId:string){
+  // UPI QR/app payments may complete after Razorpay loses the browser callback.
+  // Ask our authenticated server to verify captured payments against Razorpay.
+  for(let attempt=0;attempt<4;attempt+=1){
+    try{
+      const result=await invokeCheckout({action:'reconcile',orderId})
+      if(result.paid)return true
+    }catch{/* transient gateway propagation; retry below */}
+    if(attempt<3)await new Promise(resolve=>window.setTimeout(resolve,1500))
+  }
+  return false
+}
+
 export async function launchRazorpayCheckout(orderId:string):Promise<'paid'|'dismissed'>{
   const created=await invokeCheckout({action:'create',orderId})
   if(created.paid)return'paid'
@@ -102,12 +116,14 @@ export async function launchRazorpayCheckout(orderId:string):Promise<'paid'|'dis
       description:checkout.description,
       image:'/brand/statistics-lover-logo-clean.jpg?v=20261004-5',
       order_id:checkout.razorpayOrderId,
+      // Razorpay requires this explicit flag to show UPI Intent app choices inside Android WebViews.
+      webview_intent:true,
       prefill:checkout.prefill,
       theme:{color:'#071f46'},
       retry:{enabled:true},
       modal:{
         confirm_close:true,
-        ondismiss:()=>finish('dismissed'),
+        ondismiss:()=>{void reconcileCheckout(checkout.orderId).then(paid=>finish(paid?'paid':'dismissed'))},
       },
       handler:async(response)=>{
         try{
@@ -120,7 +136,11 @@ export async function launchRazorpayCheckout(orderId:string):Promise<'paid'|'dis
           })
           if(!verified.paid)throw new Error('Payment was not verified.')
           finish('paid')
-        }catch(error){fail(error)}
+        }catch(error){
+          const paid=await reconcileCheckout(checkout.orderId)
+          if(paid)finish('paid')
+          else fail(error)
+        }
       },
     })
     instance.open()

@@ -1,5 +1,5 @@
 import { useEffect,useState } from 'react'
-import { Link,useNavigate } from 'react-router-dom'
+import { Link,NavLink,useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { loadStudentDashboard,type StudentDashboardData } from './studentDashboardService'
 
@@ -32,7 +32,7 @@ export function DashboardPage(){
     <header className="student-dashboard-hero"><div><span className="eyebrow">My learning space</span><h1>Welcome, {displayName}.</h1><p>Your classes, coursework, assessments and account activity in one place.</p></div><button className="button button-secondary" type="button" onClick={handleSignOut} disabled={busy}>{busy?'Signing out…':'Sign out'}</button></header>
 
     <div className="portal-role-row" aria-label="Account roles">{(identity?.roles??[]).map((role)=><span className="role-badge" key={role}>{formatRole(role)}</span>)}</div>
-    <div className="student-dashboard-actions"><Link className="button button-small" to="/store">Browse courses</Link><Link className="button button-small button-secondary" to="/orders">My orders</Link><Link className="button button-small button-secondary" to="/notifications">Notifications{data?.unreadNotifications?' ('+data.unreadNotifications+')':''}</Link>{isTeacher&&<Link className="button button-small button-secondary" to="/teacher">Teacher workspace</Link>}{canAdmin&&<Link className="button button-small button-secondary" to="/admin/overview">Admin workspace</Link>}</div>
+    <nav className="student-dashboard-actions dashboard-pill-tabs" aria-label="Dashboard sections"><NavLink className={({isActive})=>`dashboard-pill-tab${isActive?' is-active':''}`} to="/store">Browse courses</NavLink><NavLink className={({isActive})=>`dashboard-pill-tab${isActive?' is-active':''}`} to="/orders">My orders</NavLink><NavLink className={({isActive})=>`dashboard-pill-tab${isActive?' is-active':''}`} to="/notifications">Notifications{data?.unreadNotifications?' ('+data.unreadNotifications+')':''}</NavLink>{isTeacher&&<NavLink className={({isActive})=>`dashboard-pill-tab${isActive?' is-active':''}`} to="/teacher">Teacher workspace</NavLink>}{canAdmin&&<NavLink className={({isActive})=>`dashboard-pill-tab${isActive?' is-active':''}`} to="/admin/overview">Admin workspace</NavLink>}</nav>
     {error&&<div className="admin-alert admin-alert-error">{error}</div>}{data?.partialFailures?<div className="student-dashboard-warning">Some dashboard widgets could not refresh, but the available data below is still usable.</div>:null}
 
     {!data&&!error?<div className="auth-state">Loading your dashboard…</div>:data&&<>

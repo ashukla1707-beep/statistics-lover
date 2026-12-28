@@ -42,8 +42,8 @@ begin
  values(order_row.id,payment_provider,trim(provider_event_id),trim(provider_refund_reference),trim(provider_payment_reference),amount_minor,upper(currency),payload)
  on conflict on constraint commerce_refunds_event_key do nothing returning id into refund_row_id;
  if refund_row_id is null then
-   select * into existing_refund from public.commerce_refunds
-   where provider=payment_provider and provider_event_id=trim($3)
+   select r.* into existing_refund from public.commerce_refunds as r
+   where r.provider=$2 and r.provider_event_id=trim($3)
    for update;
    if existing_refund.id is null
       or existing_refund.order_id<>order_row.id

@@ -1,6 +1,6 @@
 import { useEffect,useState } from 'react'
 import brandLogo from '../../assets/statistics-lover-logo-clean.jpg'
-import { Link } from 'react-router-dom'
+import { Link, NavLink } from 'react-router-dom'
 import { navigationItems, siteConfig } from '../../config/site'
 import { useAuth } from '../../features/auth'
 
@@ -63,23 +63,23 @@ export function Header() {
           className={`primary-nav ${isMenuOpen ? 'is-open' : ''}`}
           aria-label="Primary navigation"
         >
-          <Link to="/store" onClick={closeMenu}>Courses</Link>
+          <NavLink to="/store" onClick={closeMenu} className={({isActive})=>isActive?"primary-nav-tab is-active":"primary-nav-tab"}>Courses</NavLink>
           {status === 'authenticated' ? (
             <>
-              <Link to="/orders" onClick={closeMenu}>My Orders</Link>
-              <Link to="/notifications" onClick={closeMenu}>Notifications</Link>
-              <Link to="/" onClick={closeMenu}>Home</Link>
+              <NavLink to="/orders" onClick={closeMenu} className={({isActive})=>isActive?"primary-nav-tab is-active":"primary-nav-tab"}>My Orders</NavLink>
+              <NavLink to="/notifications" onClick={closeMenu} className={({isActive})=>isActive?"primary-nav-tab is-active":"primary-nav-tab"}>Notifications</NavLink>
+              <NavLink to="/" end onClick={closeMenu} className={({isActive})=>isActive?"primary-nav-tab is-active":"primary-nav-tab"}>Home</NavLink>
             </>
           ) : (
             navigationItems.map((item) => (
-              <Link key={item.href} to={`/${item.href}`} onClick={closeMenu}>
+              <NavLink key={item.href} to={`/${item.href}`} onClick={closeMenu} className={({isActive})=>isActive?"primary-nav-tab is-active":"primary-nav-tab"}>
                 {item.label}
-              </Link>
+              </NavLink>
             ))
           )}
-          {canManageAcademics && <Link to="/admin/overview" onClick={closeMenu}>Admin</Link>}
-          {canManageAcademics && <Link to="/admin/content" onClick={closeMenu}>Content</Link>}
-          {canManageEnrollments && <Link to="/admin/enrollments" onClick={closeMenu}>Enrollments</Link>}
+          {canManageAcademics && <NavLink to="/admin/overview" onClick={closeMenu} className={({isActive})=>isActive?"primary-nav-tab is-active":"primary-nav-tab"}>Admin</NavLink>}
+          {canManageAcademics && <NavLink to="/admin/content" onClick={closeMenu} className={({isActive})=>isActive?"primary-nav-tab is-active":"primary-nav-tab"}>Content</NavLink>}
+          {canManageEnrollments && <NavLink to="/admin/enrollments" onClick={closeMenu} className={({isActive})=>isActive?"primary-nav-tab is-active":"primary-nav-tab"}>Enrollments</NavLink>}
           <Link className="button button-small" to={accountTarget} onClick={closeMenu}>
             {accountLabel}
           </Link>

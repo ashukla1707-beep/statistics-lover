@@ -67,9 +67,20 @@ export interface StudentAttemptAnalytics{
   submittedAt:string|null
   attemptNumber:number
 }
+export interface StudentSectionAnalytics {
+  sectionTitle: string
+  questions: number
+  answered: number
+  correct: number
+  score: number
+  maxScore: number
+  accuracyPercentage: number
+  scorePercentage: number
+}
 export interface StudentAssessmentAnalytics{
   summary:StudentAnalyticsSummary
   subjects:StudentSubjectAnalytics[]
+  sections:StudentSectionAnalytics[]
   recentAttempts:StudentAttemptAnalytics[]
 }
 
@@ -119,6 +130,29 @@ export async function loadMyAssessmentAnalytics(batchId:string):Promise<StudentA
       scheduleByAttempt.set(row.id,row.schedule_id)
     }
   }
+  const sectionsByTitle = new Map<string,{questions:number;answered:number;correct:number;score:number;maxScore:number}>()
+  if(attemptIds.length){
+    const {data:questionRows,error:questionError}=await requireSupabase()
+      .from('assessment_attempt_questions')
+      .select('attempt_id,section_title,marks,was_answered,is_correct,awarded_score')
+      .in('attempt_id',attemptIds)
+    if(questionError)throw questionError
+    for(const row of (questionRows??[]) as Array<{attempt_id:string;section_title:string|null;marks:number|string;was_answered:boolean;is_correct:boolean|null;awarded_score:number|string|null}>){
+      const title=row.section_title?.trim()||'General'
+      const current=sectionsByTitle.get(title)??{questions:0,answered:0,correct:0,score:0,maxScore:0}
+      current.questions+=1
+      current.answered+=row.was_answered?1:0
+      current.correct+=row.is_correct===true?1:0
+      current.score+=Number(row.awarded_score??0)
+      current.maxScore+=Number(row.marks??0)
+      sectionsByTitle.set(title,current)
+    }
+  }
+  const sections=[...sectionsByTitle.entries()].map(([sectionTitle,item])=>({
+    sectionTitle,...item,
+    accuracyPercentage:item.answered?item.correct/item.answered*100:0,
+    scorePercentage:item.maxScore?item.score/item.maxScore*100:0,
+  }))
   return{
     summary:{
       attemptCount:numeric(raw.summary?.attempt_count),averagePercentage:numeric(raw.summary?.average_percentage),
@@ -126,6 +160,7 @@ export async function loadMyAssessmentAnalytics(batchId:string):Promise<StudentA
       totalIncorrect:numeric(raw.summary?.total_incorrect),totalUnanswered:numeric(raw.summary?.total_unanswered),
     },
     subjects:(raw.subjects??[]).map((s)=>({subjectId:s.subject_id,subjectTitle:s.subject_title,questions:numeric(s.questions),answered:numeric(s.answered),correct:numeric(s.correct),accuracyPercentage:numeric(s.accuracy_percentage),score:numeric(s.score),maxScore:numeric(s.max_score),scorePercentage:numeric(s.score_percentage)})),
+    sections,
     recentAttempts:recentAttempts.flatMap((a)=>{
       const scheduleId=scheduleByAttempt.get(a.attempt_id)
       return scheduleId?[{attemptId:a.attempt_id,scheduleId,testTitle:a.test_title,score:numeric(a.score),maxScore:numeric(a.max_score),percentage:numeric(a.percentage),submittedAt:a.submitted_at,attemptNumber:numeric(a.attempt_number)}]:[]

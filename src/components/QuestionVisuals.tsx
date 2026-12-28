@@ -3,17 +3,39 @@ import type { QuestionVisual } from '../features/admin/questionBankService'
 import { requireSupabase } from '../services/supabase/client'
 import './question-visuals.css'
 
-const tikzRuntime='https://cdn.jsdelivr.net/npm/@planktimerr/tikzjax@1.0.8/dist/tikzjax.js'
+const tikzAssetBase='/vendor/tikzjax'
 let tikzLoad:Promise<void>|null=null
-function loadTikzRuntime(){
+
+function loadTikzRuntime():Promise<void>{
   if(tikzLoad)return tikzLoad
   tikzLoad=new Promise((resolve,reject)=>{
-    const css='https://cdn.jsdelivr.net/npm/@planktimerr/tikzjax@1.0.8/dist/fonts.css'
-    if(!document.querySelector('link[data-tikzjax-fonts]')){const link=document.createElement('link');link.rel='stylesheet';link.href=css;link.dataset.tikzjaxFonts='true';document.head.appendChild(link)}
+    const cssHref=tikzAssetBase+'/fonts.css'
+    if(!document.querySelector('link[data-tikzjax-fonts]')){
+      const link=document.createElement('link')
+      link.rel='stylesheet'
+      link.href=cssHref
+      link.dataset.tikzjaxFonts='true'
+      document.head.appendChild(link)
+    }
+
     const existing=document.querySelector<HTMLScriptElement>('script[data-tikzjax-runtime]')
-    if(existing){if(existing.dataset.loaded==='true')resolve();else{existing.addEventListener('load',()=>resolve(),{once:true});existing.addEventListener('error',()=>reject(new Error('TikZ renderer could not load.')),{once:true})}return}
-    const script=document.createElement('script');script.src=tikzRuntime;script.async=true;script.dataset.tikzjaxRuntime='true'
-    script.onload=()=>{script.dataset.loaded='true';resolve()};script.onerror=()=>reject(new Error('TikZ renderer could not load.'));document.head.appendChild(script)
+    if(existing){
+      if(existing.dataset.loaded==='true'){resolve();return}
+      existing.addEventListener('load',()=>resolve(),{once:true})
+      existing.addEventListener('error',()=>reject(new Error('Self-hosted TikZJax script failed to load from '+tikzAssetBase+'.')),{once:true})
+      return
+    }
+
+    const script=document.createElement('script')
+    script.src=tikzAssetBase+'/tikzjax.js'
+    script.async=true
+    script.dataset.tikzjaxRuntime='true'
+    script.onload=()=>{script.dataset.loaded='true';resolve()}
+    script.onerror=()=>reject(new Error('Self-hosted TikZJax script failed to load from '+tikzAssetBase+'.'))
+    document.head.appendChild(script)
+  }).catch(error=>{
+    tikzLoad=null
+    throw error
   })
   return tikzLoad
 }
@@ -21,20 +43,51 @@ function loadTikzRuntime(){
 function TikzDiagram({source,pgfplots=false}:{source:string;pgfplots?:boolean}){
   const [status,setStatus]=useState('Loading TikZ renderer…')
   const [host,setHost]=useState<HTMLDivElement|null>(null)
+
   useEffect(()=>{
     if(!host)return
     let active=true
+    let timeoutId:number|undefined
+    const onRendered=(event:Event)=>{
+      const target=event.target
+      if(target instanceof Node&&host.contains(target)){
+        if(timeoutId!==undefined)window.clearTimeout(timeoutId)
+        if(active)setStatus('')
+      }
+    }
+    document.addEventListener('tikzjax-load-finished',onRendered)
+
     void loadTikzRuntime().then(()=>{
       if(!active)return
       host.replaceChildren()
-      const node=document.createElement('script');node.type='text/tikz';if(pgfplots)node.setAttribute('data-tex-packages','{"pgfplots":""}');node.textContent=source
+      const node=document.createElement('script')
+      node.type='text/tikz'
+      node.className='tikzjax-source'
+      node.dataset.renderTimeout='45000'
+      node.dataset.width='640'
+      node.dataset.height='360'
+      if(pgfplots)node.setAttribute('data-tex-packages','{"pgfplots":""}')
+      node.textContent=source
       host.appendChild(node)
       setStatus('Rendering diagram…')
-      window.setTimeout(()=>{if(active){if(host.querySelector('svg'))setStatus('');else setStatus('The TikZ source could not be rendered. Check package support and syntax.')}},10000)
-    }).catch(e=>{if(active)setStatus(e instanceof Error?e.message:'TikZ renderer unavailable.')})
-    return()=>{active=false}
+      timeoutId=window.setTimeout(()=>{
+        if(active&& !host.querySelector('svg'))setStatus('TikZJax did not produce an SVG within 45 seconds. Check the diagram syntax and browser console.')
+      },50000)
+    }).catch(error=>{
+      if(active)setStatus(error instanceof Error?error.message:'TikZJax could not initialize.')
+    })
+
+    return()=>{
+      active=false
+      document.removeEventListener('tikzjax-load-finished',onRendered)
+      if(timeoutId!==undefined)window.clearTimeout(timeoutId)
+    }
   },[host,source,pgfplots])
-  return <div className="question-visual-tikz"><div ref={setHost}/>{status&&<p className="question-visual-warning">{status}</p>}</div>
+
+  return <div className="question-visual-tikz tikzjax-scaled-container">
+    <div ref={setHost}/>
+    {status&&<p className="question-visual-warning" role="status">{status}</p>}
+  </div>
 }
 
 function QuestionImage({visual}:{visual:QuestionVisual}){

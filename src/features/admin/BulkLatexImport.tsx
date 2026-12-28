@@ -55,9 +55,9 @@ function parsePaper(source:string,selectedType:ImportType):Parsed[]{
     return '\n'
    })
   const cleanedPrompt=prompt
-   .replace(/\\\\textbf\\s*\\{([^{}]*)\\}/g,'$1')
-   .replace(/\\\\textit\\s*\\{([^{}]*)\\}/g,'$1')
-   .replace(/\\\\emph\\s*\\{([^{}]*)\\}/g,'$1')
+   .replace(/\\textbf\s*\{([^{}]*)\}/g,'$1')
+   .replace(/\\textit\s*\{([^{}]*)\}/g,'$1')
+   .replace(/\\emph\s*\{([^{}]*)\}/g,'$1')
   const type:Kind=selectedType==='true_false'||selectedType==='single_choice'?'single_choice':selectedType
   const nextQuestion=questions[index+1]?.index??source.length
   const options=optionCommands.filter(o=>o.index>item.index&&o.index<nextQuestion).map(o=>o.args.length>=2?o.args[1]:(o.args[0]??'')).filter(Boolean)

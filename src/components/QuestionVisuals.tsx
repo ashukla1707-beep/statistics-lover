@@ -3,12 +3,12 @@ import type { QuestionVisual } from '../features/admin/questionBankService'
 import { requireSupabase } from '../services/supabase/client'
 import './question-visuals.css'
 
-const tikzRuntime='https://cdn.jsdelivr.net/npm/@rod2ik/tikzjax@1.6.0/dist/tikzjax.min.js'
+const tikzRuntime='https://cdn.jsdelivr.net/npm/@planktimerr/tikzjax@1.0.8/dist/tikzjax.min.js'
 let tikzLoad:Promise<void>|null=null
 function loadTikzRuntime(){
   if(tikzLoad)return tikzLoad
   tikzLoad=new Promise((resolve,reject)=>{
-    const css='https://cdn.jsdelivr.net/npm/@rod2ik/tikzjax@1.6.0/dist/fonts.min.css'
+    const css='https://cdn.jsdelivr.net/npm/@planktimerr/tikzjax@1.0.8/dist/fonts.css'
     if(!document.querySelector('link[data-tikzjax-fonts]')){const link=document.createElement('link');link.rel='stylesheet';link.href=css;link.dataset.tikzjaxFonts='true';document.head.appendChild(link)}
     const existing=document.querySelector<HTMLScriptElement>('script[data-tikzjax-runtime]')
     if(existing){if(existing.dataset.loaded==='true')resolve();else{existing.addEventListener('load',()=>resolve(),{once:true});existing.addEventListener('error',()=>reject(new Error('TikZ renderer could not load.')),{once:true})}return}
@@ -18,7 +18,7 @@ function loadTikzRuntime(){
   return tikzLoad
 }
 
-function TikzDiagram({source}:{source:string}){
+function TikzDiagram({source,pgfplots=false}:{source:string;pgfplots?:boolean}){
   const [status,setStatus]=useState('Loading TikZ renderer…')
   const [host,setHost]=useState<HTMLDivElement|null>(null)
   useEffect(()=>{
@@ -27,13 +27,13 @@ function TikzDiagram({source}:{source:string}){
     void loadTikzRuntime().then(()=>{
       if(!active)return
       host.replaceChildren()
-      const node=document.createElement('script');node.type='text/tikz';node.textContent=source
+      const node=document.createElement('script');node.type='text/tikz';if(pgfplots)node.setAttribute('data-tex-packages','{"pgfplots":""}');node.textContent=source
       host.appendChild(node)
       setStatus('Rendering diagram…')
       window.setTimeout(()=>{if(active){if(host.querySelector('svg'))setStatus('');else setStatus('The TikZ source could not be rendered. Check package support and syntax.')}},1200)
     }).catch(e=>{if(active)setStatus(e instanceof Error?e.message:'TikZ renderer unavailable.')})
     return()=>{active=false}
-  },[host,source])
+  },[host,source,pgfplots])
   return <div className="question-visual-tikz"><div ref={setHost}/>{status&&<p className="question-visual-warning">{status}</p>}</div>
 }
 
@@ -63,7 +63,7 @@ export function QuestionVisuals({ visuals, compact = false }: { visuals: Questio
   if (!visuals.length) return null
   return <div className={compact ? 'question-visuals is-compact' : 'question-visuals'}>
     {visuals.map((visual,index)=><div key={index}>
-      {visual.kind==='image'?<QuestionImage visual={visual}/>:visual.kind==='tikz'?<><strong>TikZ diagram</strong><TikzDiagram source={visual.source}/></>:<div className="question-visual-source"><strong>PGFPlots graph source</strong><p>PGFPlots is preserved with the question. This renderer currently supports standard TikZ; PGFPlots package compatibility is not yet verified.</p><pre>{visual.source}</pre></div>}
+      {visual.kind==='image'?<QuestionImage visual={visual}/>:visual.kind==='tikz'?<><strong>TikZ diagram</strong><TikzDiagram source={visual.source}/></>:<><strong>PGFPlots graph</strong><TikzDiagram source={visual.source.includes('\\\\begin{tikzpicture}')?visual.source:'\\\\begin{tikzpicture}'+visual.source+'\\\\end{tikzpicture}'} pgfplots/></>}
     </div>)}
   </div>
 }

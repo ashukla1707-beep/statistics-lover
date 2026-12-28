@@ -3,7 +3,7 @@ import type { QuestionVisual } from '../features/admin/questionBankService'
 import { requireSupabase } from '../services/supabase/client'
 import './question-visuals.css'
 
-const tikzRuntime='https://cdn.jsdelivr.net/npm/@planktimerr/tikzjax@1.0.8/dist/tikzjax.min.js'
+const tikzRuntime='https://cdn.jsdelivr.net/npm/@planktimerr/tikzjax@1.0.8/dist/tikzjax.js'
 let tikzLoad:Promise<void>|null=null
 function loadTikzRuntime(){
   if(tikzLoad)return tikzLoad

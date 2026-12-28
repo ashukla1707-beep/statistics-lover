@@ -47,7 +47,7 @@ export interface ManagedTest{
 }
 
 type TestRow={id:string;batch_id:string;scope:AssessmentTestScope;subject_id:string|null;title:string;description:string|null;instructions:string|null;status:AssessmentTestStatus;duration_minutes:number|null;max_attempts:number;shuffle_questions:boolean;shuffle_options:boolean}
-type SectionRow={id:string;test_id:string;subject_id:string;title:string;instructions:string|null;position:number;duration_minutes:number|null}
+type SectionRow={id:string;test_id:string;subject_id:string|null;title:string;instructions:string|null;position:number;duration_minutes:number|null}
 type TQRow={id:string;section_id:string;question_id:string|null;test_only_question:Record<string,unknown>|null;position:number;marks:number;negative_marks:number}
 type QRow={id:string;prompt:string;question_type:ManagedQuestion['type'];source_type:ManagedQuestion['source'];source_label:string|null;source_year:number|null}
 type TestOnlyQuestionRow={
@@ -108,7 +108,7 @@ export async function listManagedTests(batchId:string):Promise<ManagedTest[]>{
   }
   const sectionMap=new Map<string,ManagedTestSection[]>()
   for(const s of sections){
-    sectionMap.set(s.test_id,[...(sectionMap.get(s.test_id)??[]),{id:s.id,subjectId:s.subject_id,title:s.title,instructions:s.instructions,position:s.position,durationMinutes:s.duration_minutes,questions:placementMap.get(s.id)??[]}])
+    sectionMap.set(s.test_id,[...(sectionMap.get(s.test_id)??[]),{id:s.id,subjectId:s.subject_id??'',title:s.title,instructions:s.instructions,position:s.position,durationMinutes:s.duration_minutes,questions:placementMap.get(s.id)??[]}])
   }
   return tests.map((t)=>({id:t.id,batchId:t.batch_id,scope:t.scope,subjectId:t.subject_id,title:t.title,description:t.description,instructions:t.instructions,status:t.status,durationMinutes:t.duration_minutes,maxAttempts:t.max_attempts,shuffleQuestions:t.shuffle_questions,shuffleOptions:t.shuffle_options,sections:sectionMap.get(t.id)??[]}))
 }

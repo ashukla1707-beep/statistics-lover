@@ -33,3 +33,9 @@ export async function loadAssessmentResult(attemptId:string):Promise<AssessmentA
   if(error)throw error
   return data as AssessmentAttemptResult
 }
+
+export async function startAssessmentPracticeAttempt(scheduleId:string){
+  const {data,error}=await requireSupabase().rpc('start_assessment_practice_attempt',{target_schedule:scheduleId})
+  if(error)throw error
+  return data as string
+}

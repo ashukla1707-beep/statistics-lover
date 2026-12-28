@@ -1,17 +1,69 @@
+import { useEffect, useState } from 'react'
 import type { QuestionVisual } from '../features/admin/questionBankService'
+import { requireSupabase } from '../services/supabase/client'
 import './question-visuals.css'
+
+const tikzRuntime='https://cdn.jsdelivr.net/npm/@rod2ik/tikzjax@1.6.0/dist/tikzjax.min.js'
+let tikzLoad:Promise<void>|null=null
+function loadTikzRuntime(){
+  if(tikzLoad)return tikzLoad
+  tikzLoad=new Promise((resolve,reject)=>{
+    const css='https://cdn.jsdelivr.net/npm/@rod2ik/tikzjax@1.6.0/dist/fonts.min.css'
+    if(!document.querySelector('link[data-tikzjax-fonts]')){const link=document.createElement('link');link.rel='stylesheet';link.href=css;link.dataset.tikzjaxFonts='true';document.head.appendChild(link)}
+    const existing=document.querySelector<HTMLScriptElement>('script[data-tikzjax-runtime]')
+    if(existing){if(existing.dataset.loaded==='true')resolve();else{existing.addEventListener('load',()=>resolve(),{once:true});existing.addEventListener('error',()=>reject(new Error('TikZ renderer could not load.')),{once:true})}return}
+    const script=document.createElement('script');script.src=tikzRuntime;script.async=true;script.dataset.tikzjaxRuntime='true'
+    script.onload=()=>{script.dataset.loaded='true';resolve()};script.onerror=()=>reject(new Error('TikZ renderer could not load.'));document.head.appendChild(script)
+  })
+  return tikzLoad
+}
+
+function TikzDiagram({source}:{source:string}){
+  const [status,setStatus]=useState('Loading TikZ renderer…')
+  const [host,setHost]=useState<HTMLDivElement|null>(null)
+  useEffect(()=>{
+    if(!host)return
+    let active=true
+    void loadTikzRuntime().then(()=>{
+      if(!active)return
+      host.replaceChildren()
+      const node=document.createElement('script');node.type='text/tikz';node.textContent=source
+      host.appendChild(node)
+      setStatus('Rendering diagram…')
+      window.setTimeout(()=>{if(active){if(host.querySelector('svg'))setStatus('');else setStatus('The TikZ source could not be rendered. Check package support and syntax.')}},1200)
+    }).catch(e=>{if(active)setStatus(e instanceof Error?e.message:'TikZ renderer unavailable.')})
+    return()=>{active=false}
+  },[host,source])
+  return <div className="question-visual-tikz"><div ref={setHost}/>{status&&<p className="question-visual-warning">{status}</p>}</div>
+}
+
+function QuestionImage({visual}:{visual:QuestionVisual}){
+  const [src,setSrc]=useState('')
+  const [error,setError]=useState('')
+  useEffect(()=>{
+    let active=true
+    if(visual.source.startsWith('storage://')){
+      const path=visual.source.slice('storage://'.length)
+      void requireSupabase().storage.from('question-visuals').createSignedUrl(path,3600).then(({data,error:signError})=>{
+        if(!active)return
+        if(signError||!data?.signedUrl)setError('Image is currently unavailable.')
+        else setSrc(data.signedUrl)
+      })
+    }else{
+      try{const url=new URL(visual.source);if(url.protocol==='https:')setSrc(url.toString());else setError('Only HTTPS image URLs are supported.')}catch{setError('Invalid image URL.')}
+    }
+    return()=>{active=false}
+  },[visual.source])
+  if(error)return <p className="question-visual-warning">{error}</p>
+  if(!src)return <p className="question-visual-warning">Loading question image…</p>
+  return <figure className="question-visual-image"><img src={src} alt={visual.alt||'Question illustration'} loading="lazy" referrerPolicy="no-referrer"/><figcaption>{visual.alt||'Question illustration'}</figcaption></figure>
+}
 
 export function QuestionVisuals({ visuals, compact = false }: { visuals: QuestionVisual[]; compact?: boolean }) {
   if (!visuals.length) return null
   return <div className={compact ? 'question-visuals is-compact' : 'question-visuals'}>
-    {visuals.map((visual, index) => {
-      if (visual.kind === 'image') {
-        let url: URL | null = null
-        try { url = new URL(visual.source) } catch { /* Invalid URLs are not rendered. */ }
-        if (!url || url.protocol !== 'https:') return <p className="question-visual-warning" key={index}>Image skipped: only valid HTTPS image URLs are supported.</p>
-        return <figure className="question-visual-image" key={index}><img src={url.toString()} alt={visual.alt || 'Question illustration'} loading="lazy" referrerPolicy="no-referrer"/><figcaption>{visual.alt || 'Question illustration'}</figcaption></figure>
-      }
-      return <div className="question-visual-source" key={index}><strong>{visual.kind === 'tikz' ? 'TikZ diagram source' : 'PGFPlots graph source'}</strong><p>This drawing source is preserved with the question. Browser rendering is not enabled for this source yet.</p><pre>{visual.source}</pre></div>
-    })}
+    {visuals.map((visual,index)=><div key={index}>
+      {visual.kind==='image'?<QuestionImage visual={visual}/>:visual.kind==='tikz'?<><strong>TikZ diagram</strong><TikzDiagram source={visual.source}/></>:<div className="question-visual-source"><strong>PGFPlots graph source</strong><p>PGFPlots is preserved with the question. This renderer currently supports standard TikZ; PGFPlots package compatibility is not yet verified.</p><pre>{visual.source}</pre></div>}
+    </div>)}
   </div>
 }

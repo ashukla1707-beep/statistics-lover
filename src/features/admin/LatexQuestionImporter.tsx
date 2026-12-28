@@ -9,9 +9,9 @@ interface LatexQuestionImporterProps {
 }
 
 function extractQuestions(source: string) {
-  const matches = [...source.matchAll(/\\\\question\\s*\\{([\\s\\S]*?)\\}(?:\\s*\\\\begin\\{choices\\}([\\s\\S]*?)\\\\end\\{choices\\})?/g)]
+  const matches = [...source.matchAll(new RegExp(String.raw`\\question\s*\{([\s\S]*?)\}(?:\s*\\begin\{choices\}([\s\S]*?)\\end\{choices\})?`, 'g'))]
   return matches.map((match) => {
-    const options = [...(match[2] ?? '').matchAll(/\\\\(correctchoice|choice)\\s*\\{([\\s\\S]*?)\\}/g)]
+    const options = [...(match[2] ?? '').matchAll(new RegExp(String.raw`\\(correctchoice|choice)\s*\{([\s\S]*?)\}`, 'g'))]
       .map((item, index) => ({ text: item[2].trim(), position: index, isCorrect: item[1] === 'correctchoice' }))
     return { prompt: match[1].trim(), options }
   }).filter((item) => item.prompt)

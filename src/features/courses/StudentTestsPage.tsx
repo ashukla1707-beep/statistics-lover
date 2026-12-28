@@ -1,5 +1,4 @@
-i
-        <CourseSectionTabs batchId={batchId} />mport './StudentTestsPage.css'
+import './StudentTestsPage.css'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { BackLink } from '../../components/ui/BackLink'
@@ -78,6 +77,7 @@ export function StudentTestsPage() {
         <BackLink className="learning-back-link" to={`/learn/${batchId}`}>
           Learning space
         </BackLink>
+        <CourseSectionTabs batchId={batchId} />
         <header className="student-tests-hero">
           <span className="eyebrow">Assessments</span>
           <h1>Tests</h1>

@@ -22,3 +22,21 @@
 .course-section-tab:focus-visible{outline:2px solid var(--magenta-600);outline-offset:2px}
 @media(max-width:1180px){.primary-nav>a.primary-nav-tab:not(.button){justify-content:flex-start;min-height:42px;padding:0 14px}.course-section-tabs{border-radius:15px}}
 @media(prefers-color-scheme:dark){.course-section-tabs{border-color:var(--line);background:#151d2d}.course-section-tab{color:#c0cadb}.course-section-tab:hover{background:#202b40;color:#fff}.course-section-tab.is-active{background:#f0d6e2;color:#7c1645}.primary-nav>a.primary-nav-tab:not(.button){color:#d2dced}.primary-nav>a.primary-nav-tab.is-active:not(.button){background:#321b2a;border-color:#61304a;color:#ffb6d1}}
+
+/* Strong, explicit pill treatment for the global navigation (wins over legacy nav rules). */
+.site-header .header-inner .primary-nav>a.primary-nav-tab{
+  position:static!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  min-height:38px!important;padding:0 15px!important;margin:0!important;
+  border:1px solid #e8eaf0!important;border-radius:999px!important;
+  background:#f3f4f6!important;color:#344054!important;
+  font-size:.82rem!important;font-weight:700!important;line-height:1!important;
+  white-space:nowrap!important;text-decoration:none!important;
+}
+.site-header .header-inner .primary-nav>a.primary-nav-tab::after{content:none!important;display:none!important}
+.site-header .header-inner .primary-nav>a.primary-nav-tab:hover{background:#e9ebef!important;border-color:#dfe2e8!important;color:#061b3f!important}
+.site-header .header-inner .primary-nav>a.primary-nav-tab.is-active{background:#061b3f!important;border-color:#061b3f!important;color:#fff!important}
+.site-header .header-inner .primary-nav>a.primary-nav-tab:focus-visible{outline:2px solid var(--magenta-600)!important;outline-offset:3px!important}
+.student-dashboard-actions>a:not(.button){border-radius:999px}
+@media(max-width:1180px){
+ .site-header .header-inner .primary-nav.is-open>a.primary-nav-tab{justify-content:flex-start!important;width:100%!important;min-height:42px!important}
+}

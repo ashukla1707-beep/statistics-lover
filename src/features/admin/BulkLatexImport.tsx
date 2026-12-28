@@ -45,6 +45,10 @@ function parsePaper(source:string,selectedType:ImportType):Parsed[]{
   const rawPrompt=item.args.length>=3?(item.args[2]??''):(item.args[1]??'')
   const visualContent:QuestionVisual[]=[]
   const prompt=rawPrompt
+   .replace(/<svg\\b[\\s\\S]*?<\\/svg\\s*>/gi,(source:string)=>{
+    visualContent.push({kind:'svg',source,alt:'Embedded SVG diagram'})
+    return '\\n'
+   })
    .replace(/\\includegraphics(?:\[[^\]]*\])?\{([^}\s]+)\}/g,(_match,url:string)=>{
     try{if(new URL(url).protocol==='https:')visualContent.push({kind:'image',source:url,alt:'Question illustration'})}catch{/* Ignore invalid image references. */}
     return ''

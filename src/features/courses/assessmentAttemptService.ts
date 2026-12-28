@@ -33,3 +33,15 @@ export async function loadAssessmentResult(attemptId:string):Promise<AssessmentA
   if(error)throw error
   return data as AssessmentAttemptResult
 }
+
+export interface StudentScheduleAttempt{
+  attemptId:string;attemptNumber:number;status:string;score:number|null;maxScore:number|null;submittedAt:string|null;resultReleased:boolean
+}
+export async function listMyScheduleAttempts(scheduleId:string):Promise<StudentScheduleAttempt[]>{
+  const {data,error}=await requireSupabase().rpc('get_my_assessment_schedule_attempts',{target_schedule:scheduleId})
+  if(error)throw error
+  return ((data??[]) as Array<{attempt_id:string;attempt_number:number;status:string;score:number|null;max_score:number|null;submitted_at:string|null;result_released:boolean}>).map(row=>({
+    attemptId:row.attempt_id,attemptNumber:Number(row.attempt_number),status:row.status,score:row.score===null?null:Number(row.score),
+    maxScore:row.max_score===null?null:Number(row.max_score),submittedAt:row.submitted_at,resultReleased:Boolean(row.result_released)
+  }))
+}

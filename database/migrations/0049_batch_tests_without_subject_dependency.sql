@@ -4,13 +4,10 @@
 alter table public.assessment_test_sections alter column subject_id drop not null;
 alter table public.assessment_test_questions alter column question_id drop not null;
 alter table public.assessment_test_questions add column if not exists test_only_question jsonb;
-do $ begin
-  if not exists(select 1 from pg_constraint where conname='assessment_test_questions_source_check' and conrelid='public.assessment_test_questions'::regclass) then
-    alter table public.assessment_test_questions add constraint assessment_test_questions_source_check check (
-      (question_id is not null and test_only_question is null) or (question_id is null and test_only_question is not null)
-    );
-  end if;
-end $;
+alter table public.assessment_test_questions drop constraint if exists assessment_test_questions_source_check;
+alter table public.assessment_test_questions add constraint assessment_test_questions_source_check check (
+  (question_id is not null and test_only_question is null) or (question_id is null and test_only_question is not null)
+);
 
 create or replace function private.validate_assessment_test_question()
 returns trigger

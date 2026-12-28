@@ -103,6 +103,8 @@ export async function launchRazorpayCheckout(orderId:string):Promise<'paid'|'dis
   if(!Razorpay)throw new Error('Secure payment checkout is unavailable.')
 
   const checkout=created.checkout
+
+
   return await new Promise<'paid'|'dismissed'>((resolve,reject)=>{
     let settled=false
     const finish=(value:'paid'|'dismissed')=>{if(!settled){settled=true;resolve(value)}}

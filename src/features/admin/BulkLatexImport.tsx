@@ -47,7 +47,7 @@ function normalizeType(value:string|undefined,fallback:ImportType):AssessmentQue
 function extractImages(text:string):{text:string;images:string[]}{
  const images:string[]=[]
  const pattern=/\\(?:QuestionImage|includegraphics)\s*(?:\[[^\]]*\])?\s*\{([^{}]+)\}(?:\s*\{([^{}]*)\})?/g
- const cleaned=text.replace(pattern,(_whole,url,alt)=>{const safe=String(url).trim();if(/^https:\/\//i.test(safe)||/^data:image\/(?:png|jpeg|webp);base64,/i.test(safe))images.push(safe);return alt?String(alt):''})
+ const cleaned=text.replace(pattern,(_whole,url,alt)=>{const safe=String(url).trim();if(/^https:\/\//i.test(safe)||/^data:image\/(?:png|jpeg|webp);base64,/i.test(safe))images.push(safe);return ''})
  return{text:cleaned.trim(),images}
 }
 function parsePaper(input:string,fallback:ImportType):Parsed[]{

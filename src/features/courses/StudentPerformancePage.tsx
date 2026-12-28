@@ -22,6 +22,7 @@ export function StudentPerformancePage() {
   const [analytics, setAnalytics] = useState<StudentAssessmentAnalytics | null>(null)
   const [schedules, setSchedules] = useState<StudentTestSchedule[]>([])
   const [loading, setLoading] = useState(true)
+  const [now] = useState(() => Date.now())
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -67,11 +68,8 @@ export function StudentPerformancePage() {
   const incorrect = Math.max(0, questionTotals.answered - questionTotals.correct)
   const answerRate = questionTotals.questions ? questionTotals.answered / questionTotals.questions * 100 : 0
   const accuracy = questionTotals.answered ? questionTotals.correct / questionTotals.answered * 100 : 0
-  const activeSchedules = schedules.filter((test) => {
-    const now = Date.now()
-    return now >= new Date(test.opensAt).getTime() && now < new Date(test.closesAt).getTime()
-  })
-  const closedSchedules = schedules.filter((test) => Date.now() >= new Date(test.closesAt).getTime())
+  const activeSchedules = schedules.filter((test) => now >= new Date(test.opensAt).getTime() && now < new Date(test.closesAt).getTime())
+  const closedSchedules = schedules.filter((test) => now >= new Date(test.closesAt).getTime())
   const bestAttempt = attempts.reduce<(typeof attempts)[number] | null>(
     (best, item) => !best || item.percentage > best.percentage ? item : best, null,
   )

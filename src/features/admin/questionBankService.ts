@@ -57,16 +57,13 @@ export async function saveManagedQuestion(input:{
 }){
   validateQuestionInput(input)
   const client=requireSupabase()
-  const {data,error}=await client.rpc('save_assessment_question',{
+  const {data,error}=await client.rpc('save_assessment_question_with_visuals',{
     target_question:input.id,target_subject:input.subjectId,target_module:input.moduleId,target_lecture:input.lectureId,target_type:input.type,target_difficulty:input.difficulty,target_source:input.source,
     target_source_label:input.sourceLabel.trim()||null,target_source_year:input.source==='pyq'?input.sourceYear:null,target_prompt:input.prompt,target_explanation:input.explanation.trim()||null,
     target_marks:input.marks,target_negative_marks:input.negativeMarks,target_status:input.status,target_options:input.options.map(o=>({text:o.text,position:o.position,is_correct:o.isCorrect})),
-    target_answer_text:input.type==='short_text'?input.answerText:null,target_numeric_answer:input.type==='numeric'?input.numericAnswer:null,target_numeric_tolerance:input.type==='numeric'?input.numericTolerance:0,
+    target_answer_text:input.type==='short_text'?input.answerText:null,target_numeric_answer:input.type==='numeric'?input.numericAnswer:null,target_numeric_tolerance:input.type==='numeric'?input.numericTolerance:0,target_visual_content:input.visualContent??[],
   })
   if(error)throw error
-  const id=data as string
-  const {error:visualError}=await client.from('assessment_questions').update({visual_content:input.visualContent??[]}).eq('id',id)
-  if(visualError)throw visualError
-  return id
+  return data as string
 }
 export async function deleteManagedQuestion(id:string){const {error}=await requireSupabase().from('assessment_questions').delete().eq('id',id);if(error)throw error}

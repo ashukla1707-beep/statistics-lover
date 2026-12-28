@@ -57,11 +57,12 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
     }catch(e){setError(errorMessage(e))}finally{setSaving(false)}
   }
 
-  async function ensureBank(subjectId:string){
-    if(!subjectId||banks[subjectId])return
+  async function ensureBank(subjectId='__all__'){
+    const bankKey=subjectId||'__all__'
+    if(banks[bankKey])return
     const rows=await listManagedQuestions()
     const reusable=rows.filter((q)=>q.status!=='archived')
-    setBanks((current)=>({...current,[subjectId]:reusable}))
+    setBanks((current)=>({...current,[bankKey]:reusable}))
   }
   async function refresh(id=batchId){setTests(id?await listManagedTests(id):[])}
   async function chooseBatch(id:string,known=batches){
@@ -78,11 +79,10 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
   useEffect(()=>{let active=true;void listManagedCourses().then(async(rows)=>{if(!active)return;setCourses(rows);if(rows[0])await chooseCourse(rows[0].id,rows)}).catch((e)=>active&&setError(errorMessage(e))).finally(()=>active&&setLoading(false));return()=>{active=false}},[])
 
   function newTest(pyqMode=false){
-    const first=subjects[0]
-    if(!batchId||!first)return
+    if(!batchId)return
     setBankSourceFilter(pyqMode?'pyq':'all');setPyqYearFilter('all')
-    const next:TestForm={id:null,batchId,scope:'subject',subjectId:first.id,title:pyqMode?'PYQ Practice Test':'',description:pyqMode?'Practice test built from previous-year questions.':'',instructions:'',status:'draft',durationMinutes:'60',maxAttempts:'1',shuffleQuestions:false,shuffleOptions:false,sections:[{subjectId:first.id,title:'Section 1',instructions:'',durationMinutes:'',questions:[]}]}
-    setForm(next);void ensureBank(first.id)
+    const next:TestForm={id:null,batchId,scope:'batch',subjectId:'',title:pyqMode?'PYQ Practice Test':'',description:pyqMode?'Practice test built from previous-year questions.':'',instructions:'',status:'draft',durationMinutes:'60',maxAttempts:'1',shuffleQuestions:false,shuffleOptions:false,sections:[{subjectId:'',title:'Section 1',instructions:'',durationMinutes:'',questions:[]}]}
+    setForm(next);void ensureBank()
   }
   async function editTest(test:ManagedTest){
     setBankSourceFilter('all');setPyqYearFilter('all')
@@ -107,10 +107,10 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
   }
   function addSection(){
     if(!form)return
-    const subjectId=form.scope==='subject'?form.subjectId:(subjects[0]?.id??'')
-    if(!subjectId)return
+    const subjectId=form.scope==='subject'?form.subjectId:''
+    if(form.scope==='subject'&&!subjectId)return
     setForm({...form,sections:[...form.sections,{subjectId,title:`Section ${form.sections.length+1}`,instructions:'',durationMinutes:'',questions:[]}]})
-    void ensureBank(subjectId)
+    void ensureBank()
   }
   function addQuestion(sectionIndex:number,q:ManagedQuestion){
     setForm((current)=>{
@@ -174,7 +174,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
     e.preventDefault();if(!form)return
     setSaving(true);setError(null);setNotice(null)
     try{
-      if(form.scope==='subject'&&!form.subjectId)throw new Error('Select a subject for the test.')
+      if(form.scope==='subject'&&!form.subjectId)throw new Error('Choose a subject or switch the test scope to Whole batch.')
       await saveManagedTest({id:form.id,batchId:form.batchId,scope:form.scope,subjectId:form.subjectId||null,title:form.title,description:form.description,instructions:form.instructions,status:form.status,durationMinutes:form.durationMinutes?Number(form.durationMinutes):null,maxAttempts:Number(form.maxAttempts||1),shuffleQuestions:form.shuffleQuestions,shuffleOptions:form.shuffleOptions,sections:form.sections.map((s,position)=>({subjectId:s.subjectId,title:s.title,instructions:s.instructions,position,durationMinutes:s.durationMinutes?Number(s.durationMinutes):null,questions:s.questions.map((q,qPosition)=>({questionId:q.questionId,testOnlyQuestion:q.testOnlyQuestion,position:qPosition,marks:Number(q.marks),negativeMarks:Number(q.negativeMarks||0)}))}))})
       await refresh(form.batchId);setForm(null);setNotice('Test structure saved.')
     }catch(e){setError(errorMessage(e))}finally{setSaving(false)}
@@ -196,7 +196,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
     <header className="admin-page-heading"><div><span className="eyebrow">Assessment builder</span><h1>Tests & Sections</h1><p>Compose subject or full-batch tests from the protected question bank, with section ordering and test-specific marking.</p></div></header>
     {error&&<div className="admin-alert admin-alert-error">{error}</div>}{notice&&<div className="admin-alert admin-alert-success">{notice}</div>}
     <div className="test-context-grid"><label className="form-field"><span>Course</span><select value={courseId} disabled={loading||!courses.length} onChange={(e)=>void chooseCourse(e.target.value)}>{courses.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label><label className="form-field"><span>Batch</span><select value={batchId} disabled={!batches.length} onChange={(e)=>void chooseBatch(e.target.value)}>{batches.map((x)=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label></div>
-    <section className="admin-panel test-list-panel"><div className="admin-panel-heading compact"><div><span>{tests.length} tests</span><h2>Assessment library</h2></div><div className="test-create-actions"><button className="admin-text-button" type="button" disabled={!batchId||!subjects.length} onClick={()=>newTest(true)}>+ PYQ test</button><button className="admin-icon-button" type="button" disabled={!batchId||!subjects.length} onClick={()=>newTest(false)}>+</button></div></div><CollectionToolbar query={testQuery} onQueryChange={setTestQuery} placeholder="Search tests" shown={filteredTests.length} total={tests.length}><select aria-label="Test status" value={testStatusFilter} onChange={(e)=>setTestStatusFilter(e.target.value as 'all'|AssessmentTestStatus)}><option value="all">All statuses</option>{statuses.map((status)=><option key={status} value={status}>{humanize(status)}</option>)}</select></CollectionToolbar>{!tests.length&&<p className="admin-empty">No tests in this batch yet.</p>}{tests.length>0&&!filteredTests.length&&<p className="admin-empty">No matching tests.</p>}<div className="test-admin-list">{testPager.pageItems.map((test)=><article className="test-admin-row" key={test.id}><div><span className={`admin-status admin-status-${test.status}`}>{humanize(test.status)}</span><strong>{test.title}</strong><small>{humanize(test.scope)} · {test.sections.length} section{test.sections.length===1?'':'s'} · {test.sections.reduce((n,s)=>n+s.questions.length,0)} questions{test.sections.reduce((n,s)=>n+s.questions.filter((q)=>q.source==='pyq').length,0)>0?` · ${test.sections.reduce((n,s)=>n+s.questions.filter((q)=>q.source==='pyq').length,0)} PYQ`:''}{test.durationMinutes?` · ${test.durationMinutes} min`:''}</small></div><div className="lecture-admin-actions"><button className="admin-text-button" onClick={()=>void editTest(test)}>Edit builder</button><button className="admin-text-button" disabled={saving||!test.sections.some(section=>section.questions.length)} onClick={()=>void exportTest(test,'paper')}>Question paper PDF</button><button className="admin-text-button" disabled={saving||!test.sections.some(section=>section.questions.length)} onClick={()=>void exportTest(test,'key')}>Answer key PDF</button><button className="admin-text-button" disabled={saving||!test.sections.some(section=>section.questions.length)} onClick={()=>void exportTest(test,'solutions')}>Solutions PDF</button>{canDelete&&<button className="admin-danger-button" disabled={saving} onClick={()=>void remove(test)}>Delete</button>}</div></article>)}</div><CollectionPager page={testPager.page} totalPages={testPager.totalPages} pageSize={testPager.pageSize} totalItems={filteredTests.length} onPageChange={testPager.setPage} onPageSizeChange={testPager.setPageSize}/></section>
+    <section className="admin-panel test-list-panel"><div className="admin-panel-heading compact"><div><span>{tests.length} tests</span><h2>Assessment library</h2></div><div className="test-create-actions"><button className="admin-text-button" type="button" disabled={!batchId} onClick={()=>newTest(true)}>+ PYQ test</button><button className="admin-icon-button" type="button" disabled={!batchId} onClick={()=>newTest(false)}>+</button></div></div><CollectionToolbar query={testQuery} onQueryChange={setTestQuery} placeholder="Search tests" shown={filteredTests.length} total={tests.length}><select aria-label="Test status" value={testStatusFilter} onChange={(e)=>setTestStatusFilter(e.target.value as 'all'|AssessmentTestStatus)}><option value="all">All statuses</option>{statuses.map((status)=><option key={status} value={status}>{humanize(status)}</option>)}</select></CollectionToolbar>{!tests.length&&<p className="admin-empty">No tests in this batch yet.</p>}{tests.length>0&&!filteredTests.length&&<p className="admin-empty">No matching tests.</p>}<div className="test-admin-list">{testPager.pageItems.map((test)=><article className="test-admin-row" key={test.id}><div><span className={`admin-status admin-status-${test.status}`}>{humanize(test.status)}</span><strong>{test.title}</strong><small>{humanize(test.scope)} · {test.sections.length} section{test.sections.length===1?'':'s'} · {test.sections.reduce((n,s)=>n+s.questions.length,0)} questions{test.sections.reduce((n,s)=>n+s.questions.filter((q)=>q.source==='pyq').length,0)>0?` · ${test.sections.reduce((n,s)=>n+s.questions.filter((q)=>q.source==='pyq').length,0)} PYQ`:''}{test.durationMinutes?` · ${test.durationMinutes} min`:''}</small></div><div className="lecture-admin-actions"><button className="admin-text-button" onClick={()=>void editTest(test)}>Edit builder</button><button className="admin-text-button" disabled={saving||!test.sections.some(section=>section.questions.length)} onClick={()=>void exportTest(test,'paper')}>Question paper PDF</button><button className="admin-text-button" disabled={saving||!test.sections.some(section=>section.questions.length)} onClick={()=>void exportTest(test,'key')}>Answer key PDF</button><button className="admin-text-button" disabled={saving||!test.sections.some(section=>section.questions.length)} onClick={()=>void exportTest(test,'solutions')}>Solutions PDF</button>{canDelete&&<button className="admin-danger-button" disabled={saving} onClick={()=>void remove(test)}>Delete</button>}</div></article>)}</div><CollectionPager page={testPager.page} totalPages={testPager.totalPages} pageSize={testPager.pageSize} totalItems={filteredTests.length} onPageChange={testPager.setPage} onPageSizeChange={testPager.setPageSize}/></section>
     {form&&<section className="admin-panel test-editor"><form className="admin-form" onSubmit={save}>
       <div className="admin-form-subheading"><strong>{form.id?'Edit test':'New test'}</strong><button type="button" className="admin-text-button" onClick={()=>setForm(null)}>Close</button></div>
       <div className="admin-form-grid">
@@ -221,7 +221,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
       </div>
       <div className="test-bank-filters"><div><span className="test-builder-label">Question source</span><select value={bankSourceFilter} onChange={(e)=>{setBankSourceFilter(e.target.value as 'all'|'original'|'pyq');if(e.target.value!=='pyq')setPyqYearFilter('all')}}><option value="all">All questions</option><option value="original">Original only</option><option value="pyq">PYQ only</option></select></div>{bankSourceFilter==='pyq'&&<div><span className="test-builder-label">PYQ year</span><select value={pyqYearFilter} onChange={(e)=>setPyqYearFilter(e.target.value)}><option value="all">All years</option>{pyqYears.map((year)=><option key={year} value={year}>{year}</option>)}</select></div>}<p>PYQ filters affect only the question picker; selected questions stay in the test.</p></div>
       <div className="test-section-editor-list">{form.sections.map((section,sectionIndex)=>{
-        const allBank=(banks[section.subjectId]??[]).filter((q)=>q.status==='published'||q.status==='draft')
+        const allBank=(banks['__all__']??[]).filter((q)=>q.status==='published'||q.status==='draft')
         const originFilteredBank=allBank.filter((q)=>(originCourseFilter==='all'||q.originCourseTitle===originCourseFilter)&&(originBatchFilter==='all'||q.originBatchTitle===originBatchFilter)&&(originSubjectFilter==='all'||q.originSubjectTitle===originSubjectFilter)&&(originModuleFilter==='all'||q.originModuleTitle===originModuleFilter)&&(originLectureFilter==='all'||q.originLectureTitle===originLectureFilter)&&(bankTypeFilter==='all'||q.type===bankTypeFilter))
         const bank=originFilteredBank.filter((q)=>(bankSourceFilter==='all'||q.source===bankSourceFilter)&&(pyqYearFilter==='all'||q.sourceYear===Number(pyqYearFilter)))
         const selectedIds=new Set(section.questions.filter((q)=>q.questionId).map((q)=>q.questionId as string))
@@ -229,7 +229,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
           <div className="test-section-heading"><strong>Section {sectionIndex+1}</strong><button type="button" className="admin-danger-button" disabled={form.sections.length===1} onClick={()=>setForm((x)=>x&&({...x,sections:x.sections.filter((_,i)=>i!==sectionIndex)}))}>Remove section</button></div>
           <div className="admin-form-grid">
             <label className="form-field"><span>Section title</span><input required value={section.title} onChange={(e)=>patchSection(sectionIndex,{title:e.target.value})}/></label>
-            <label className="form-field"><span>Subject</span><select disabled={form.scope==='subject'} value={section.subjectId} onChange={(e)=>{patchSection(sectionIndex,{subjectId:e.target.value,questions:[]});void ensureBank(e.target.value)}}>{subjects.map((s)=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>
+            
             <label className="form-field"><span>Section duration (optional)</span><input type="number" min={1} value={section.durationMinutes} onChange={(e)=>patchSection(sectionIndex,{durationMinutes:e.target.value})}/></label>
             <label className="form-field admin-field-wide"><span>Section instructions</span><input value={section.instructions} onChange={(e)=>patchSection(sectionIndex,{instructions:e.target.value})}/></label>
           </div>

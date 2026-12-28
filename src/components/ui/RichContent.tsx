@@ -11,10 +11,10 @@ interface RichContentProps {
 
 function normalizeMathDelimiters(value: string) {
   return value
-    .replace(/\\\\\(/g, '$')
-    .replace(/\\\\\)/g, '$')
-    .replace(/\\\\\[/g, '$$')
-    .replace(/\\\\\]/g, '$$')
+    .replace(/\\\(/g, '$')
+    .replace(/\\\)/g, '$')
+    .replace(/\\\[/g, '$$')
+    .replace(/\\\]/g, '$$')
 }
 
 export function RichContent({ content, className }: RichContentProps) {

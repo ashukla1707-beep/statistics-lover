@@ -1,4 +1,4 @@
--- Rollback-only refund lifecycle acceptance. No Razorpay API calls or live refunds.
+-- Rollback-only database reconciliation acceptance. Does not invoke the webhook or Razorpay API.
 begin;
 select set_config('refund_test.student',(
  select p.id::text from public.profiles p
@@ -7,6 +7,12 @@ select set_config('refund_test.student',(
  and not exists(select 1 from public.user_roles ur where ur.user_id=p.id and ur.role<>'student'::public.app_role)
  order by p.created_at limit 1
 ),true);
+do $student_guard$
+begin
+ if nullif(current_setting('refund_test.student',true),'') is null then
+   raise exception 'Acceptance test requires a seeded active student profile with the student role';
+ end if;
+end $student_guard$;
 with c as (
  insert into public.courses(slug,title,status,published_at)
  values('refund-test-'||substr(gen_random_uuid()::text,1,8),'Refund Acceptance Course','published',now()) returning id
@@ -49,6 +55,6 @@ begin
   raise exception 'Full refund did not cancel payment-created active enrollment';
  end if;
 end $refund_lifecycle$;
+select 'PASS: database refund idempotency, partial/full refund and access reconciliation' as result;
 reset role;
 rollback;
-select 'PASS: refund idempotency, partial/full refund and access reconciliation' as result;

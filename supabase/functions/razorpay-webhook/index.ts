@@ -106,6 +106,9 @@ Deno.serve(async (req: Request) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Webhook processing failed.";
     const configError = message.includes("RAZORPAY_") && message.includes("not configured");
-    return json({ error: configError ? "Razorpay webhook is not configured." : message }, configError ? 503 : 400);
+    // Signature/shape errors return explicit 4xx responses above. Exceptions here
+    // are infrastructure or reconciliation failures and must remain retryable.
+    console.error("Razorpay webhook processing failed", error);
+    return json({ error: configError ? "Razorpay webhook is not configured." : "Webhook processing failed; retry delivery." }, 503);
   }
 });

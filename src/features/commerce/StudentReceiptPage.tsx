@@ -39,7 +39,7 @@ export function StudentReceiptPage(){
  <div><small>Payment provider</small><strong>{receipt.order?.provider??'—'}</strong></div><div><small>Transaction reference</small><strong>{receipt.order?.provider_payment_reference??'—'}</strong></div>
  </div><div className="student-receipt-totals"><div><span>Subtotal</span><strong>{money(receipt.subtotal_minor,receipt.currency)}</strong></div>
  {receipt.discount_minor>0&&<div><span>Discount</span><strong>− {money(receipt.discount_minor,receipt.currency)}</strong></div>}
- <div className="student-receipt-total"><span>Total paid</span><strong>{money(receipt.total_minor,receipt.currency)}</strong></div></div>
+ <div className="student-receipt-total"><span>Original order total (before refunds)</span><strong>{money(receipt.total_minor,receipt.currency)}</strong></div></div>
  <footer>Thank you for learning with Statistics Lover. This receipt is generated electronically.</footer>
  </article>}
  </div></section>

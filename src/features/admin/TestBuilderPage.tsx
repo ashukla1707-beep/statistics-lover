@@ -24,7 +24,17 @@ type TestForm={
 
 const statuses:AssessmentTestStatus[]=['draft','published','archived']
 const humanize=(v:string)=>v.replaceAll('_',' ').replace(/\b\w/g,(l)=>l.toUpperCase())
-const errorMessage=(e:unknown)=>e instanceof Error?e.message:'Something went wrong.'
+const errorMessage=(e:unknown)=>{
+  if(e instanceof Error)return e.message
+  if(e&&typeof e==='object'){
+    const value=e as {message?:unknown;details?:unknown;hint?:unknown;code?:unknown}
+    const message=typeof value.message==='string'?value.message:''
+    const details=typeof value.details==='string'?value.details:''
+    const hint=typeof value.hint==='string'?value.hint:''
+    return [message,details,hint].filter(Boolean).join(' — ')||'Something went wrong.'
+  }
+  return typeof e==='string'&&e.trim()?e:'Something went wrong.'
+}
 
 function fromTest(test:ManagedTest):TestForm{
   return{id:test.id,batchId:test.batchId,scope:test.scope,subjectId:test.subjectId??'',title:test.title,description:test.description??'',instructions:test.instructions??'',status:test.status,durationMinutes:test.durationMinutes?.toString()??'',maxAttempts:test.maxAttempts.toString(),shuffleQuestions:test.shuffleQuestions,shuffleOptions:test.shuffleOptions,sections:test.sections.map((s)=>({subjectId:s.subjectId,title:s.title,instructions:s.instructions??'',durationMinutes:s.durationMinutes?.toString()??'',questions:s.questions.map((q)=>({questionId:q.questionId,testOnlyQuestion:q.testOnlyQuestion,marks:q.marks.toString(),negativeMarks:q.negativeMarks.toString()}))}))}

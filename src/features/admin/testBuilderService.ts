@@ -124,7 +124,7 @@ function validateTestInput(input:{
   if(!Number.isInteger(input.maxAttempts)||input.maxAttempts<1||input.maxAttempts>100)throw new Error('Maximum attempts must be between 1 and 100.')
   if(!input.sections.length&&input.status==='published')throw new Error('Published tests require at least one section.')
   input.sections.forEach((section,sectionIndex)=>{
-    if(!section.subjectId)throw new Error(`Choose a subject for section ${sectionIndex+1}.`)
+    if(input.scope==='subject'&&!section.subjectId)throw new Error(`Choose a subject for section ${sectionIndex+1}.`)
     if(section.title.trim().length<1||section.title.trim().length>180)throw new Error(`Section ${sectionIndex+1} needs a valid title.`)
     if(section.durationMinutes!==null&&(!Number.isInteger(section.durationMinutes)||section.durationMinutes<1))throw new Error(`Section ${sectionIndex+1} duration must be a positive whole number.`)
     const used=new Set<string>()
@@ -159,7 +159,7 @@ export async function saveManagedTest(input:{
     target_title:input.title,target_description:input.description.trim()||null,target_instructions:input.instructions.trim()||null,
     target_status:input.status,target_duration_minutes:input.durationMinutes,target_max_attempts:input.maxAttempts,
     target_shuffle_questions:input.shuffleQuestions,target_shuffle_options:input.shuffleOptions,
-    target_sections:input.sections.map((s)=>({subject_id:s.subjectId,title:s.title,instructions:s.instructions,position:s.position,duration_minutes:s.durationMinutes,questions:s.questions.map((q)=>({question_id:q.questionId,test_only_question:q.testOnlyQuestion?{question_type:q.testOnlyQuestion.type,prompt:q.testOnlyQuestion.prompt,explanation:q.testOnlyQuestion.explanation,options:q.testOnlyQuestion.options.map(o=>({text:o.text,position:o.position,is_correct:o.isCorrect})),answer_text:q.testOnlyQuestion.answerText,numeric_answer:q.testOnlyQuestion.numericAnswer,numeric_tolerance:q.testOnlyQuestion.numericTolerance}:null,position:q.position,marks:q.marks,negative_marks:q.negativeMarks}))})),
+    target_sections:input.sections.map((s)=>({subject_id:s.subjectId||null,title:s.title,instructions:s.instructions,position:s.position,duration_minutes:s.durationMinutes,questions:s.questions.map((q)=>({question_id:q.questionId,test_only_question:q.testOnlyQuestion?{question_type:q.testOnlyQuestion.type,prompt:q.testOnlyQuestion.prompt,explanation:q.testOnlyQuestion.explanation,options:q.testOnlyQuestion.options.map(o=>({text:o.text,position:o.position,is_correct:o.isCorrect})),answer_text:q.testOnlyQuestion.answerText,numeric_answer:q.testOnlyQuestion.numericAnswer,numeric_tolerance:q.testOnlyQuestion.numericTolerance}:null,position:q.position,marks:q.marks,negative_marks:q.negativeMarks}))})),
   })
   if(error)throw error
   return data as string

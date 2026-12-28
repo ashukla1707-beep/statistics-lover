@@ -4,7 +4,7 @@ export type AssessmentQuestionType='single_choice'|'multiple_choice'|'numeric'|'
 export type AssessmentDifficulty='easy'|'medium'|'hard'
 export type AssessmentQuestionSource='original'|'pyq'
 export type AssessmentQuestionStatus='draft'|'published'|'archived'
-export type QuestionVisual={kind:'image'|'tikz'|'pgfplots'|'svg';source:string;alt?:string}
+export type QuestionVisual={kind:'image'|'svg';source:string;alt?:string}
 export interface ManagedQuestionOption{id:string;text:string;position:number;isCorrect:boolean}
 export interface ManagedQuestion{
   id:string;subjectId:string|null;moduleId:string|null;lectureId:string|null;originCourseTitle:string|null;originBatchTitle:string|null;originSubjectTitle:string|null;originModuleTitle:string|null;originLectureTitle:string|null;
@@ -17,7 +17,7 @@ type KeyRow={question_id:string;answer_text:string|null;numeric_answer:number|nu
 const questionColumns='id,subject_id,module_id,lecture_id,origin_course_title,origin_batch_title,origin_subject_title,origin_module_title,origin_lecture_title,question_type,difficulty,source_type,source_label,source_year,prompt,explanation,visual_content,default_marks,default_negative_marks,status'
 function normalizeVisuals(value:unknown):QuestionVisual[]{
   if(!Array.isArray(value))return[]
-  return value.filter((item):item is QuestionVisual=>Boolean(item&&typeof item==='object'&&['image','tikz','pgfplots','svg'].includes((item as QuestionVisual).kind)&&typeof (item as QuestionVisual).source==='string'))
+  return value.filter((item):item is QuestionVisual=>Boolean(item&&typeof item==='object'&&['image','svg'].includes((item as QuestionVisual).kind)&&typeof (item as QuestionVisual).source==='string'))
 }
 export async function listManagedQuestions(subjectId?:string|null):Promise<ManagedQuestion[]>{
   const client=requireSupabase();let query=client.from('assessment_questions').select(questionColumns)

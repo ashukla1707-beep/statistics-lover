@@ -175,7 +175,6 @@ export default function App() {
           }
         />
         <Route
-        <Route
           path="orders/:orderId/receipt"
           element={
             <RequireAuth
@@ -187,6 +186,7 @@ export default function App() {
             </RequireAuth>
           }
         />
+        <Route
           path="dashboard"
           element={
             <RequireAuth

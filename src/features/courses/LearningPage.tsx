@@ -161,7 +161,7 @@ export function LearningPage() {
                     const moduleResources = resourcesByScope.get(`module:${module.id}`) ?? []
                     return <details className="learning-module" key={module.id} open={subject.modules.length === 1}>
                       <summary><div><strong>{module.title}</strong><span>{module.lectures.length} {module.lectures.length === 1 ? 'lecture' : 'lectures'}</span></div></summary>
-                      {module.description && <RichContent content={module.description}/ >}
+                      {module.description && <RichContent content={module.description}/>}
                       {moduleResources.length > 0 && <div className="learning-module-resource-wrap"><ResourceLinks resources={moduleResources} title="Module resources" /></div>}
                       {module.lectures.length === 0 ? <p className="learning-muted">No available lectures yet.</p> : (
                         <div className="learning-lecture-list">{module.lectures.map((lecture) => {
@@ -173,7 +173,7 @@ export function LearningPage() {
                               <div className="learning-lecture-title-row"><strong>{lecture.title}</strong><span className={`learning-status learning-status-${lecture.status}`}>{humanize(lecture.status)}</span></div>
                               <span>{humanize(lecture.deliveryMode)}{lecture.durationMinutes ? ` · ${lecture.durationMinutes} min` : ''}</span>
                               {lecture.scheduledAt && <small>{new Date(lecture.scheduledAt).toLocaleString()}</small>}
-                              {lecture.description && <RichContent content={lecture.description}/ >}
+                              {lecture.description && <RichContent content={lecture.description}/>}
                               {deliveryActions.length > 0 && <div className="learning-delivery-actions">{deliveryActions.map((action) => action.provider === 'google_drive' && action.actionKind === 'watch' ? (
                                 <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} key={`${action.lectureId}-${action.actionKind}`}>{action.label}</Link>
                               ) : (

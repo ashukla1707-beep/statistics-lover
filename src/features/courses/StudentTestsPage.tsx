@@ -1,3 +1,4 @@
+import './StudentTestsPage.css'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { BackLink } from '../../components/ui/BackLink'

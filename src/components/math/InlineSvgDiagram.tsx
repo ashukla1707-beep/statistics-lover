@@ -7,14 +7,14 @@ function sanitizeInlineSvg(source:string):string{
  if(source.length>200000||typeof DOMParser==='undefined'||typeof XMLSerializer==='undefined')return ''
  const parsed=new DOMParser().parseFromString(source,'image/svg+xml')
  const root=parsed.documentElement
- if(root.localName.toLowerCase()!=='svg'||parsed.querySelector('parsererror')||root.namespaceURI!=='http://www.w3.org/2000/svg')return ''
+ if(root.localName.toLowerCase()!=='svg'||parsed.querySelector('parsererror')||(root.namespaceURI&&root.namespaceURI!=='http://www.w3.org/2000/svg'))return ''
  const clean=(element:Element)=>{
   for(const attribute of Array.from(element.attributes)){
    const name=attribute.name.toLowerCase(),value=attribute.value
    if(!SVG_ATTRIBUTES.has(name)||/url\s*\(|javascript:|data:/i.test(value))element.removeAttribute(attribute.name)
   }
   for(const child of Array.from(element.children)){
-   if(child.namespaceURI!=='http://www.w3.org/2000/svg'||!SVG_ELEMENTS.has(child.localName.toLowerCase()))child.remove()
+   if((child.namespaceURI&&child.namespaceURI!=='http://www.w3.org/2000/svg')||!SVG_ELEMENTS.has(child.localName.toLowerCase()))child.remove()
    else clean(child)
   }
  }

@@ -1,86 +1,136 @@
 import { useMemo, useState } from 'react'
 import { MathContent } from '../../components/math/MathContent'
-import { saveManagedQuestion } from './questionBankService'
+import { saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
 import '../../styles/bulk-latex-import.css'
 
-type Kind='single_choice'|'multiple_choice'|'numeric'|'short_text'
-type ImportType=Kind|'true_false'
-type Parsed={number:number;prompt:string;options:string[];type:Kind;answer:string|null;explanation:string;confidence:'review'|'ready'}
-type Props={subjectId:string|null;moduleId:string|null;lectureId:string|null;onSaved:()=>Promise<void>|void}
+type ImportType=AssessmentQuestionType|'true_false'
+type Parsed={number:number;prompt:string;options:string[];type:AssessmentQuestionType;answer:string|null;explanation:string;confidence:'review'|'ready';images:string[]}
+type Command={args:string[];index:number}
+type Group={value:string;end:number}
 
-function readGroup(source:string,start:number):{value:string;end:number}|null{
- let i=start
- while(/\s/.test(source[i]??''))i++
- if(source[i]!=='{')return null
- const begin=++i
+function readGroup(source:string,start:number):Group|null{
+ let index=start
+ while(/\s/.test(source[index]??''))index++
+ if(source[index]!=='{')return null
+ const begin=++index
  let depth=1
- for(;i<source.length;i++){
-  if(source[i]==='\\'){i++;continue}
-  if(source[i]==='{')depth++
-  else if(source[i]==='}'&&--depth===0)return{value:source.slice(begin,i),end:i+1}
+ for(;index<source.length;index++){
+  if(source[index]==='\\'){index++;continue}
+  if(source[index]==='{')depth++
+  else if(source[index]==='}'&&--depth===0)return{value:source.slice(begin,index),end:index+1}
  }
  return null
 }
-function commands(source:string,name:string){
- const found:{args:string[];index:number}[]=[]
- const re=new RegExp('\\\\'+name+'\\s*','g')
+function commands(source:string,name:string):Command[]{
+ const found:Command[]=[]
+ const pattern=new RegExp('\\\\'+name+'\\b\\s*','g')
  let match:RegExpExecArray|null
- while((match=re.exec(source))){
-  let cursor=re.lastIndex,args:string[]=[]
+ while((match=pattern.exec(source))){
+  const args:string[]=[]
+  let cursor=pattern.lastIndex
   while(true){const group=readGroup(source,cursor);if(!group)break;args.push(group.value);cursor=group.end}
-  found.push({args,index:match.index});re.lastIndex=cursor
+  found.push({args,index:match.index})
+  if(cursor>pattern.lastIndex)pattern.lastIndex=cursor
  }
  return found
 }
-function parsePaper(source:string,selectedType:ImportType):Parsed[]{
- const questions=commands(source,'Question')
+function stripComments(source:string){return source.replace(/(^|[^\\])%[^\n]*/g,'$1')}
+function normalizeType(value:string|undefined,fallback:ImportType):AssessmentQuestionType{
+ const type=(value??'').trim().toLowerCase().replace(/[ -]/g,'_')
+ if(['mcq','single','single_choice','single_correct','single_correct_mcq'].includes(type))return'single_choice'
+ if(['multiple','multiple_choice','multiple_correct','multi_select'].includes(type))return'multiple_choice'
+ if(['numeric','nat','numerical','integer'].includes(type))return'numeric'
+ if(['short_text','descriptive','subjective','text'].includes(type))return'short_text'
+ if(['true_false','truefalse','tf'].includes(type))return'single_choice'
+ return fallback==='true_false'?'single_choice':fallback
+}
+function extractImages(text:string):{text:string;images:string[]}{
+ const images:string[]=[]
+ const pattern=/\\(?:QuestionImage|includegraphics)\s*(?:\[[^\]]*\])?\s*\{([^{}]+)\}(?:\s*\{([^{}]*)\})?/g
+ const cleaned=text.replace(pattern,(_whole,url,alt)=>{const safe=String(url).trim();if(/^https:\/\//i.test(safe)||/^data:image\/(?:png|jpeg|webp);base64,/i.test(safe))images.push(safe);return alt?String(alt):''})
+ return{text:cleaned.trim(),images}
+}
+function parsePaper(input:string,fallback:ImportType):Parsed[]{
+ const source=stripComments(input)
+ const questions=commands(source,'Question').filter(item=>item.args.length>=2)
  const answerMap=new Map<number,string>(),explanationMap=new Map<number,string>()
- for(const item of commands(source,'AnswerKey'))if(item.args.length>=2)answerMap.set(Number(item.args[0]),item.args[1].trim())
- for(const item of commands(source,'Explanation'))if(item.args.length>=2)explanationMap.set(Number(item.args[0]),item.args[1].trim())
+ for(const name of ['AnswerKey','Answer'])for(const item of commands(source,name)){
+  if(item.args.length>=2&&/^\d+$/.test(item.args[0].trim()))answerMap.set(Number(item.args[0]),item.args[1].trim())
+ }
+ for(const item of commands(source,'Explanation'))if(item.args.length>=2&&/^\d+$/.test(item.args[0].trim()))explanationMap.set(Number(item.args[0]),item.args[1].trim())
  const optionCommands=commands(source,'Option')
+ const imageCommands=[...commands(source,'QuestionImage'),...commands(source,'includegraphics')]
  return questions.map((item,index)=>{
-  const number=/^\\d+$/.test(item.args[0]??'')?Number(item.args[0]):index+1
-  const prompt=item.args.length>=3?(item.args[2]??''):(item.args[1]??'')
-  const type:Kind=selectedType==='true_false'||selectedType==='single_choice'?'single_choice':selectedType
-  const nextQuestion=questions[index+1]?.index??source.length
-  const options=optionCommands.filter(o=>o.index>item.index&&o.index<nextQuestion).map(o=>o.args.length>=2?o.args[1]:(o.args[0]??'')).filter(Boolean)
-  const answer=answerMap.get(number)??null
-  const normalizedOptions=selectedType==='true_false'?['True','False']:options
-  return{number,prompt,options:normalizedOptions,type,answer,explanation:explanationMap.get(number)??'',confidence:(prompt.trim().length>10?'ready':'review') as 'ready'|'review'}
- }).filter(q=>q.prompt.trim().length>0)
+  const explicitNumber=/^\d+$/.test(item.args[0].trim())?Number(item.args[0]):index+1
+  const hasType=item.args.length>=3
+  const rawType=hasType?item.args[1]:undefined
+  const promptRaw=hasType?item.args.slice(2).join(' '):item.args.slice(1).join(' ')
+  const type=normalizeType(rawType,fallback)
+  const next=questions[index+1]?.index??source.length
+  const options=optionCommands.filter(option=>option.index>item.index&&option.index<next).map(option=>option.args.length>=2?option.args[1]:option.args[0]??'').filter(Boolean)
+  const answer=answerMap.get(explicitNumber)??null
+  const inlineAnswer=commands(source.slice(item.index,next),'Answer').find(command=>command.args.length===1)?.args[0]
+  const explanation=explanationMap.get(explicitNumber)??commands(source.slice(item.index,next),'Explanation').find(command=>command.args.length===1)?.args[0]??''
+  const imageRefs=imageCommands.filter(image=>image.index>item.index&&image.index<next).map(image=>image.args[0]).filter((url):url is string=>Boolean(url&&/^https:\/\//i.test(url.trim())))
+  const extracted=extractImages(promptRaw)
+  const normalizedOptions=type==='single_choice'&&fallback==='true_false'?['True','False']:options
+  return{number:explicitNumber,prompt:extracted.text,options:normalizedOptions,type,answer:answer??inlineAnswer??null,explanation,images:[...extracted.images,...imageRefs],confidence:extracted.text.trim().length>10?'ready':'review'}
+ }).filter(question=>question.prompt.trim().length>0)
 }
 
+const unsupportedFeatures=(source:string)=>[
+ {pattern:/\\begin\s*\{tikzpicture\}/i,label:'TikZ drawings'},
+ {pattern:/\\begin\s*\{axis\}/i,label:'PGFPlots charts'},
+ {pattern:/\\addplot\b/i,label:'PGFPlots plot data'},
+ {pattern:/\\includegraphics\s*\{(?!https:\/\/)/i,label:'local image paths'},
+].filter(item=>item.pattern.test(source)).map(item=>item.label)
+
+type Props={subjectId:string|null;moduleId:string|null;lectureId:string|null;onSaved:()=>Promise<void>|void}
 export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
  const [open,setOpen]=useState(true),[source,setSource]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const [selectedType,setSelectedType]=useState<ImportType>('single_choice')
  const parsed=useMemo(()=>parsePaper(source,selectedType),[source,selectedType])
- const invalid=parsed.filter(q=>(q.type==='single_choice'||q.type==='multiple_choice')&&q.options.length<2||q.type==='numeric'&&q.answer!==null&&!Number.isFinite(Number(q.answer)))
+ const unsupported=useMemo(()=>unsupportedFeatures(source),[source])
+ const invalid=parsed.filter(question=>(question.type==='single_choice'||question.type==='multiple_choice')&&(question.options.length<2||question.options.some(option=>!option.trim()))||(question.type==='numeric'&&question.answer!==null&&!Number.isFinite(Number(question.answer))))
  async function saveAll(){
-  if(!parsed.length||invalid.length)return
+  if(!parsed.length||invalid.length||busy)return
   setBusy(true);setMessage('')
   let saved=0
   try{
-   for(const q of parsed){
-    const answerParts=(q.answer??'').split(/[;,|]/).map(x=>x.trim()).filter(Boolean)
-    const optionLetters=q.options.map((_,i)=>String.fromCharCode(65+i))
-    const correct= new Set(answerParts.map(a=>a.toUpperCase()))
-    const options=q.options.map((text,position)=>({text,position,isCorrect:correct.has(optionLetters[position])||correct.has(text.trim().toUpperCase())}))
-    const type=q.type
-    if(q.options.length===2&&q.options[0]==='True'&&q.options[1]==='False'&&q.answer){const value=q.answer.toLowerCase();if(value==='true'||value==='t')correct.add('A');if(value==='false'||value==='f')correct.add('B')}
-    await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type,difficulty:'medium',source:'original',sourceLabel:'Bulk LaTeX import',sourceYear:null,prompt:q.prompt,explanation:q.explanation,marks:1,negativeMarks:0,status:'draft',options,answerText:type==='short_text'?q.answer??'':'',numericAnswer:type==='numeric'&&q.answer!==null?Number(q.answer):null,numericTolerance:0})
+   for(const question of parsed){
+    const parts=(question.answer??'').split(/[;,|]/).map(value=>value.trim()).filter(Boolean)
+    const letters=question.options.map((_,index)=>String.fromCharCode(65+index))
+    const correct=new Set(parts.map(value=>value.toUpperCase()))
+    if(question.type==='single_choice'&&question.options.length===2&&question.options[0]==='True'&&question.options[1]==='False'&&question.answer){
+     const value=question.answer.trim().toLowerCase()
+     if(['true','t','a'].includes(value))correct.add('A')
+     if(['false','f','b'].includes(value))correct.add('B')
+    }
+    const options=question.options.map((text,position)=>({text,position,isCorrect:correct.has(letters[position])||correct.has(text.trim().toUpperCase())}))
+    if(question.type==='single_choice'&&options.filter(option=>option.isCorrect).length>1)throw new Error('Question '+question.number+' has multiple correct answers but is marked single-correct.')
+    await saveManagedQuestion({id:null,subjectId,moduleId:subjectId?moduleId:null,lectureId:subjectId?lectureId:null,type:question.type,difficulty:'medium',source:'original',sourceLabel:'Bulk LaTeX import',sourceYear:null,prompt:question.prompt+(question.images.length?'\n'+question.images.map(url=>'\\QuestionImage{'+url+'}').join('\n'):''),explanation:question.explanation,marks:1,negativeMarks:0,status:'draft',options,answerText:question.type==='short_text'?question.answer??'':'',numericAnswer:question.type==='numeric'&&question.answer!==null?Number(question.answer):null,numericTolerance:0})
     saved++
    }
-   setMessage(`Saved ${saved} questions as drafts.`);await onSaved();setSource('')
-  }catch(e){setMessage(`Saved ${saved} of ${parsed.length}. ${e instanceof Error?e.message:'Import failed.'}`)}
+   setMessage('Saved '+saved+' questions as drafts.');await onSaved();setSource('')
+  }catch(error){setMessage('Saved '+saved+' of '+parsed.length+'. '+(error instanceof Error?error.message:'Import failed.'))}
   finally{setBusy(false)}
  }
  return <section className="bulk-latex-import admin-panel">
-  <div className="admin-panel-heading"><div><span className="eyebrow">Question paper import</span><h2>Bulk LaTeX Import</h2><p>Select the question type first, then paste the complete structured LaTeX paper. Each question becomes its own draft record.</p></div><button className="button button-small" type="button" onClick={()=>setOpen(v=>!v)}>{open?'Close':'Open importer'}</button></div>
-  {open&&<><label className="form-field"><span>Question type for this import</span><select value={selectedType} onChange={e=>setSelectedType(e.target.value as ImportType)}><option value="single_choice">MCQ (single correct)</option><option value="multiple_choice">Multiple correct</option><option value="numeric">Numerical answer</option><option value="short_text">Descriptive</option><option value="true_false">True / False</option></select></label><label className="form-field"><span>Complete LaTeX source</span><textarea rows={14} value={source} onChange={e=>setSource(e.target.value)} placeholder="Paste the complete paper using \\Question{1}{mcq}{...} markers"/></label>
+  <div className="admin-panel-heading"><div><span className="eyebrow">Question paper import</span><h2>Bulk LaTeX Import</h2><p>Import mixed question types, options, answer keys, explanations and linked graph images. Subject selection is optional.</p></div><button className="button button-small" type="button" onClick={()=>setOpen(value=>!value)}>{open?'Close':'Open importer'}</button></div>
+  {open&&<>
+   <label className="form-field"><span>Default question type (used only when a question has no type marker)</span><select value={selectedType} onChange={event=>setSelectedType(event.target.value as ImportType)}><option value="single_choice">MCQ (single correct)</option><option value="multiple_choice">Multiple correct</option><option value="numeric">Numerical answer</option><option value="short_text">Descriptive</option><option value="true_false">True / False</option></select></label>
+   <label className="form-field"><span>Complete LaTeX source</span><textarea rows={16} value={source} onChange={event=>setSource(event.target.value)} placeholder={'\\Question{1}{mcq}{Find $x^2$.}\n\\Option{A}{1}\n\\Option{B}{2}\n\\AnswerKey{1}{B}\n\\Explanation{1}{Because...}'} /></label>
    <div className="bulk-import-summary">{parsed.length} questions detected · {invalid.length} need correction</div>
-   {parsed.map(q=><article className="bulk-import-question" key={q.number}><div className="question-tags"><span>Q{q.number}</span><span>{selectedType.replace('_',' ')}</span><span>{q.confidence==='review'?'Needs review':'Detected'}</span></div><MathContent content={q.prompt}/>{q.options.map((o,i)=><p key={i}>{String.fromCharCode(65+i)}. <MathContent content={o}/></p>)}{q.answer&&<small>Answer key: {q.answer}</small>}{q.explanation&&<small>Explanation: <MathContent content={q.explanation}/></small>}</article>)}
-   {invalid.length>0&&<p role="alert">Choice questions need at least two options. Numerical answer keys, when supplied, must be numeric. Missing answer keys remain blank for review.</p>}
-   <div className="admin-form-actions"><button className="button button-small" type="button" disabled={!parsed.length||invalid.length>0||busy} onClick={()=>void saveAll()}>{busy?'Saving…':`Save ${parsed.length} as drafts`}</button></div>
+   {unsupported.length>0&&<div className="admin-alert admin-alert-error"><strong>Unsupported graph code detected:</strong> {unsupported.join(', ')}. Convert each graph to a PNG/JPG/WebP image and reference it with <code>\\QuestionImage&#123;https://...&#125;</code>. Raw TikZ/PGFPlots is not executed in the browser.</div>}
+   {parsed.map(question=><article className="bulk-import-question" key={question.number}>
+    <div className="question-tags"><span>Q{question.number}</span><span>{question.type.replaceAll('_',' ')}</span><span>{question.confidence==='review'?'Needs review':'Detected'}</span></div>
+    <MathContent content={question.prompt}/>
+    {question.images.map((url,index)=><img className="bulk-import-image" key={index} src={url} alt={'Question '+question.number+' figure '+(index+1)} loading="lazy"/>)}
+    {question.options.map((option,index)=><p key={index}>{String.fromCharCode(65+index)}. <MathContent content={option}/></p>)}
+    {question.answer&&<small>Answer key: {question.answer}</small>}{question.explanation&&<small>Explanation: <MathContent content={question.explanation}/></small>}
+   </article>)}
+   {invalid.length>0&&<p role="alert">Choice questions need at least two non-empty options. Numerical answer keys must be numeric. Missing answer keys remain blank for review.</p>}
+   <div className="admin-form-actions"><button className="button button-small" type="button" disabled={!parsed.length||invalid.length>0||unsupported.length>0||busy} onClick={()=>void saveAll()}>{busy?'Saving…':'Save '+parsed.length+' as drafts'}</button></div>
    {message&&<p role="status">{message}</p>}
   </>}
  </section>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { QuestionVisual } from '../features/admin/questionBankService'
 import { requireSupabase } from '../services/supabase/client'
 import './question-visuals.css'
@@ -101,7 +101,7 @@ function sanitizeInlineSvg(source:string):string{
   const clean=(element:Element)=>{
     for(const attribute of Array.from(element.attributes)){
       const name=attribute.name.toLowerCase()
-      if(!SVG_ATTRIBUTES.has(name)||/url\\s*\\(|javascript:|data:/i.test(attribute.value))element.removeAttribute(attribute.name)
+      if(!SVG_ATTRIBUTES.has(name)||/url\s*\(|javascript:|data:/i.test(attribute.value))element.removeAttribute(attribute.name)
     }
     for(const child of Array.from(element.children)){
       if(!SVG_ELEMENTS.has(child.localName.toLowerCase()))child.remove()

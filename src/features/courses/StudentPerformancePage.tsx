@@ -211,7 +211,7 @@ export function StudentPerformancePage() {
                   <strong>{attempt.score} / {attempt.maxScore}</strong>
                   <span>{pct(attempt.percentage)}</span>
                 </div>
-                <Link className="button button-small button-secondary" to={`/learn/${batchId}/test/result?attempt=${attempt.attemptId}`}>View solutions</Link>
+                <Link className="button button-small button-secondary" to={`/learn/${batchId}/test/${attempt.scheduleId}?attempt=${attempt.attemptId}`}>View solutions</Link>
               </article>)}
             </div>}
           </section>

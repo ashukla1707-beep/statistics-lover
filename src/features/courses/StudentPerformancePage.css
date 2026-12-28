@@ -82,3 +82,13 @@
 .student-practice-empty p{max-width:390px;margin:6px 0 0;color:#8791a0;font-size:12px;line-height:1.5}
 @media(max-width:700px){.performance-section-grid,.student-practice-grid{grid-template-columns:1fr}.student-practice-heading-row{align-items:center}}
 @media(max-width:480px){.performance-paper-section-card,.student-practice-card{padding:14px}.performance-paper-section-metrics{gap:5px}.performance-paper-section-metrics strong{font-size:12px}.student-practice-card-actions{flex-direction:column}.student-practice-card-actions .button{width:100%}}
+
+/* Performance page hierarchy: compact headings and a balanced five-card summary. */
+.performance-overview-grid{grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}
+.student-performance-hero h1{font-size:clamp(2rem,3.6vw,3rem);line-height:1.08;letter-spacing:-.025em}
+.performance-section .student-performance-heading h2{font-size:clamp(1.2rem,2vw,1.55rem);line-height:1.2;letter-spacing:-.015em}
+.performance-section .student-performance-heading .eyebrow{font-size:.68rem}
+.performance-rank-card{border-color:#ead2df;background:linear-gradient(135deg,#fff 0%,#fff7fb 100%)}
+.performance-rank-card>strong{color:#b8004e}
+.performance-rank-card>small{line-height:1.45}
+@media(max-width:480px){.student-performance-hero h1{font-size:2rem}.performance-section .student-performance-heading h2{font-size:1.2rem}.performance-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

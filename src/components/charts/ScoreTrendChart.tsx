@@ -26,7 +26,7 @@ export function ScoreTrendChart({points,description}:{points:ScoreTrendPoint[];d
   const chartBottom=192
   const chartHeight=158
   const yFor=(value:number)=>chartBottom-(value/axisMaximum)*chartHeight
-  const plotted=points.map((point,index)=>{
+  const plotted=points.map((_,index)=>{
     const x=points.length===1?350:38+(index/(points.length-1))*624
     const value=values[index]
     const y=yFor(value)

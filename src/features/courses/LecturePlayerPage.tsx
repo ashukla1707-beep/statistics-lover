@@ -5,6 +5,7 @@ import { loadStudentCourseEnrollments, type StudentCourseEnrollment } from './co
 import {
   loadBatchDeliveryActions,
   loadBatchLearningContent,
+  loadStudentLectureVideoPlayback,
   type LectureDeliveryAction,
   type StudentLecture,
   type StudentSubject,
@@ -177,9 +178,10 @@ export function LecturePlayerPage() {
           return
         }
 
-        const [subjects, actions] = await Promise.all([
+        const [subjects, actions, privateVideoUrl] = await Promise.all([
           loadBatchLearningContent(batchId),
           loadBatchDeliveryActions(batchId),
+          loadStudentLectureVideoPlayback(batchId, lectureId).catch(() => null),
         ])
 
         let lecture: StudentLecture | null = null
@@ -199,9 +201,12 @@ export function LecturePlayerPage() {
           if (lecture) break
         }
 
-        const action = actions.find(
+        const driveAction = actions.find(
           (item) => item.lectureId === lectureId && item.actionKind === 'watch' && item.provider === 'google_drive',
         ) ?? null
+        const action: LectureDeliveryAction | null = privateVideoUrl
+          ? { lectureId, actionKind: 'watch', provider: 'supabase_storage', actionUrl: privateVideoUrl, label: 'Watch private video' }
+          : driveAction
 
         if (!lecture || !action) {
           if (active) {
@@ -404,16 +409,27 @@ export function LecturePlayerPage() {
           aria-label={`${state.lecture.title} recording`}
         >
           <div className="lecture-player-media">
-            <iframe
-              src={state.action.actionUrl}
-              title={`${state.lecture.title} recording`}
-              allow="autoplay; fullscreen"
-              allowFullScreen
-              referrerPolicy="no-referrer"
-            />
+            {state.action.provider === 'supabase_storage' ? (
+              <video
+                src={state.action.actionUrl}
+                title={`${state.lecture.title} recording`}
+                controls
+                playsInline
+                preload="metadata"
+                controlsList="nodownload"
+              />
+            ) : (
+              <iframe
+                src={state.action.actionUrl}
+                title={`${state.lecture.title} recording`}
+                allow="autoplay; fullscreen"
+                allowFullScreen
+                referrerPolicy="no-referrer"
+              />
+            )}
           </div>
 
-          <div className="lecture-player-overlay">
+          {state.action.provider !== 'supabase_storage' && <div className="lecture-player-overlay">
             <div className="lecture-player-corner-controls">
               {showCustomFullscreen && (
                 <button
@@ -434,16 +450,11 @@ export function LecturePlayerPage() {
                   )}
                 </button>
               )}
-
               <span className="lecture-player-drive-brand-blocker" aria-hidden="true">
-                <img
-                  src="/brand/statistics-lover-logo-clean.jpg?v=20261004-5"
-                  alt=""
-                  draggable={false}
-                />
+                <img src="/brand/statistics-lover-logo-clean.jpg?v=20261004-5" alt="" draggable={false}/>
               </span>
             </div>
-          </div>
+          </div>}
         </div>
 
         <div className="lecture-player-meta">
@@ -451,7 +462,7 @@ export function LecturePlayerPage() {
             <strong>{state.enrollment.course.title}</strong>
             <span>{state.enrollment.batch.title}</span>
           </div>
-          <small>Access verified for your enrollment · Google Drive</small>
+          <small>Access verified for your enrollment · {state.action.provider === 'supabase_storage' ? 'Private video · signed link expires in 60 minutes' : 'Google Drive'}</small>
         </div>
       </div>
     </main>

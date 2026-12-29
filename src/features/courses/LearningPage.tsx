@@ -9,6 +9,7 @@ import {
   loadBatchDeliveryActions,
   loadBatchLearningContent,
   loadBatchLearningResources,
+  loadBatchLectureVideoIds,
   type LectureDeliveryAction,
   type StudentLearningResource,
   type StudentSubject,
@@ -20,6 +21,7 @@ type LearningState = {
   deliveryActions: LectureDeliveryAction[]
   resources: StudentLearningResource[]
   attendance: StudentAttendanceRecord[]
+  videoLectureIds: string[]
   error: string | null
   loaded: boolean
 }
@@ -49,7 +51,7 @@ function ResourceLinks({ resources, title = 'Study material' }: { resources: Stu
 export function LearningPage() {
   const { batchId = '' } = useParams()
   const { identity } = useAuth()
-  const [state, setState] = useState<LearningState>({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], error: null, loaded: false })
+  const [state, setState] = useState<LearningState>({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], error: null, loaded: false })
 
   useEffect(() => {
     if (!identity?.userId || !batchId) return
@@ -58,19 +60,20 @@ export function LearningPage() {
       .then(async (enrollments) => {
         const enrollment = enrollments.find((item) => item.batch.id === batchId) ?? null
         if (!enrollment) {
-          if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], error: 'This batch is not assigned to your account.', loaded: true })
+          if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], error: 'This batch is not assigned to your account.', loaded: true })
           return
         }
-        const [subjects, deliveryActions, resources, attendance] = await Promise.all([
+        const [subjects, deliveryActions, resources, attendance, videoLectureIds] = await Promise.all([
           loadBatchLearningContent(batchId),
           loadBatchDeliveryActions(batchId),
           loadBatchLearningResources(batchId),
           loadMyBatchAttendance(batchId),
+          loadBatchLectureVideoIds(batchId),
         ])
-        if (active) setState({ enrollment, subjects, deliveryActions, resources, attendance, error: null, loaded: true })
+        if (active) setState({ enrollment, subjects, deliveryActions, resources, attendance, videoLectureIds, error: null, loaded: true })
       })
       .catch(() => {
-        if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], error: 'We could not load this learning space right now.', loaded: true })
+        if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], error: 'We could not load this learning space right now.', loaded: true })
       })
     return () => { active = false }
   }, [batchId, identity?.userId])
@@ -175,13 +178,16 @@ export function LearningPage() {
                               <span>{humanize(lecture.deliveryMode)}{lecture.durationMinutes ? ` · ${lecture.durationMinutes} min` : ''}</span>
                               {lecture.scheduledAt && <small>{new Date(lecture.scheduledAt).toLocaleString()}</small>}
                               {lecture.description && <div className="learning-lecture-rich-description"><RichContent content={lecture.description}/></div>}
-                              {deliveryActions.length > 0 && <div className="learning-delivery-actions">{deliveryActions.map((action) => action.provider === 'google_drive' && action.actionKind === 'watch' ? (
-                                <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} key={`${action.lectureId}-${action.actionKind}`}>{action.label}</Link>
-                              ) : (
-                                <a className="button button-small" href={action.actionUrl} target="_blank" rel="noreferrer" key={`${action.lectureId}-${action.actionKind}`}>{action.label}</a>
-                              ))}</div>}
+                              {(deliveryActions.length > 0 || state.videoLectureIds.includes(lecture.id)) && <div className="learning-delivery-actions">
+                                {state.videoLectureIds.includes(lecture.id) && <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`}>Watch private video</Link>}
+                                {deliveryActions.filter((action) => !(state.videoLectureIds.includes(lecture.id) && action.provider === 'google_drive' && action.actionKind === 'watch')).map((action) => action.provider === 'google_drive' && action.actionKind === 'watch' ? (
+                                  <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} key={`${action.lectureId}-${action.actionKind}`}>{action.label}</Link>
+                                ) : (
+                                  <a className="button button-small" href={action.actionUrl} target="_blank" rel="noreferrer" key={`${action.lectureId}-${action.actionKind}`}>{action.label}</a>
+                                ))}
+                              </div>}
                               <ResourceLinks resources={lectureResources} title="Lecture resources" />
-                              {deliveryActions.length > 0 && <small className="learning-provider-note">Access verified for your enrollment · {deliveryActions.map((action) => humanize(action.provider)).join(' / ')}</small>}
+                              {(deliveryActions.length > 0 || state.videoLectureIds.includes(lecture.id)) && <small className="learning-provider-note">Access checked for your enrollment · private video links expire after 60 minutes</small>}
                             </div>
                           </article>
                         })}</div>

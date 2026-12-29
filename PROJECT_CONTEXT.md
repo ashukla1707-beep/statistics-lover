@@ -2064,3 +2064,37 @@ The next task is a complete, careful **production branch reconciliation and rele
 - Function definition in Dev contains both `MAX(attempt_number)` allocation and the advisory lock. The unique index remains intact.
 - This fix is on `fix/assessment-practice-reattempt-number` and PR review into `develop` is pending. Production Supabase and production deployment were not touched.
 - Student-facing real-device retry and playback verification is still required after the approved `develop` build is available.
+
+
+## ADMIN TEST ANALYTICS REFINEMENT — DEV VALIDATED (2026-12-29)
+
+- Feature branch: `feature/admin-assessment-analytics-refinement`, PR to `develop` pending.
+- Root causes found in the video review:
+  - The live Dev `private.get_assessment_test_analytics` definition was still the original 0025 version; it did not return the `subjects` array expected by the current dashboard. Source file `database/migrations/0038_batch_subject_analytics.sql` existed in the repository but its migration name was not present in the Dev migration ledger.
+  - Batch unique-student count was derived from the union of each test RPC's recent-50 attempt sample, so it could undercount students in larger batches. It also labelled this sample-derived value as students sampled.
+  - Question accuracy was returned as 0 for questions with no answered responses, conflating "no answers yet" with "everyone answered incorrectly".
+  - Question-analysis rows rendered all full prompts inline and omitted snapshot diagrams, producing an excessively long and difficult-to-scan mobile page.
+  - Grouping question snapshots by randomized question position can split one source question into multiple analytics rows when question shuffling is enabled.
+  - Question-bank source subjects can belong to another batch. In the Dev data, the Final Test question source referenced a subject from the separate `[SANDBOX] Razorpay ₹1 Payment Test` batch; this must not be presented as an IIT JAM batch subject.
+
+### New Development migrations
+- `0059_refine_admin_assessment_analytics.sql` — returns subject data, question visuals/positions, null accuracy for unanswered questions, exact latest-per-student score context, and new exact batch aggregate RPC `get_assessment_batch_analytics(uuid)`.
+- `0060_fix_assessment_analytics_subject_aggregate.sql` — corrects the subject aggregation query shape using a derived aggregate before JSON construction.
+- `0061_group_analytics_by_stable_question.sql` — aggregates across randomized question positions using the stable source-question placement rather than the per-attempt display position.
+- All three migrations are recorded as applied to Development project `wjsudutyvsssfhrdqvbr` only. No Production schema or data was changed.
+
+### Analytics behavior
+- Batch metrics return exact finalized scored attempt count, distinct student count across the full batch, tests with results, scheduled/practice attempt counts, all-attempt average and the average of each student's latest scored attempt per test.
+- Batch category breakdown prefers section subject, then test subject, then a question-bank subject only when its `subjects.batch_id` matches the selected batch. If none matches, it displays `Test · Section` instead of an unrelated source subject.
+- Test analytics returns exact summary counts but keeps the detailed recent-attempt list capped at 50; the UI explicitly labels this as a recent sample. Individual student movement and trend charts are therefore sample-bounded, not a lifetime export.
+- Questions with no answered responses have `accuracy_percentage=null` and display "No answers yet"; answered but all-incorrect questions correctly display 0%.
+- Question type accuracy is weighted by answered responses (`correct / answered`), not an unweighted average of per-question percentages.
+- The question-analysis list is collapsed by default for mobile scanning. Expanding a row renders the complete prompt through `MathContent` with fitted display maths and displays snapshot images/SVG diagrams via `QuestionVisuals`.
+- Question accuracy and response counts combine all scored snapshots for the same source question; a shuffled position no longer creates another question row.
+
+### Development data verification (IIT JAM 2027 Target Batch)
+- Batch overview RPC returned 10 scored attempts, 2 unique students, 4 tests with results; 8 scheduled and 2 practice attempts; all-attempt average 22.33%; latest-per-student-per-test average 27.5%.
+- Batch categories include `Mathematical Statistics` and `Final Test · Section 1`. The latter is intentionally section-classified because the question-origin subject belongs to a different sandbox batch and the test section has no subject assignment.
+- Final Test returned 30 unique source-question analysis entries (not 88 position-split rows); 21 questions had no answered responses and are now labelled accordingly.
+- Public RPCs are SECURITY INVOKER wrappers; execute grants verified for `authenticated` and denied for `anon`. Security Advisor still reports only previously known unrelated commerce/auth warnings.
+- The dashboard has not yet passed a complete CI + Vercel Preview cycle on this feature branch, and no Production release is authorized by this work. Real-device administrator acceptance remains pending.

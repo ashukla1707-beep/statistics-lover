@@ -65,8 +65,8 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
   const [studentSearch,setStudentSearch]=useState('')
   const [filters,setFilters]=useState<AdminAssessmentAnalyticsFilters>({dateFrom:'',dateTo:'',attemptType:'all'})
   const [loading,setLoading]=useState(true)
-  const [dashboardLoading,setDashboardLoading]=useState(false)
-  const [testAnalyticsLoading,setTestAnalyticsLoading]=useState(false)
+  const [dashboardLoading,setDashboardLoading]=useState(true)
+  const [testAnalyticsLoading,setTestAnalyticsLoading]=useState(true)
   const [studentLoading,setStudentLoading]=useState(false)
   const [error,setError]=useState<string|null>(null)
   const [dashboardError,setDashboardError]=useState<string|null>(null)
@@ -75,13 +75,19 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
   async function chooseBatch(id:string,known=batches){
     setBatches(known)
     setBatchId(id)
+    setDashboardLoading(Boolean(id))
+    setDashboardError(null)
+    setTestAnalyticsLoading(Boolean(id))
+    setError(null)
+    setStudentLoading(false)
+    setStudentError(null)
     setTestId('')
     setAnalytics(null)
     setDashboard(null)
     setStudentDetail(null)
     setSelectedStudentId('')
     setStudentSearch('')
-    if(!id){setTests([]);return}
+    if(!id){setTests([]);setDashboardLoading(false);setTestAnalyticsLoading(false);return}
     try{
       const rows=await listManagedTests(id)
       setTests(rows)
@@ -93,6 +99,12 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
     setCourses(known)
     setCourseId(id)
     setBatchId('')
+    setDashboardLoading(false)
+    setDashboardError(null)
+    setTestAnalyticsLoading(false)
+    setError(null)
+    setStudentLoading(false)
+    setStudentError(null)
     setTests([])
     setTestId('')
     setAnalytics(null)
@@ -110,6 +122,7 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
   function chooseTest(id:string){
     setTestId(id)
     setAnalytics(null)
+    setTestAnalyticsLoading(Boolean(id))
     setError(null)
   }
 
@@ -143,8 +156,6 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
   useEffect(()=>{
     if(!batchId)return
     let active=true
-    setDashboardLoading(true)
-    setDashboardError(null)
     void loadAdminAssessmentAnalyticsDashboard(batchId,filters)
       .then(data=>{if(active)setDashboard(data)})
       .catch(e=>{if(active){setDashboard(null);setDashboardError(errorMessage(e))}})
@@ -155,8 +166,6 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
   useEffect(()=>{
     if(!testId)return
     let active=true
-    setTestAnalyticsLoading(true)
-    setError(null)
     void loadAdminAssessmentTestAnalytics(testId,filters)
       .then(data=>{if(active)setAnalytics(data)})
       .catch(e=>{if(active){setAnalytics(null);setError(errorMessage(e))}})
@@ -167,8 +176,6 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
   useEffect(()=>{
     if(!batchId||!selectedStudentId)return
     let active=true
-    setStudentLoading(true)
-    setStudentError(null)
     void loadAdminAssessmentStudentDetail(batchId,selectedStudentId,filters)
       .then(data=>{if(active)setStudentDetail(data)})
       .catch(e=>{if(active){setStudentDetail(null);setStudentError(errorMessage(e))}})
@@ -201,6 +208,15 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
   const studentCount=dashboard?.summary.studentCount??0
 
   function updateFilter<K extends keyof AdminAssessmentAnalyticsFilters>(key:K,value:AdminAssessmentAnalyticsFilters[K]){
+    setDashboard(null)
+    setDashboardLoading(Boolean(batchId))
+    setDashboardError(null)
+    setAnalytics(null)
+    setTestAnalyticsLoading(Boolean(testId))
+    setError(null)
+    setStudentDetail(null)
+    setStudentLoading(Boolean(batchId&&selectedStudentId))
+    setStudentError(null)
     setFilters(current=>({...current,[key]:value}))
   }
   function exportStudents(){if(dashboard)exportStudentRows(dashboard.students)}
@@ -283,7 +299,7 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
             <td>{student.attemptCount}</td><td>{pct(student.averagePercentage)}</td><td>{pct(student.latestPercentage)}</td>
             <td className={student.changePercentagePoints===null?'':student.changePercentagePoints>=0?'is-positive':'is-negative'}>{signedPoints(student.changePercentagePoints)}</td>
             <td><span className={'analytics-status analytics-status-'+student.status}>{student.status==='needs_attention'?'Needs attention':student.status==='declining'?'Declining':'On track'}</span></td>
-            <td><button className="button button-small button-secondary" type="button" onClick={()=>{setSelectedStudentId(student.studentId);setStudentDetail(null)}}>{selectedStudentId===student.studentId?'Selected':'View'}</button></td>
+            <td><button className="button button-small button-secondary" type="button" onClick={()=>{setSelectedStudentId(student.studentId);setStudentDetail(null);setStudentLoading(true);setStudentError(null)}}>{selectedStudentId===student.studentId?'Selected':'View'}</button></td>
           </tr>)}</tbody></table></div>}
         </section>
 
@@ -300,7 +316,7 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
     </>}
 
     {selectedStudentId&&<section className="admin-panel analytics-student-detail">
-      <div className="admin-panel-heading compact"><div><span>Student drill-down</span><h2>{studentDetail?.profile.fullName||'Student details'}</h2><p>{studentDetail?.profile.email||'Filtered attempts and learning breakdown for this batch.'}</p></div><div className="analytics-export-actions"><button className="button button-small button-secondary" type="button" disabled={!studentDetail} onClick={exportStudentDetail}>Export student attempts</button><button className="button button-small button-secondary" type="button" onClick={()=>{setSelectedStudentId('');setStudentDetail(null)}}>Close</button></div></div>
+      <div className="admin-panel-heading compact"><div><span>Student drill-down</span><h2>{studentDetail?.profile.fullName||'Student details'}</h2><p>{studentDetail?.profile.email||'Filtered attempts and learning breakdown for this batch.'}</p></div><div className="analytics-export-actions"><button className="button button-small button-secondary" type="button" disabled={!studentDetail} onClick={exportStudentDetail}>Export student attempts</button><button className="button button-small button-secondary" type="button" onClick={()=>{setSelectedStudentId('');setStudentDetail(null);setStudentLoading(false);setStudentError(null)}}>Close</button></div></div>
       {studentLoading?<p className="admin-empty">Loading student report…</p>:studentError?<div className="admin-alert admin-alert-error">{studentError}</div>:studentDetail&&<>
         <div className="assessment-kpi-grid analytics-student-detail-kpis">
           <article><span>Scored attempts</span><strong>{studentDetail.summary.attemptCount}</strong><small>Within selected filters</small></article>

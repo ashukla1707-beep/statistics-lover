@@ -229,6 +229,12 @@ begin
   if exists(select 1 from public.assessment_question_keys) then raise exception 'student: answer keys visible'; end if;
 
   attempt_id:=public.start_assessment_attempt(current_setting('stage2.schedule')::uuid);
+  if exists(select 1 from public.assessment_attempts) then
+    raise exception 'student: raw attempt table read bypassed staff policy';
+  end if;
+  if exists(select 1 from public.assessment_attempt_questions) then
+    raise exception 'student: raw attempt snapshot read bypassed staff policy';
+  end if;
   payload:=public.get_assessment_attempt_payload(attempt_id);
   if payload::text like '%is_correct%' or payload::text like '%answer_text_key%' or payload::text like '%numeric_answer_key%'
     then raise exception 'student: answer key leaked in active payload'; end if;

@@ -51,4 +51,45 @@ describe('Bulk LaTeX import formats',()=>{
     expect(question.prompt).toBe('Interpret this graph.')
     expect(question.images).toEqual(['https://images.example.org/graph.png'])
   })
+
+
+  it('preserves cases environments inside a standard exam-class question',()=>{
+    const source = [
+      "\\question{Find where \\(f'(\\mu)=\\begin{cases}",
+      "<0, & \\mu<5,\\\\",
+      "=0, & \\mu=5,\\\\",
+      ">0, & \\mu>5.",
+      "\\end{cases}\\).}",
+      "\\begin{choices}",
+      "\\choice{\\(\\mu<5\\)}",
+      "\\correctchoice{\\(\\mu=5\\)}",
+      "\\end{choices}",
+    ].join("\n")
+    const [question]=parsePaper(source,'single_choice')
+    expect(question.prompt).toContain('\\begin{cases}')
+    expect(question.options).toHaveLength(2)
+    expect(question.answer).toBe('B')
+  })
+
+  it('supports unbraced exam-class questions and capitalized CorrectChoice markers',()=>{
+    const source = [
+      "\\begin{questions}",
+      "\\question[3] Find the sign of \\(f'(\\mu)=\\begin{cases}",
+      "<0, & \\mu<5,\\\\",
+      "=0, & \\mu=5,\\\\",
+      ">0, & \\mu>5.",
+      "\\end{cases}\\).",
+      "\\begin{choices}",
+      "\\choice \\(\\mu<5\\)",
+      "\\CorrectChoice \\(\\mu=5\\)",
+      "\\choice \\(\\mu>5\\)",
+      "\\end{choices}",
+      "\\end{questions}",
+    ].join("\n")
+    const [question]=parsePaper(source,'single_choice')
+    expect(question.prompt).toContain('\\begin{cases}')
+    expect(question.options).toEqual(['\\(\\mu<5\\)','\\(\\mu=5\\)','\\(\\mu>5\\)'])
+    expect(question.answer).toBe('B')
+  })
+
 })

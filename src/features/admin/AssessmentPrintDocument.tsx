@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
-import { RichContent } from '../../components/ui/RichContent'
 import { QuestionVisuals } from '../../components/QuestionVisuals'
+import { MathContent } from '../../components/math/MathContent'
 import type { ManagedTest } from './testBuilderService'
 import type { ManagedQuestion } from './questionBankService'
 export type AssessmentPrintMode='paper'|'key'|'solutions'
@@ -22,10 +22,10 @@ export function AssessmentPrintDocument({test,mode,banks,onClose}:{test:ManagedT
    const numericAnswer=extra?.numericAnswer??bank?.numericAnswer
    const tolerance=extra?.numericTolerance??bank?.numericTolerance??0
    return <article className="assessment-print-question" key={placement.id}>
-    <div className="assessment-print-question-heading"><strong>Q{number}.</strong><span><RichContent inline content={prompt}/></span><small>{placement.marks} marks{placement.negativeMarks?' · −'+placement.negativeMarks+' negative':''}</small></div>
+    <div className="assessment-print-question-heading"><strong>Q{number}.</strong><span><MathContent content={prompt}/></span><small>{placement.marks} marks{placement.negativeMarks?' · −'+placement.negativeMarks+' negative':''}</small></div>
     {bank?.visualContent?.length?<QuestionVisuals visuals={bank.visualContent} compact/>:null}
-    {(type==='single_choice'||type==='multiple_choice')&&<ol className="assessment-print-options" type="A">{options.map((option,index)=><li key={index}><RichContent content={option.text}/>{mode!=='paper'&&option.isCorrect&&<strong className="assessment-print-correct"> ✓ Correct</strong>}</li>)}</ol>}
-    {mode!=='paper'&&<div className="assessment-print-answer"><strong>{mode==='key'?'Answer:':'Answer and solution:'}</strong>{type==='numeric'&&<p>{numericAnswer??'Not set'}{tolerance?' (tolerance ±'+tolerance+')':''}</p>}{type==='short_text'&&<p>{answerText||'Not set'}</p>}{(type==='single_choice'||type==='multiple_choice')&&<p>{options.filter(o=>o.isCorrect).map(o=>o.text).join('; ')||'Not set'}</p>}{mode==='solutions'&&explanation&&<div><strong>Explanation</strong><RichContent content={explanation}/></div>}</div>}
+    {(type==='single_choice'||type==='multiple_choice')&&<ol className="assessment-print-options" type="A">{options.map((option,index)=><li key={index}><MathContent content={option.text}/>{mode!=='paper'&&option.isCorrect&&<strong className="assessment-print-correct"> ✓ Correct</strong>}</li>)}</ol>}
+    {mode!=='paper'&&<div className="assessment-print-answer"><strong>{mode==='key'?'Answer:':'Answer and solution:'}</strong>{type==='numeric'&&<p>{numericAnswer??'Not set'}{tolerance?' (tolerance ±'+tolerance+')':''}</p>}{type==='short_text'&&<p><MathContent content={answerText||'Not set'}/></p>}{(type==='single_choice'||type==='multiple_choice')&&<p><MathContent content={options.filter(o=>o.isCorrect).map(o=>o.text).join('; ')||'Not set'}/></p>}{mode==='solutions'&&explanation&&<div><strong>Explanation</strong><MathContent content={explanation}/></div>}</div>}
    </article>
   })}</section>)}
   <footer className="assessment-print-footer">Statistics Lover · {mode==='paper'?'Question paper':mode==='key'?'Answer key':'Solutions'} · {test.title}</footer>

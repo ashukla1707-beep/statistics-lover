@@ -9,7 +9,7 @@ describe('Bulk LaTeX import formats',()=>{
     const [question]=parsePaper(source,'single_choice')
     expect(question.number).toBe(7)
     expect(question.type).toBe('single_choice')
-    expect(question.options).toEqual(['2','4'])
+    expect(question.options).toEqual([{label:'A',text:'2'},{label:'B',text:'4'}])
     expect(question.answer).toBe('B')
     expect(question.explanation).toBe('Half of eight is four.')
   })
@@ -19,6 +19,7 @@ describe('Bulk LaTeX import formats',()=>{
     const [question]=parsePaper(source,'single_choice')
     expect(question.prompt).toContain('\\frac{1}{2}')
     expect(question.options).toHaveLength(3)
+    expect(question.options.map(option=>option.label)).toEqual(['A','B','C'])
     expect(question.answer).toBe('B')
     expect(question.type).toBe('single_choice')
     expect(question.requiresMarkedAnswer).toBe(true)
@@ -51,4 +52,14 @@ describe('Bulk LaTeX import formats',()=>{
     expect(question.prompt).toBe('Interpret this graph.')
     expect(question.images).toEqual(['https://images.example.org/graph.png'])
   })
+  it('preserves explicit option labels rather than assuming their array order',()=>{
+    const source="\\\\Question{12}{mcq}{Pick the correct value.}\\n\\\\Option{C}{First visible option}\\n\\\\Option{A}{Second visible option}\\n\\\\AnswerKey{12}{A}"
+    const [question]=parsePaper(source,'single_choice')
+    expect(question.options).toEqual([
+      {label:'C',text:'First visible option'},
+      {label:'A',text:'Second visible option'},
+    ])
+    expect(question.answer).toBe('A')
+  })
+
 })

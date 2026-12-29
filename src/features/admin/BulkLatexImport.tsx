@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { RichContent } from '../../components/ui/RichContent'
 import { saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
 import '../../styles/bulk-latex-import.css'
@@ -148,8 +148,8 @@ type Props={subjectId:string|null;moduleId:string|null;lectureId:string|null;onS
 export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
  const [open,setOpen]=useState(true),[source,setSource]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const [selectedType,setSelectedType]=useState<ImportType>('single_choice')
- const [savedNumbers,setSavedNumbers]=useState<number[]>([])
- useEffect(()=>{setSavedNumbers([])},[source])
+ const [savedState,setSavedState]=useState<{source:string;numbers:number[]}>({source:'',numbers:[]})
+ const savedNumbers=savedState.source===source?savedState.numbers:[]
  const parsed=useMemo(()=>parsePaper(source,selectedType),[source,selectedType])
  const unsupported=useMemo(()=>unsupportedFeatures(source),[source])
  const invalid=parsed.filter(question=>
@@ -180,7 +180,7 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
     if(question.type==='single_choice'&&options.filter(option=>option.isCorrect).length>1)throw new Error('Question '+question.number+' has multiple correct answers but is marked single-correct.')
     await saveManagedQuestion({id:null,subjectId,moduleId:subjectId?moduleId:null,lectureId:subjectId?lectureId:null,type:question.type,difficulty:'medium',source:'original',sourceLabel:'Bulk LaTeX import',sourceYear:null,prompt:question.prompt+(question.images.length?'\n'+question.images.map(url=>'\\QuestionImage{'+url+'}').join('\n'):''),explanation:question.explanation,marks:1,negativeMarks:0,status:'draft',options,answerText:question.type==='short_text'?question.answer??'':'',numericAnswer:question.type==='numeric'&&question.answer!==null?Number(question.answer):null,numericTolerance:0})
     completed.add(question.number)
-    setSavedNumbers([...completed])
+    setSavedState({source,numbers:[...completed]})
    }
    setMessage('Saved all '+parsed.length+' questions as drafts.')
    await onSaved()

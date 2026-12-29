@@ -42,3 +42,85 @@
   .batch-subject-panel .assessment-type-grid article{min-width:0}
   .batch-test-alerts>article{padding:13px 14px}
 }
+
+
+/* Admin Test Analytics — filtered academic intelligence */
+.analytics-filter-panel{overflow:hidden}
+.analytics-filter-panel>.admin-panel-heading{padding:18px 20px 8px}
+.analytics-filter-panel>.assessment-analytics-note{padding:0 20px 16px}
+.analytics-filter-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:12px;align-items:end;padding:12px 20px 14px}
+.analytics-filter-controls .form-field,.analytics-student-toolbar .form-field{display:grid;gap:6px;min-width:0}
+.analytics-filter-controls input,.analytics-filter-controls select,.analytics-student-toolbar input{width:100%;min-height:43px;padding:0 11px;border:1px solid rgba(10,37,79,.16);border-radius:10px;background:#fff;font:inherit;color:var(--navy-950)}
+.analytics-reset-button{min-height:43px;white-space:nowrap}
+.analytics-export-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.analytics-admin-kpis{margin-top:12px}
+.analytics-admin-kpis article:last-child strong{color:var(--magenta-700)}
+.analytics-admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.analytics-score-distribution,.analytics-batch-trend,.analytics-student-overview,.analytics-test-comparison,.analytics-student-detail{min-width:0;overflow:hidden}
+.analytics-score-distribution>.admin-panel-heading,.analytics-batch-trend>.admin-panel-heading,.analytics-student-overview>.admin-panel-heading,.analytics-test-comparison>.admin-panel-heading,.analytics-student-detail>.admin-panel-heading{padding:18px 20px}
+.analytics-distribution-list{display:grid;gap:13px;padding:14px 20px 18px}
+.analytics-distribution-row{display:grid;grid-template-columns:90px minmax(0,1fr) 32px;align-items:center;gap:10px;color:var(--navy-900);font-size:.78rem}
+.analytics-distribution-row>strong{text-align:right;color:var(--navy-950);font-variant-numeric:tabular-nums}
+.analytics-distribution-track,.analytics-detail-progress{height:9px;border-radius:99px;background:#edf0f4;overflow:hidden}
+.analytics-distribution-track i,.analytics-detail-progress i{display:block;height:100%;border-radius:99px;background:var(--magenta-600)}
+.analytics-category-panel{overflow:hidden}
+.analytics-category-panel>.admin-panel-heading{padding:18px 20px 0}
+.analytics-category-panel>.assessment-analytics-note{padding-top:2px}
+.analytics-student-toolbar{display:flex;align-items:end;justify-content:space-between;gap:16px;padding:8px 20px 14px}
+.analytics-student-toolbar .form-field{width:min(100%,390px)}
+.analytics-student-toolbar>span{padding-bottom:11px;color:var(--muted);font-size:.76rem;white-space:nowrap}
+.analytics-admin-table-wrap{width:100%;overflow-x:auto}
+.analytics-admin-table{width:100%;border-collapse:collapse;min-width:800px;font-size:.78rem}
+.analytics-admin-table th{padding:11px 13px;background:#f7f8fa;text-align:left;color:var(--muted);font-size:.67rem;font-weight:900;text-transform:uppercase;white-space:nowrap}
+.analytics-admin-table td{padding:12px 13px;border-top:1px solid var(--line);color:var(--navy-900);vertical-align:middle}
+.analytics-admin-table td>strong,.analytics-admin-table td>small{display:block}
+.analytics-admin-table td>strong{color:var(--navy-950);font-size:.8rem}
+.analytics-admin-table td>small{margin-top:3px;color:var(--muted);font-size:.69rem;overflow-wrap:anywhere}
+.analytics-admin-table tbody tr.is-selected{background:#fff7fb}
+.analytics-admin-table td.is-positive{color:#176b39;font-weight:850}
+.analytics-admin-table td.is-negative{color:#a52a36;font-weight:850}
+.analytics-admin-table td:last-child{text-align:right}
+.analytics-status{display:inline-flex;align-items:center;padding:5px 8px;border-radius:999px;font-size:.66rem;font-weight:850;white-space:nowrap}
+.analytics-status-needs_attention{background:#fff0ed;color:#a52a36}
+.analytics-status-declining{background:#fff7e8;color:#845400}
+.analytics-status-on_track{background:#eaf7ef;color:#176b39}
+.analytics-test-comparison .assessment-analytics-note{padding-top:8px}
+.analytics-student-detail{scroll-margin-top:20px}
+.analytics-student-detail-kpis{padding:0 20px 16px}
+.analytics-student-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding:4px 20px 18px}
+.analytics-student-detail-grid>div{min-width:0}
+.analytics-student-detail-grid h3{margin:0 0 12px;color:var(--navy-950);font-size:.93rem}
+.analytics-detail-category-list,.analytics-detail-attempt-list{display:grid;gap:8px}
+.analytics-detail-category-list article,.analytics-detail-attempt-list article{display:grid;gap:7px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.analytics-detail-category-list article>div:first-child{display:grid;gap:3px}
+.analytics-detail-category-list article>div:first-child span{color:var(--muted);font-size:.64rem;font-weight:850;text-transform:uppercase}
+.analytics-detail-category-list article>div:first-child strong{color:var(--navy-950);font-size:.78rem}
+.analytics-detail-category-list article>b{color:var(--magenta-700);font-size:.86rem}
+.analytics-detail-category-list article>small,.analytics-detail-attempt-list small{color:var(--muted);font-size:.69rem}
+.analytics-detail-attempt-list article{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.analytics-detail-attempt-list article>div{display:grid;gap:4px;min-width:0}
+.analytics-detail-attempt-list article>div>strong{color:var(--navy-950);font-size:.78rem}
+.analytics-detail-attempt-list article>div:last-child{text-align:right;white-space:nowrap}
+.analytics-detail-attempt-list article>div:last-child span{color:var(--magenta-700);font-size:.8rem;font-weight:850}
+.analytics-detail-progress{height:6px}
+.analytics-selected-test-heading{margin-bottom:12px}
+.analytics-selected-test-heading .admin-panel-heading{padding:16px 20px}
+@media(max-width:900px){
+  .analytics-filter-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .analytics-admin-grid{grid-template-columns:1fr}
+}
+@media(max-width:650px){
+  .analytics-filter-controls{grid-template-columns:1fr;padding:10px 14px 14px}
+  .analytics-filter-panel>.admin-panel-heading,.analytics-score-distribution>.admin-panel-heading,.analytics-batch-trend>.admin-panel-heading,.analytics-student-overview>.admin-panel-heading,.analytics-test-comparison>.admin-panel-heading,.analytics-student-detail>.admin-panel-heading{padding:15px 14px}
+  .analytics-export-actions{width:100%}
+  .analytics-export-actions .button{flex:1}
+  .batch-analytics-overview>.admin-panel-heading{display:grid;gap:10px}
+  .analytics-student-toolbar{display:grid;gap:6px;padding:8px 14px 12px}
+  .analytics-student-toolbar .form-field{width:100%}
+  .analytics-student-toolbar>span{padding:0}
+  .analytics-distribution-list{padding:12px 14px}
+  .analytics-student-detail-grid{grid-template-columns:1fr;padding:4px 14px 16px}
+  .analytics-student-detail-kpis{padding:0 14px 14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .analytics-detail-attempt-list article{align-items:flex-start}
+  .analytics-admin-table{min-width:760px}
+}

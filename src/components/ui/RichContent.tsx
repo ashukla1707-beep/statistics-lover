@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { MathContent } from '../math/MathContent'
 import 'katex/dist/katex.min.css'
-import './rich-content.css'
+import '../../styles/rich-content.css'
 
 interface RichContentProps {
   content: string | null | undefined

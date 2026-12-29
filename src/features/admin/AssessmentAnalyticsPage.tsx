@@ -141,7 +141,7 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
   },[])
 
   useEffect(()=>{
-    if(!batchId){setDashboard(null);return}
+    if(!batchId)return
     let active=true
     setDashboardLoading(true)
     setDashboardError(null)
@@ -150,10 +150,10 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
       .catch(e=>{if(active){setDashboard(null);setDashboardError(errorMessage(e))}})
       .finally(()=>{if(active)setDashboardLoading(false)})
     return()=>{active=false}
-  },[batchId,filters.dateFrom,filters.dateTo,filters.attemptType])
+  },[batchId,filters])
 
   useEffect(()=>{
-    if(!testId){setAnalytics(null);return}
+    if(!testId)return
     let active=true
     setTestAnalyticsLoading(true)
     setError(null)
@@ -162,10 +162,10 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
       .catch(e=>{if(active){setAnalytics(null);setError(errorMessage(e))}})
       .finally(()=>{if(active)setTestAnalyticsLoading(false)})
     return()=>{active=false}
-  },[testId,filters.dateFrom,filters.dateTo,filters.attemptType])
+  },[testId,filters])
 
   useEffect(()=>{
-    if(!batchId||!selectedStudentId){setStudentDetail(null);return}
+    if(!batchId||!selectedStudentId)return
     let active=true
     setStudentLoading(true)
     setStudentError(null)
@@ -174,7 +174,7 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
       .catch(e=>{if(active){setStudentDetail(null);setStudentError(errorMessage(e))}})
       .finally(()=>{if(active)setStudentLoading(false)})
     return()=>{active=false}
-  },[batchId,selectedStudentId,filters.dateFrom,filters.dateTo,filters.attemptType])
+  },[batchId,selectedStudentId,filters])
 
   const selectedTest=tests.find(test=>test.id===testId)??null
   const visibleStudents=useMemo(()=>{
@@ -283,7 +283,7 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
             <td>{student.attemptCount}</td><td>{pct(student.averagePercentage)}</td><td>{pct(student.latestPercentage)}</td>
             <td className={student.changePercentagePoints===null?'':student.changePercentagePoints>=0?'is-positive':'is-negative'}>{signedPoints(student.changePercentagePoints)}</td>
             <td><span className={'analytics-status analytics-status-'+student.status}>{student.status==='needs_attention'?'Needs attention':student.status==='declining'?'Declining':'On track'}</span></td>
-            <td><button className="button button-small button-secondary" type="button" onClick={()=>setSelectedStudentId(student.studentId)}>{selectedStudentId===student.studentId?'Selected':'View'}</button></td>
+            <td><button className="button button-small button-secondary" type="button" onClick={()=>{setSelectedStudentId(student.studentId);setStudentDetail(null)}}>{selectedStudentId===student.studentId?'Selected':'View'}</button></td>
           </tr>)}</tbody></table></div>}
         </section>
 

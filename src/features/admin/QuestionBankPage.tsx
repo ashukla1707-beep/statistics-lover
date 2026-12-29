@@ -3,17 +3,20 @@ import { BackLink } from '../../components/ui/BackLink'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
-import { MathContent } from '../../components/math/MathContent'
+import { RichContent } from '../../components/ui/RichContent'
+import { RichContentPreview } from '../../components/ui/RichContentPreview'
+import { QuestionVisuals } from '../../components/QuestionVisuals'
+import { requireSupabase } from '../../services/supabase/client'
 import { BulkLatexImport } from './BulkLatexImport'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import { listManagedLectures, listManagedModules, listManagedSubjects, type ManagedLecture, type ManagedModule, type ManagedSubject } from './contentAdminService'
-import { deleteManagedQuestion, listManagedQuestions, saveManagedQuestion, type AssessmentDifficulty, type AssessmentQuestionSource, type AssessmentQuestionStatus, type AssessmentQuestionType, type ManagedQuestion } from './questionBankService'
+import { deleteManagedQuestion, listManagedQuestions, saveManagedQuestion, type AssessmentDifficulty, type AssessmentQuestionSource, type AssessmentQuestionStatus, type AssessmentQuestionType, type ManagedQuestion, type QuestionVisual } from './questionBankService'
 
 type OptionDraft={text:string;isCorrect:boolean}
 type FormState={
   id:string|null;subjectId:string|null;moduleId:string|null;lectureId:string|null;type:AssessmentQuestionType;difficulty:AssessmentDifficulty
   source:AssessmentQuestionSource;sourceLabel:string;sourceYear:string;prompt:string;explanation:string;marks:string;negativeMarks:string
-  status:AssessmentQuestionStatus;options:OptionDraft[];answerText:string;numericAnswer:string;numericTolerance:string
+  status:AssessmentQuestionStatus;options:OptionDraft[];answerText:string;numericAnswer:string;numericTolerance:string;visualContent:QuestionVisual[];visualSvgDraft:string
 }
 const types:AssessmentQuestionType[]=['single_choice','multiple_choice','numeric','short_text']
 const difficulties:AssessmentDifficulty[]=['easy','medium','hard']
@@ -23,13 +26,13 @@ const errorMessage=(e:unknown)=>e instanceof Error?e.message:'Something went wro
 
 function blankForm(subjectId:string|null,moduleId:string|null,lectureId:string|null):FormState{
   return{id:null,subjectId,moduleId,lectureId,type:'single_choice',difficulty:'medium',source:'original',sourceLabel:'',sourceYear:'',prompt:'',explanation:'',marks:'1',negativeMarks:'0',status:'draft',
-    options:[{text:'',isCorrect:true},{text:'',isCorrect:false},{text:'',isCorrect:false},{text:'',isCorrect:false}],answerText:'',numericAnswer:'',numericTolerance:'0'}
+    options:[{text:'',isCorrect:true},{text:'',isCorrect:false},{text:'',isCorrect:false},{text:'',isCorrect:false}],answerText:'',numericAnswer:'',numericTolerance:'0',visualContent:[],visualSvgDraft:''}
 }
 function fromQuestion(q:ManagedQuestion):FormState{
   return{id:q.id,subjectId:q.subjectId,moduleId:q.moduleId,lectureId:q.lectureId,type:q.type,difficulty:q.difficulty,source:q.source,
     sourceLabel:q.sourceLabel??'',sourceYear:q.sourceYear?.toString()??'',prompt:q.prompt,explanation:q.explanation??'',marks:q.marks.toString(),
     negativeMarks:q.negativeMarks.toString(),status:q.status,options:q.options.length?q.options.map((o)=>({text:o.text,isCorrect:o.isCorrect})):[{text:'',isCorrect:true},{text:'',isCorrect:false}],
-    answerText:q.answerText,numericAnswer:q.numericAnswer?.toString()??'',numericTolerance:q.numericTolerance.toString()}
+    answerText:q.answerText,numericAnswer:q.numericAnswer?.toString()??'',numericTolerance:q.numericTolerance.toString(),visualContent:q.visualContent??[],visualSvgDraft:''}
 }
 
 
@@ -125,6 +128,27 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
     })
   }
 
+  async function uploadQuestionImage(file:File){
+    if(!form)return
+    const userId=identity?.userId
+    if(!userId)throw new Error('Sign in again before attaching question images.')
+    const allowed:Record<string,string>={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif'}
+    const extension=allowed[file.type]
+    if(!extension)throw new Error('Choose a PNG, JPEG, WebP or GIF image.')
+    if(file.size>10*1024*1024)throw new Error('Question image must be 10 MB or smaller.')
+    const path=`${userId}/${crypto.randomUUID()}.${extension}`
+    const {error:uploadError}=await requireSupabase().storage.from('question-visuals').upload(path,file,{contentType:file.type,upsert:false})
+    if(uploadError)throw uploadError
+    setForm(current=>current?({...current,visualContent:[...current.visualContent,{kind:'image',source:`storage://${path}`,alt:file.name.split('.').slice(0,-1).join('.')||'Question illustration'}]}):current)
+  }
+
+  function addInlineSvg(){
+    if(!form)return
+    const source=form.visualSvgDraft.trim()
+    if(source.length>200000||!source.toLowerCase().startsWith('<svg')||!source.toLowerCase().endsWith('</svg>')){setError('Enter one complete SVG diagram (maximum 200 KB).');return}
+    setForm(current=>current?({...current,visualContent:[...current.visualContent,{kind:'svg',source}],visualSvgDraft:''}):current)
+  }
+
   async function save(e:FormEvent){
     e.preventDefault();if(!form)return
     setSaving(true);setError(null);setNotice(null)
@@ -132,7 +156,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
       const options=form.options.map((o,index)=>({text:o.text.trim(),position:index,isCorrect:o.isCorrect})).filter((o)=>o.text)
       await saveManagedQuestion({id:form.id,subjectId:form.subjectId||null,moduleId:form.subjectId?form.moduleId:null,lectureId:form.lectureId,type:form.type,difficulty:form.difficulty,source:form.source,
         sourceLabel:form.sourceLabel,sourceYear:form.sourceYear?Number(form.sourceYear):null,prompt:form.prompt,explanation:form.explanation,marks:Number(form.marks),negativeMarks:Number(form.negativeMarks),
-        status:form.status,options,answerText:form.answerText,numericAnswer:form.numericAnswer===''?null:Number(form.numericAnswer),numericTolerance:Number(form.numericTolerance||0)})
+        status:form.status,options,answerText:form.answerText,numericAnswer:form.numericAnswer===''?null:Number(form.numericAnswer),numericTolerance:Number(form.numericTolerance||0),visualContent:form.visualContent})
       await refresh(form.subjectId||undefined);setForm(null);setNotice('Question saved and answer shape validated.')
     }catch(e){setError(errorMessage(e))}finally{setSaving(false)}
   }
@@ -156,12 +180,12 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
       <CollectionToolbar query={questionQuery} onQueryChange={setQuestionQuery} placeholder="Search question, explanation or PYQ source" shown={visible.length} total={questions.length}/>
 
       {!visible.length&&<p className="admin-empty">No matching questions yet. Create a question here; it will remain available even if its original course or batch is removed.</p>}
-      <div className="question-bank-list">{questionPager.pageItems.map((q)=><article className="question-bank-row" key={q.id}><div><div className="question-tags"><span>{humanize(q.type)}</span><span>{humanize(q.difficulty)}</span><span>{q.source==='pyq'?`PYQ ${q.sourceYear??''}`:'Original'}</span><span>{q.marks} mark{q.marks===1?'':'s'}</span></div><strong><MathContent content={q.prompt}/></strong>
-          {(q.type==='single_choice'||q.type==='multiple_choice')&&q.options.length>0&&<ol className="question-bank-options" type="A">{q.options.map((option)=><li key={option.id}><MathContent content={option.text}/>{option.isCorrect&&<span className="question-bank-correct-answer"> · Correct answer</span>}</li>)}</ol>}
+      <div className="question-bank-list">{questionPager.pageItems.map((q)=><article className="question-bank-row" key={q.id}><div><div className="question-tags"><span>{humanize(q.type)}</span><span>{humanize(q.difficulty)}</span><span>{q.source==='pyq'?`PYQ ${q.sourceYear??''}`:'Original'}</span><span>{q.marks} mark{q.marks===1?'':'s'}</span></div><div className="question-bank-prompt"><RichContent content={q.prompt}/></div><QuestionVisuals visuals={q.visualContent??[]} compact/>
+          {(q.type==='single_choice'||q.type==='multiple_choice')&&q.options.length>0&&<ol className="question-bank-options" type="A">{q.options.map((option)=><li key={option.id}><RichContent content={option.text}/>{option.isCorrect&&<span className="question-bank-correct-answer"> · Correct answer</span>}</li>)}</ol>}
           {(q.type==='single_choice'||q.type==='multiple_choice')&&q.options.length===0&&<small className="question-bank-options-empty">No options saved for this question.</small>}
-          {q.type==='numeric'&&q.numericAnswer!==null&&<small className="question-bank-answer"><strong>Correct answer:</strong> <MathContent content={String(q.numericAnswer)}/>{q.numericTolerance>0?` (±${q.numericTolerance})`:''}</small>}
-          {q.type==='short_text'&&q.answerText&&<div className="question-bank-answer"><strong>Expected answer:</strong> <MathContent content={q.answerText}/></div>}
-          {q.explanation&&<div className="question-bank-explanation"><strong>Explanation:</strong> <MathContent content={q.explanation}/></div>}
+          {q.type==='numeric'&&q.numericAnswer!==null&&<small className="question-bank-answer"><strong>Correct answer:</strong> {q.numericAnswer}{q.numericTolerance>0?` (±${q.numericTolerance})`:''}</small>}
+          {q.type==='short_text'&&q.answerText&&<div className="question-bank-answer"><strong>Expected answer:</strong> <RichContent content={q.answerText}/></div>}
+          {q.explanation&&<div className="question-bank-explanation"><strong>Explanation:</strong> <RichContent content={q.explanation}/></div>}
           <small>{humanize(q.status)}{q.negativeMarks>0?` · -${q.negativeMarks} negative`:''}</small><small className="question-origin">Source: {[q.originCourseTitle,q.originBatchTitle,q.originSubjectTitle,q.originModuleTitle,q.originLectureTitle].filter(Boolean).join(' · ')||'Independent question library'}</small></div><div className="lecture-admin-actions"><button className="admin-text-button" onClick={()=>{setError(null);setNotice(`Editing question ${q.id.slice(0,8)}. Editor opened below.`);setForm(fromQuestion(q))}}>Edit</button>{canDelete&&<button className="admin-danger-button" disabled={saving} onClick={()=>void remove(q)}>Delete</button>}</div></article>)}</div>
       <CollectionPager page={questionPager.page} totalPages={questionPager.totalPages} pageSize={questionPager.pageSize} totalItems={visible.length} onPageChange={questionPager.setPage} onPageSizeChange={questionPager.setPageSize}/>
     </section>
@@ -176,8 +200,9 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
         <label className="form-field"><span>Marks</span><input type="number" min="0.01" step="0.01" value={form.marks} onChange={(e)=>setForm((x)=>x&&({...x,marks:e.target.value}))}/></label>
         <label className="form-field"><span>Negative marks</span><input type="number" min="0" step="0.01" value={form.negativeMarks} onChange={(e)=>setForm((x)=>x&&({...x,negativeMarks:e.target.value}))}/></label>
         <label className="form-field admin-field-wide"><span>Question (LaTeX supported)</span><textarea required rows={5} maxLength={10000} value={form.prompt} onChange={(e)=>setForm((x)=>x&&({...x,prompt:e.target.value}))}/><small>Wrap inline mathematics in $...$ and display equations in $...$. You can also use \(...\) and \[...\].</small></label>
-        <div className="math-preview admin-field-wide"><span className="math-preview-label">Question preview</span><MathContent content={form.prompt||"Your question preview will appear here."}/></div>
-        <label className="form-field admin-field-wide"><span>Explanation</span><textarea rows={4} maxLength={12000} value={form.explanation} onChange={(e)=>setForm((x)=>x&&({...x,explanation:e.target.value}))}/></label>
+        <div className="math-preview admin-field-wide"><span className="math-preview-label">Question preview</span><RichContent content={form.prompt||"Your question preview will appear here."}/></div>
+        <label className="form-field admin-field-wide"><span>Explanation</span><textarea rows={4} maxLength={12000} value={form.explanation} onChange={(e)=>setForm((x)=>x&&({...x,explanation:e.target.value}))}/><RichContentPreview content={form.explanation}/></label>
+        <div className="question-visual-editor admin-field-wide"><label className="form-field"><span>Attach question image (PNG, JPEG, WebP or GIF · max 10 MB)</span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e)=>{const input=e.currentTarget;const file=input.files?.[0];input.value='';if(file)void uploadQuestionImage(file).catch((cause)=>setError(errorMessage(cause)))}}/></label><label className="form-field"><span>SVG diagram source</span><textarea rows={4} maxLength={200000} value={form.visualSvgDraft} onChange={(e)=>setForm((x)=>x&&({...x,visualSvgDraft:e.target.value}))} placeholder="Paste a complete SVG diagram"/></label><div className="admin-form-actions"><button type="button" className="button button-small button-secondary" onClick={addInlineSvg} disabled={!form.visualSvgDraft.trim()}>Add SVG diagram</button></div>{form.visualContent.length>0&&<div className="question-visual-editor-preview"><strong>Attached visuals ({form.visualContent.length})</strong><QuestionVisuals visuals={form.visualContent} compact/></div>}</div>
       </div>
       {(form.type==='single_choice'||form.type==='multiple_choice')&&<div className="question-options-editor"><div className="admin-form-subheading"><strong>Answer options</strong><button type="button" className="admin-text-button" onClick={()=>setForm((x)=>x&&({...x,options:[...x.options,{text:'',isCorrect:false}]}))}>+ Add option</button></div>{form.options.map((option,index)=><div className="question-option-draft" key={index}><label><input type={form.type==='single_choice'?'radio':'checkbox'} name={form.type==='single_choice'?'correct-option':undefined} checked={option.isCorrect} onChange={(e)=>setOption(index,{isCorrect:e.target.checked})}/><span>Correct</span></label><input required value={option.text} placeholder={`Option ${index+1}`} onChange={(e)=>setOption(index,{text:e.target.value})}/>{form.options.length>2&&<button type="button" className="admin-danger-button" onClick={()=>setForm((x)=>x&&({...x,options:x.options.filter((_,i)=>i!==index)}))}>Remove</button>}</div>)}</div>}
       {form.type==='numeric'&&<div className="admin-form-grid"><label className="form-field"><span>Correct numeric answer</span><input required type="number" step="any" value={form.numericAnswer} onChange={(e)=>setForm((x)=>x&&({...x,numericAnswer:e.target.value}))}/></label><label className="form-field"><span>Allowed tolerance ±</span><input type="number" min="0" step="any" value={form.numericTolerance} onChange={(e)=>setForm((x)=>x&&({...x,numericTolerance:e.target.value}))}/></label></div>}

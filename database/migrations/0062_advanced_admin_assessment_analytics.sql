@@ -112,6 +112,49 @@ begin
       dense_rank() over(order by average_percentage desc) as rank
     from test_aggregate
   ),
+  category_source as (
+    select
+      coalesce(section_subject.id,test_subject.id,snapshot_subject.id) as subject_id,
+      coalesce(section_subject.title,test_subject.title,snapshot_subject.title) as subject_title,
+      t.id as test_id,
+      t.title as test_title,
+      aq.section_title,
+      aq.section_position,
+      aq.source_question_id,
+      aq.id as attempt_question_id,
+      aq.was_answered,
+      aq.is_correct,
+      aq.awarded_score,
+      aq.marks
+    from public.assessment_attempt_questions aq
+    join scored scoped_attempt on scoped_attempt.attempt_id=aq.attempt_id
+    join public.assessment_tests t on t.id=scoped_attempt.test_id
+    left join public.assessment_test_sections section
+      on section.test_id=t.id and section.position=aq.section_position
+    left join public.subjects section_subject
+      on section_subject.id=section.subject_id and section_subject.batch_id=target_batch
+    left join public.subjects test_subject
+      on test_subject.id=t.subject_id and test_subject.batch_id=target_batch
+    left join public.subjects snapshot_subject
+      on snapshot_subject.id=aq.subject_id and snapshot_subject.batch_id=target_batch
+  ),
+  categories as (
+    select
+      case when subject_id is not null then 'subject' else 'section' end as category_type,
+      coalesce(subject_id::text,test_id::text||':'||section_position::text) as category_id,
+      coalesce(subject_title,test_title||' · '||coalesce(section_title,'General section')) as category_title,
+      count(distinct coalesce(source_question_id::text,'inline:'||md5(section_position::text||':'||attempt_question_id::text))) as questions,
+      count(*) as responses,
+      count(*) filter(where was_answered) as answered,
+      count(*) filter(where is_correct) as correct,
+      sum(coalesce(awarded_score,0)) as score,
+      sum(marks) as max_score
+    from category_source
+    group by
+      case when subject_id is not null then 'subject' else 'section' end,
+      coalesce(subject_id::text,test_id::text||':'||section_position::text),
+      coalesce(subject_title,test_title||' · '||coalesce(section_title,'General section'))
+  ),
   summary as (
     select
       count(*) as attempt_count,
@@ -165,6 +208,22 @@ begin
         from scored
         group by date_trunc('month',completed_at at time zone 'Asia/Kolkata')::date
       ) months
+    ),'[]'::jsonb),
+    'categories',coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'category_id',category_id,
+        'category_type',category_type,
+        'category_title',category_title,
+        'questions',questions,
+        'responses',responses,
+        'answered',answered,
+        'correct',correct,
+        'accuracy_percentage',case when answered>0 then round((correct::numeric/answered)*100,2) else null end,
+        'score',score,
+        'max_score',max_score,
+        'score_percentage',case when max_score>0 then round((score/max_score)*100,2) else null end
+      ) order by category_type,category_title)
+      from categories
     ),'[]'::jsonb),
     'test_comparison',coalesce((
       select jsonb_agg(jsonb_build_object(

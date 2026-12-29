@@ -20,7 +20,7 @@
 .assessment-question-stage{max-width:900px;min-width:0;padding:clamp(16px,2.2vw,26px)}
 .assessment-question-meta{display:flex;justify-content:space-between;gap:12px;margin-bottom:14px;color:#64748b;font-size:12px}
 .assessment-question-lead{display:flex;align-items:flex-start;gap:6px;min-width:0;margin:0 0 18px;font-size:clamp(16px,1.55vw,20px);font-weight:600;line-height:1.8}
-.assessment-question-number{flex:0 0 auto;color:#315fba;font-weight:750;white-space:nowrap}
+.assessment-question-number{flex:0 0 auto;color:var(--magenta-700);font-weight:750;white-space:nowrap}
 .assessment-question-prompt-content{display:block;flex:1 1 0;min-width:0;font-size:inherit;font-weight:inherit;line-height:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
 .assessment-question-prompt-content .math-content-text{white-space:pre-wrap}
 .assessment-question-prompt-content .math-content-display-fit{margin:.9rem 0;padding:.2rem 0}

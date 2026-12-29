@@ -74,14 +74,15 @@
 .student-practice-closed-date{margin:0;color:#8791a0;font-size:11px;line-height:1.5}
 .student-practice-card-meta{display:flex;flex-wrap:wrap;gap:8px 16px;margin:15px 0;padding:11px 0;border-top:1px solid #edf0f4;border-bottom:1px solid #edf0f4;color:#7d8796;font-size:10px}
 .student-practice-card-meta strong{color:#233653}
-.student-practice-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
-.student-practice-card-actions .button{flex:1 1 125px;text-align:center}
+.student-practice-card-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:auto;min-width:0}
+.student-practice-card-actions .button{width:100%;min-width:0;min-height:48px;padding-inline:12px;text-align:center;white-space:normal}
+.student-practice-card-actions:has(>.button:only-child){grid-template-columns:minmax(0,1fr)}
 .student-practice-empty{display:flex;flex-direction:column;align-items:center;padding:27px 18px;border:1px dashed #dce2eb;border-radius:14px;background:#fafbfe;text-align:center}
 .student-practice-empty-icon{display:grid;place-items:center;width:38px;height:38px;margin-bottom:10px;border-radius:50%;background:#fff0f6;color:#b51c5b;font-size:22px}
 .student-practice-empty strong{color:#182b4b;font-size:14px}
 .student-practice-empty p{max-width:390px;margin:6px 0 0;color:#8791a0;font-size:12px;line-height:1.5}
 @media(max-width:700px){.performance-section-grid,.student-practice-grid{grid-template-columns:1fr}.student-practice-heading-row{align-items:center}}
-@media(max-width:480px){.performance-paper-section-card,.student-practice-card{padding:14px}.performance-paper-section-metrics{gap:5px}.performance-paper-section-metrics strong{font-size:12px}.student-practice-card-actions{flex-direction:column}.student-practice-card-actions .button{width:100%}}
+@media(max-width:480px){.performance-paper-section-card,.student-practice-card{padding:14px}.performance-paper-section-metrics{gap:5px}.performance-paper-section-metrics strong{font-size:12px}.student-practice-card-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.student-practice-card-actions .button{min-height:48px;padding-inline:8px;font-size:clamp(11px,3vw,13px)}.student-practice-card-actions:has(>.button:only-child){grid-template-columns:minmax(0,1fr)}}
 
 /* Performance page hierarchy: compact headings and a balanced five-card summary. */
 .performance-overview-grid{grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}

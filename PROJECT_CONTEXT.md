@@ -1912,3 +1912,36 @@ This is the owner's latest confirmed workflow and supersedes the earlier 2026-12
 - GitHub Quality now runs `npm run test -- --reporter=dot` between typecheck and lint/build. This suite is required on PRs to `develop` and `main`.
 - PR #72 Quality passed (typecheck, SVG unit tests, lint, build); post-merge Quality workflow #827 passed. Vercel READY preview for develop commit `7f2ac0bc590ac735d21684eacfac15132d2bc323`: `https://statistics-lover-bpsixtfi7-statistics-lover.vercel.app`.
 - This work is on `develop` only. No production deployment was made. Physical visual review of representative generated diagrams remains part of owner acceptance testing.
+
+
+## ACADEMIC FOUNDATION + ADMIN BRANCH INTEGRATION AUDIT — ALREADY IN DEVELOP (2026-12-29)
+
+The following feature branches were audited against `develop` at `aed01ea1bc397d687f0259d3c82e9a1dbcdb6690`:
+
+- `feature/academic-content-hierarchy` — head `100506475f1f64106d21cf3fc09ccfca6345d5b6`
+- `feature/academic-enrollment-foundation` — head `e28ca7decd85f6eaae5c92ddeba476101b1e4c59`
+- `feature/admin-academic-management` — head `9b63ef1e438011768cb112563fe54e71317be8a9`
+- `feature/admin-student-enrollments` — head `e562e2ecfda9f0d87b8f90eb8b8963449de5fc05`
+
+### Database / migration verification
+- Academic enrollment foundation migrations `0004_academic_enrollment_foundation.sql`, `0005_academic_enrollment_access_hardening.sql`, and `0006_subject_module_lecture_foundation.sql` have identical Git blob SHAs on all four feature branches and current `develop`.
+- The connected Supabase Dev project `wjsudutyvsssfhrdqvbr` (`Statistics Lover Dev`) already records the corresponding migrations as applied: `academic_enrollment_foundation`, `academic_enrollment_access_hardening`, and `subject_module_lecture_foundation`.
+- No migration was needed or applied during this integration audit. No production database was touched.
+
+### Application code verification
+- `courseService.ts`, `AcademicManagementPage.tsx`, `academicAdminService.ts`, `ContentManagementPage.tsx`, `enrollmentAdminService.ts`, and the three foundation migration files are already present in `develop`; several key files are byte-for-byte identical to the feature-branch versions.
+- `StudentEnrollmentsPage.tsx` on `develop` is newer than the old feature branch: it uses the shared collection pagination/toolbar controls. Do not replace it with the older page implementation.
+- `contentAdminService.ts` on `develop` contains later additions (including `listAllManagedSubjects`) absent from the old hierarchy branch.
+- `learningService.ts` on `develop` has since gained student learning resources and protected lecture-delivery actions; the old branch version lacks these capabilities.
+- `LearningPage.tsx`, `DashboardPage.tsx`, `Header.tsx`, and `App.tsx` have been further developed on `develop`; the old branch versions must not be copied over. Current routes and admin workspaces are already integrated.
+- The academic-management and student-enrollment pages are registered in the current app and available via the current navigation and route structure.
+
+### Integration decision
+- All useful foundation, academic-management, content-hierarchy, and student-enrollment functionality represented by these branches is already integrated or superseded by newer `develop` implementations.
+- The old branch heads are substantially behind current `develop`; merging them wholesale would regress pagination, learning resources, delivery actions, dashboard behavior, navigation, and current lazy-loaded routes.
+- These branches are therefore marked **audited / already integrated or superseded**, not merged as old histories. Keep remote branches until normal branch-cleanup review; do not delete them automatically.
+- No application-code changes, patch work, database changes, or production deployment were made for this audit.
+
+### Verification source
+- GitHub branch/blob comparisons against `develop` at the commit above.
+- Supabase Dev migration history checked on 2026-12-29 and included the three academic foundation migration names.

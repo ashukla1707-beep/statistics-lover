@@ -235,7 +235,7 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
 
   return <section className="admin-page assessment-analytics-page"><div className="container admin-shell">
     {teacherMode?<div className="teacher-mode-nav"><BackLink to="/teacher">Teacher workspace</BackLink><span>Assignment-scoped analytics</span></div>:<AdminSubnav active="analytics"/>}
-    <header className="admin-page-heading"><div><span className="eyebrow">Assessment intelligence</span><h1>Admin Test Analytics</h1><p>Monitor batch performance, identify students who need support, compare tests and inspect individual progress.</p></div></header>
+    <header className="admin-page-heading"><div><span className="eyebrow">Assessment intelligence</span><h1>{teacherMode?'Teacher Test Analytics':'Admin Test Analytics'}</h1><p>Monitor batch performance, identify students who need support, compare tests and inspect individual progress.</p></div></header>
     {error&&<div className="admin-alert admin-alert-error">{error}</div>}
     <div className="assessment-analytics-context">
       <label className="form-field"><span>Course</span><select value={courseId} disabled={loading||!courses.length} onChange={event=>void chooseCourse(event.target.value)}>{courses.map(course=><option key={course.id} value={course.id}>{course.title}</option>)}</select></label>

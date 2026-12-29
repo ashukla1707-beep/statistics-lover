@@ -1823,14 +1823,16 @@ This is the owner's latest confirmed workflow and supersedes the earlier 2026-12
   - Verified against live Supabase: student receipt/order reads are owner-restricted by RLS; receipt creation remains in the verified-payment finalization function. No new migration or broader RLS grant was introduced.
   - GitHub Quality passed and the exact PR Vercel Preview was READY. The post-merge `develop` Vercel Preview for `ce61ba6...` is READY.
 - Older receipt PRs #59 and #65 were closed as superseded by PR #64. Their code was not merged directly.
+
+- PR #66 (`feat: restore private topic insights on develop`) merged on 2026-12-29 as commit `bb48b681b48e9cd0e3b895ba0b3d0b86ec0bd136`. It restores release-aware chapter/topic accuracy, personalized study-focus guidance, and latest-test ranking within the newer expanded student performance page, preserving section analytics, current batch ranking, practice tests and attempt history. Live `get_my_assessment_insights` RPC is security-definer, checks active-user and batch access, filters to the signed-in student's released attempts, and returns aggregate rank without peer identities. GitHub Quality and exact `develop` Vercel Preview both passed; preview deployment `dpl_2wdvfSc4GqZH82CkrmWSrvZuTc5J` is READY.
 - `main` was not changed and no production deployment or production database migration was performed.
 
 ### Current verified branch/deployment checkpoint
-- Current `develop` head: `ce61ba6455048738611abfb0f12a614491e06520`.
+- Current `develop` head: `537014f052bd0f317c50ba2e95a4452cf965554c`.
 - Current `main` head at this checkpoint: `a432fb11eb5aa7145dc7cb3fc64defa8843ef667`.
-- Exact `develop` Vercel Preview deployment: `dpl_2ToZAL4D2yNSqMmM2w6JxQ3MfUNd`, READY, source commit `ce61ba6...`, alias `statistics-lover-git-develop-statistics-lover.vercel.app`.
-- GitHub Quality on `develop` merge commit `ce61ba6...` passed (typecheck, lint, build).
-- This is a preview only (`target=null)); it does not represent a production deployment.
+- Exact `develop` Vercel Preview deployment: `dpl_HkmegtjRkvRqZ9KbCfUEcAMRNAPr`, READY, source commit `537014f...`, alias `statistics-lover-git-develop-statistics-lover.vercel.app`.
+- GitHub Quality on `develop` documentation commit `537014f...` passed (typecheck, lint, build).
+- This is a preview only (`target=null`); it does not represent a production deployment.
 - The compare between `main` and `develop` is heavily divergent: `develop` has 662 commits not in `main`, `main` has 51 commits not in `develop`, with 175 files in the compare diff. Do not create/merge a production release PR until the full release diff and the 51 main-only commits have been reviewed. Do not merge `main` wholesale into `develop` or merge `develop` wholesale into `main` without this review.
 
 ### Remaining feature-branch audit decisions

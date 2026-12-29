@@ -92,42 +92,106 @@ export async function setManualAssessmentResultsReleased(scheduleId:string,relea
 export interface StudentAssessmentAttemptSummary {
   id: string
   scheduleId: string
+  testTitle: string
   status: 'in_progress' | 'submitted' | 'expired'
   isPractice: boolean
   submittedAt: string | null
+  createdAt: string
+  attemptNumber: number
   score: number | null
   maxScore: number | null
+  resultReleased: boolean
 }
 
-type StudentAttemptRow = {
+export interface StudentAssessmentSectionSummary {
+  sectionTitle: string
+  questions: number
+  answered: number
+  correct: number
+  score: number
+  maxScore: number
+  accuracyPercentage: number
+  scorePercentage: number
+}
+
+type StudentActivityAttemptRow = {
   id: string
   schedule_id: string
+  test_title: string
   status: StudentAssessmentAttemptSummary['status']
   is_practice: boolean
   submitted_at: string | null
+  created_at: string
+  attempt_number: number | string
   score: number | string | null
   max_score: number | string | null
+  result_released: boolean
+}
+
+type StudentActivitySectionRow = {
+  section_title: string
+  questions: number | string
+  answered: number | string
+  correct: number | string
+  score: number | string
+  max_score: number | string
+  accuracy_percentage: number | string | null
+  score_percentage: number | string | null
+}
+
+type StudentActivityPayload = {
+  attempts?: StudentActivityAttemptRow[]
+  sections?: StudentActivitySectionRow[]
+}
+
+export interface StudentAssessmentActivity {
+  attempts: StudentAssessmentAttemptSummary[]
+  sections: StudentAssessmentSectionSummary[]
+}
+
+/**
+ * Reads only the signed-in student's own batch activity through a guarded RPC.
+ * Attempt snapshot tables intentionally remain staff-readable only because
+ * they contain answer keys and correctness data.
+ */
+export async function loadMyAssessmentActivity(batchId: string): Promise<StudentAssessmentActivity> {
+  if (!batchId) return { attempts: [], sections: [] }
+  const { data, error } = await requireSupabase().rpc('get_my_assessment_activity', {
+    target_batch: batchId,
+  })
+  if (error) throw error
+
+  const payload = (data ?? {}) as StudentActivityPayload
+  return {
+    attempts: (payload.attempts ?? []).map((row) => ({
+      id: row.id,
+      scheduleId: row.schedule_id,
+      testTitle: row.test_title,
+      status: row.status,
+      isPractice: row.is_practice,
+      submittedAt: row.submitted_at,
+      createdAt: row.created_at,
+      attemptNumber: Number(row.attempt_number),
+      score: row.score === null ? null : Number(row.score),
+      maxScore: row.max_score === null ? null : Number(row.max_score),
+      resultReleased: row.result_released === true,
+    })),
+    sections: (payload.sections ?? []).map((row) => ({
+      sectionTitle: row.section_title || 'General',
+      questions: Number(row.questions ?? 0),
+      answered: Number(row.answered ?? 0),
+      correct: Number(row.correct ?? 0),
+      score: Number(row.score ?? 0),
+      maxScore: Number(row.max_score ?? 0),
+      accuracyPercentage: Number(row.accuracy_percentage ?? 0),
+      scorePercentage: Number(row.score_percentage ?? 0),
+    })),
+  }
 }
 
 export async function loadStudentAssessmentAttempts(
-  enrollmentIds: string[],
-  scheduleIds: string[],
+  batchId: string,
 ): Promise<StudentAssessmentAttemptSummary[]> {
-  if (!enrollmentIds.length || !scheduleIds.length) return []
-  const { data, error } = await requireSupabase()
-    .from('assessment_attempts')
-    .select('id,schedule_id,status,is_practice,submitted_at,score,max_score')
-    .in('enrollment_id', enrollmentIds)
-    .in('schedule_id', scheduleIds)
-    .order('created_at', { ascending: false })
-  if (error) throw error
-  return ((data ?? []) as StudentAttemptRow[]).map((row) => ({
-    id: row.id,
-    scheduleId: row.schedule_id,
-    status: row.status,
-    isPractice: row.is_practice,
-    submittedAt: row.submitted_at,
-    score: row.score === null ? null : Number(row.score),
-    maxScore: row.max_score === null ? null : Number(row.max_score),
-  }))
+  const activity = await loadMyAssessmentActivity(batchId)
+  return activity.attempts
 }

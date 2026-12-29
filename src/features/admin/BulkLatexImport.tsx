@@ -54,8 +54,7 @@ function parseExamClassPaper(input:string,fallback:ImportType):Parsed[]{
  const source=stripComments(input)
  const questionPattern=/\\question\b\s*/g
  const parsed:Parsed[]=[]
- let match:RegExpExecArray|null
- while((match=questionPattern.exec(source))){
+ while(questionPattern.exec(source)){
   const promptGroup=readGroup(source,questionPattern.lastIndex)
   if(!promptGroup)continue
   let cursor=promptGroup.end

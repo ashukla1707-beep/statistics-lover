@@ -123,7 +123,48 @@ with s as (
 )
 select set_config('stage2.schedule',(select id::text from s),true);
 
-insert into public.in_app_notifications(user_id,kind,title,body,available_at)
+-- Batch-wide test with a subjectless section and a test-only question.
+with t as (
+  insert into public.assessment_tests(batch_id,scope,subject_id,title,status,duration_minutes,max_attempts)
+  values(current_setting('stage2.batch')::uuid,'batch',null,'Stage 2 Subjectless Test','published',15,1)
+  returning id
+)
+select set_config('stage2.subjectless_test',(select id::text from t),true);
+with s as (
+  insert into public.assessment_test_sections(test_id,subject_id,title,position)
+  values(current_setting('stage2.subjectless_test')::uuid,null,'General Section',0)
+  returning id
+)
+select set_config('stage2.subjectless_section',(select id::text from s),true);
+insert into public.assessment_test_questions(section_id,question_id,test_only_question,position,marks,negative_marks)
+values(
+  current_setting('stage2.subjectless_section')::uuid,
+  null,
+  jsonb_build_object(
+    'question_type','single_choice',
+    'prompt','Stage 2 test-only question: choose four.',
+    'explanation','The answer is four.',
+    'options',jsonb_build_array(
+      jsonb_build_object('text','4','position',0,'is_correct',true),
+      jsonb_build_object('text','5','position',1,'is_correct',false)
+    ),
+    'answer_text',null,
+    'numeric_answer',null,
+    'numeric_tolerance',0,
+    'visual_content',jsonb_build_array(
+      jsonb_build_object('kind','svg','source','<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0 L10 10"/></svg>')
+    )
+  ),
+  0,1,0
+);
+with s as (
+  insert into public.assessment_test_schedules(test_id,title,opens_at,closes_at,audience,result_policy,is_active)
+  values(current_setting('stage2.subjectless_test')::uuid,'Stage 2 Subjectless Schedule',now()-interval '1 minute',now()+interval '1 day','batch','immediate',true)
+  returning id
+)
+select set_config('stage2.subjectless_schedule',(select id::text from s),true);
+
+insert into public.in_app_notifications(user_id,kind,title,body,available_at)(user_id,kind,title,body,available_at)
 values(current_setting('stage2.student')::uuid,'stage2','Stage 2 Own Notification','Visible',now()-interval '1 minute'),
       (current_setting('stage2.student')::uuid,'stage2','Stage 2 Future Notification','Future',now()+interval '1 day');
 select set_config('stage2.own_notification',(select id::text from public.in_app_notifications
@@ -147,7 +188,7 @@ declare
   future_l uuid:=current_setting('stage2.future_lecture')::uuid;
   released_a uuid:=current_setting('stage2.released_assignment')::uuid;
   future_a uuid:=current_setting('stage2.future_assignment')::uuid;
-  attempt_id uuid; qid uuid; oid uuid; payload jsonb; submission_id uuid; order_id uuid;
+  attempt_id uuid; subjectless_attempt uuid; qid uuid; oid uuid; payload jsonb; activity jsonb; submission_id uuid; order_id uuid;
 begin
   if not private.has_batch_access(b) then raise exception 'student: enrolled batch denied'; end if;
   if private.has_batch_access(other_b) then raise exception 'student: unauthorized batch granted'; end if;
@@ -209,8 +250,42 @@ begin
   if not exists(select 1 from public.commerce_orders where id=order_id and student_id=auth.uid()) then raise exception 'student: own order hidden'; end if;
   if exists(select 1 from public.commerce_orders where student_id<>auth.uid()) then raise exception 'student: other order visible'; end if;
 
+  subjectless_attempt:=public.start_assessment_attempt(current_setting('stage2.subjectless_schedule')::uuid);
+  payload:=public.get_assessment_attempt_payload(subjectless_attempt);
+  if payload#>>'{sections,0,questions,0,prompt}'<>'Stage 2 test-only question: choose four.' then
+    raise exception 'student: subjectless test-only snapshot missing';
+  end if;
+  if payload#>>'{sections,0,questions,0,visual_content,0,kind}'<>'svg' then
+    raise exception 'student: test-only visual snapshot missing';
+  end if;
+  if payload::text like '%is_correct%' or payload::text like '%answer_text_key%' then
+    raise exception 'student: test-only answer key leaked in active payload';
+  end if;
+  qid:=(payload->'sections'->0->'questions'->0->>'id')::uuid;
+  oid:=(payload->'sections'->0->'questions'->0->'options'->0->>'id')::uuid;
+  perform public.save_assessment_attempt_answer(qid,array[oid],null,null);
+  perform public.submit_assessment_attempt(subjectless_attempt);
+  payload:=public.get_assessment_attempt_result(subjectless_attempt);
+  if not coalesce((payload->>'released')::boolean,false) then
+    raise exception 'student: immediate subjectless result was not released';
+  end if;
+  if payload#>>'{questions,0,explanation}'<>'The answer is four.' then
+    raise exception 'student: test-only explanation snapshot missing';
+  end if;
+
+  activity:=public.get_my_assessment_activity(b);
+  if not exists(
+    select 1 from jsonb_array_elements(activity->'attempts') item
+    where item->>'id'=subjectless_attempt::text and coalesce((item->>'result_released')::boolean,false)
+  ) then raise exception 'student: own released subjectless attempt missing from activity'; end if;
+  if not exists(
+    select 1 from jsonb_array_elements(activity->'sections') item
+    where item->>'section_title'='General Section' and (item->>'questions')::integer=1
+  ) then raise exception 'student: subjectless section analytics missing'; end if;
+
+  perform set_config('stage2.subjectless_attempt',subjectless_attempt::text,true);
   perform set_config('stage2.attempt',attempt_id::text,true);
-end $$;
+end $;
 
 reset role;
 update public.assessment_test_schedules set manual_results_released=true where id=current_setting('stage2.schedule')::uuid;
@@ -227,5 +302,25 @@ begin
 end $$;
 
 reset role;
+
+do $
+declare
+  snapshot_subject uuid;
+  snapshot_source text;
+  snapshot_visuals jsonb;
+begin
+  select aq.subject_id,aq.source_kind,aq.visual_content
+    into snapshot_subject,snapshot_source,snapshot_visuals
+  from public.assessment_attempt_questions aq
+  where aq.attempt_id=current_setting('stage2.subjectless_attempt')::uuid
+  order by aq.section_position,aq.question_position
+  limit 1;
+  if snapshot_subject is not null then raise exception 'subjectless test-only snapshot should retain a null subject'; end if;
+  if snapshot_source<>'test_only' then raise exception 'test-only source kind was not retained'; end if;
+  if jsonb_typeof(snapshot_visuals)<>'array' or jsonb_array_length(snapshot_visuals)<>1 then
+    raise exception 'test-only visual snapshot was not persisted';
+  end if;
+end $;
+
 rollback;
 select 'PASS: Stage 2 student end-to-end rollback acceptance' as result;

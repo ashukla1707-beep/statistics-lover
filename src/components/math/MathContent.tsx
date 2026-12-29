@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import { InlineSvgDiagram } from './InlineSvgDiagram'
@@ -72,9 +72,50 @@ function renderTextFormatting(value:string,keyPrefix='math-text'):ReactNode[]{
  return nodes.length?nodes:[value]
 }
 
-export function MathContent({content,className}:{content:string|null|undefined;className?:string}){
+
+export function calculateMathFitScale(availableWidth:number,naturalWidth:number):number{
+ if(!Number.isFinite(availableWidth)||!Number.isFinite(naturalWidth)||availableWidth<=0||naturalWidth<=0)return 1
+ return Math.min(1,availableWidth/naturalWidth)
+}
+
+function FittedDisplayMath({html}:{html:string}){
+ const frameRef=useRef<HTMLSpanElement>(null)
+ const contentRef=useRef<HTMLSpanElement>(null)
+ const [fit,setFit]=useState({scale:1,height:0})
+
+ useLayoutEffect(()=>{
+  const frame=frameRef.current
+  const content=contentRef.current
+  if(!frame||!content)return
+
+  const measure=()=>{
+   const availableWidth=frame.clientWidth
+   const naturalWidth=content.scrollWidth
+   const naturalHeight=content.scrollHeight
+   if(!availableWidth||!naturalWidth||!naturalHeight)return
+   const scale=calculateMathFitScale(availableWidth,naturalWidth)
+   const height=Math.ceil(naturalHeight*scale)
+   setFit(current=>current.scale===scale&&current.height===height?current:{scale,height})
+  }
+
+  measure()
+  if(typeof ResizeObserver==='undefined'){
+   window.addEventListener('resize',measure)
+   return()=>window.removeEventListener('resize',measure)
+  }
+  const observer=new ResizeObserver(measure)
+  observer.observe(frame)
+  return()=>observer.disconnect()
+ },[html])
+
+ return <span ref={frameRef} className="math-content-display-fit" style={fit.height?{height:fit.height}:undefined}>
+  <span ref={contentRef} className="math-content-display-fit-inner" style={{transform:`scale(${fit.scale})`}} dangerouslySetInnerHTML={{__html:html}}/>
+ </span>
+}
+
+export function MathContent({content,className,fitDisplayMath=false}:{content:string|null|undefined;className?:string;fitDisplayMath?:boolean}){
  const parts=useMemo(()=>splitContent(content??''),[content])
  return <span className={['math-content',className].filter(Boolean).join(' ')}>
-  {parts.map((part,index)=>part.kind==='text'?<span className="math-content-text" key={index}>{renderTextFormatting(part.value,'math-text-'+index)}</span>:part.kind==='svg'?<InlineSvgDiagram source={part.value} key={index}/>:part.kind==='image'?<img className="math-content-image" key={index} src={part.value} alt={part.alt??'Question figure'} loading="lazy"/>:<span className={part.display?'math-content-display':'math-content-inline'} key={index} dangerouslySetInnerHTML={{__html:katex.renderToString(part.value,{displayMode:Boolean(part.display),throwOnError:false,strict:'warn',trust:false,output:'htmlAndMathml',maxExpand:1000,maxSize:10})}} />)}
+  {parts.map((part,index)=>part.kind==='text'?<span className="math-content-text" key={index}>{renderTextFormatting(part.value,'math-text-'+index)}</span>:part.kind==='svg'?<InlineSvgDiagram source={part.value} key={index}/>:part.kind==='image'?<img className="math-content-image" key={index} src={part.value} alt={part.alt??'Question figure'} loading="lazy"/>:part.display&&fitDisplayMath?<FittedDisplayMath html={katex.renderToString(part.value,{displayMode:true,throwOnError:false,strict:'warn',trust:false,output:'htmlAndMathml',maxExpand:1000,maxSize:10})} key={index}/>:<span className={part.display?'math-content-display':'math-content-inline'} key={index} dangerouslySetInnerHTML={{__html:katex.renderToString(part.value,{displayMode:Boolean(part.display),throwOnError:false,strict:'warn',trust:false,output:'htmlAndMathml',maxExpand:1000,maxSize:10})}} />)}
  </span>
 }

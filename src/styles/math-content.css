@@ -9,3 +9,7 @@
 .math-content-svg{display:block;max-width:100%;overflow:hidden;margin:.75rem auto}
 .math-content-svg svg{display:block;width:auto;max-width:100%;height:auto;max-height:520px;margin-inline:auto}
 .math-content-svg-warning{display:block;font-size:.85rem;padding:.5rem;border:1px solid var(--border-color,#d8dce3);border-radius:.5rem}
+
+.math-content-display-fit{display:flex;align-items:flex-start;justify-content:center;width:100%;max-width:100%;overflow:hidden}
+.math-content-display-fit-inner{display:inline-block;width:max-content;max-width:none;flex:0 0 auto;white-space:nowrap;transform-origin:top center}
+.math-content-display-fit-inner>.katex-display{margin:.35rem 0;text-align:center}

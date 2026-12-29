@@ -4,7 +4,7 @@ import { ScoreTrendChart } from '../../components/charts/ScoreTrendChart'
 import { MathContent } from '../../components/math/MathContent'
 import { QuestionVisuals } from '../../components/QuestionVisuals'
 import '../../styles/score-trend-chart.css'
-import { listManagedBatches,listManagedCourses,type ManagedBatch,type ManagedCourse } from './academicAdminService'
+import { listManagedBatches,listManagedCourses,type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
 import '../../styles/assessment-analytics.css'
 import {

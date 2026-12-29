@@ -1945,3 +1945,35 @@ The following feature branches were audited against `develop` at `aed01ea1bc397d
 ### Verification source
 - GitHub branch/blob comparisons against `develop` at the commit above.
 - Supabase Dev migration history checked on 2026-12-29 and included the three academic foundation migration names.
+
+
+## PROTECTED LECTURE DELIVERY + DRIVE ARCHIVE / STREAM BRANCH AUDIT (2026-12-29)
+
+Audited branches against `develop` at `75fbc51cfc295f755cec05cde89c4112071fd20c`:
+
+- `feature/protected-lecture-delivery` — head `e2303c9a214f385a577594e2dac492b5e0abbd64`
+- `feature/drive-archive-stream-delivery` — head `1fb9b0eb4a22c44db97ed3b2e1d962dd8b050c0c`
+- `feature/automatic-stream-upload` — head `f66497dbccbcbf438a4002a8ec62d55372822027`
+
+### Protected lecture delivery — already integrated and further evolved
+- Migrations `0007_protected_lecture_delivery.sql` and `0008_delivery_rpc_security_hardening.sql` are present with identical Git blob SHAs on current `develop` and the historical delivery branches.
+- Provider-link validation and Google Drive preview normalization are in current `develop` as migrations `0009` and `0010`. The delivery-source creator index is maintained as migration `0042` to avoid the old duplicate numeric-prefix sequence.
+- Current routes exist for `/admin/delivery`, `/teacher/delivery`, and `/learn/:batchId/lecture/:lectureId`. The delivery editor supports teacher mode and time-window controls. The current learning service loads student delivery actions through `get_batch_delivery_actions`.
+- Current `develop` versions of the delivery admin page/service, provider validation, learning page/service, and lecture player are newer than the historical feature branch versions. Keep the current implementations; do not copy older files over them.
+- Supabase Dev project `wjsudutyvsssfhrdqvbr`: `lecture_delivery_sources` exists with RLS enabled and seven staff/teacher policies. `private.get_batch_delivery_actions(uuid)` is SECURITY DEFINER in the non-exposed `private` schema; its public wrapper is SECURITY INVOKER. The authenticated role can execute the public RPC; anon cannot. The RPC verifies batch enrollment and publication/release windows before returning delivery actions.
+- Supabase Security Advisor returned no lecture-delivery-specific finding. Current warnings are unrelated existing public commerce RPC grants and leaked-password protection.
+
+### Drive archive + automatic Stream upload — intentionally reverted
+- Historical migrations `0011_drive_archive_stream_delivery.sql` and `0012_stream_upload_pipeline.sql` were applied in the development project, then migration `0013_revert_pr36_pr37.sql` deliberately dropped both `public.lecture_recording_archives` and `public.lecture_stream_assets`. The rollback comment records that no Stream assets or Cloudflare delivery rows existed at rollback time and that the original Drive source remains in `lecture_delivery_sources`.
+- Direct schema verification on 2026-12-29 confirms `lecture_delivery_sources` exists, while `lecture_recording_archives` and `lecture_stream_assets` do not.
+- The old `feature/drive-archive-stream-delivery` adds a separate staff-only Drive archive table and splits the student playback source to Cloudflare Stream. This is not part of the active database schema.
+- The old `feature/automatic-stream-upload` adds `worker/index.ts`, `streamUploadService.ts`, `streamPlaybackService.ts`, Cloudflare Stream bindings, a Cloudflare Worker API, Stream upload tracking, resumable TUS uploads and signed playback-token generation. These files are absent from current `develop`.
+- The old automatic upload design requires a Cloudflare Worker deployment plus `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_STREAM_API_TOKEN` Worker secrets for large resumable uploads. It is not a Vercel-compatible implementation and conflicts with the owner's current Vercel-only frontend/release route. Do not reintroduce the Worker, Stream table, or archive table as a routine branch merge.
+- No archive/Stream schema migration or Worker code was applied by this audit. No Cloudflare Worker was deployed or configured.
+
+### Decision / next work
+- Mark `feature/protected-lecture-delivery` as **already integrated / superseded by newer develop code**.
+- Mark `feature/drive-archive-stream-delivery` and `feature/automatic-stream-upload` as **deferred / reverted**, not ready to merge. Keep their remote branches for historical reference; do not delete them automatically.
+- Current Vercel delivery path remains Google Drive preview / HTTPS external provider actions behind the enrollment-authorized RPC. The existing manual Cloudflare Stream provider option is not equivalent to the reverted automatic signed-upload/playback workflow; do not promise automated upload or signed playback is active.
+- Any future recording archive + automated video upload work must first be designed as a Vercel-compatible server-side integration, including private object storage, staff authorization, safe upload initiation, processing state, short-lived student playback authorization, RLS, secret management, cleanup/retention and migration plan. Obtain explicit architecture approval before creating new storage resources, paid Cloudflare Stream resources, or new backend infrastructure.
+- This audit made no application-code changes, no database changes, and no production deployment.

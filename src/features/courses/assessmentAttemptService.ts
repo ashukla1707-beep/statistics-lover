@@ -26,7 +26,7 @@ export async function saveAssessmentAnswer(input:{questionId:string;selectedOpti
 export async function submitAssessmentAttempt(attemptId:string){
   const {data,error}=await requireSupabase().rpc('submit_assessment_attempt',{target_attempt:attemptId})
   if(error)throw error
-  return data as {attempt_id:string;status:string;score:number;max_score:number}
+  return data as {attempt_id:string;status:string;score:number|null;max_score:number|null}
 }
 export async function loadAssessmentResult(attemptId:string):Promise<AssessmentAttemptResult>{
   const {data,error}=await requireSupabase().rpc('get_assessment_attempt_result',{target_attempt:attemptId})

@@ -2108,3 +2108,10 @@ The next task is a complete, careful **production branch reconciliation and rele
 - Vercel did **not** produce a deployment for the exact merged `develop` commit. The Vercel create-deployment API returned HTTP 402 `api-deployments-free-per-day`: more than 100 deployments in the daily free quota, retry window 24 hours. A subsequent lookup for the exact `develop` SHA returned no deployment record. Do not link the older preview deployments as if they contain this analytics change.
 - Once the Vercel quota window permits a new preview, create/verify a preview for the latest `develop` SHA and run admin mobile acceptance checks. This is not permission for a production deployment.
 - Production Git branch remains at `a432fb11eb5aa7145dc7cb3fc64defa8843ef667`; no Production database or deployment changes were made for PR #86.
+
+
+### Vercel preview recovery update (2026-12-29)
+- Although the explicit Vercel create-deployment API request for the analytics feature commit was blocked by the daily free-deployment quota, the Git-connected Vercel integration later built the latest `develop` commit `30a80e20475228717408085289e7b5dab5d7e10e`.
+- Deployment `dpl_5VG8vXwYtEqJXGmSmDJBNrmFgcea` reached **READY** at `https://statistics-lover-hf4iarpc4-statistics-lover.vercel.app`. This commit includes the merged analytics code plus the project-context update; it is a valid preview of the current `develop` tree.
+- GitHub Quality #865 passed TypeScript, SVG unit tests, lint and build. The Workers Builds check for analytics merge commit also passed.
+- Production `main` remains `a432fb11eb5aa7145dc7cb3fc64defa8843ef667`; no Production deploy or database migration was performed.

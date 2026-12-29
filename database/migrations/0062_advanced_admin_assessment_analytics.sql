@@ -372,7 +372,7 @@ begin
   ),
   question_data as (
     select
-      coalesce(q.source_question_id::text,'inline:'||md5(q.section_position::text||':'||q.question_position::text||':'||q.prompt)) as question_id,
+      coalesce(q.source_question_id::text,'inline:'||md5(coalesce(q.section_title,'')||':'||q.prompt||':'||q.question_type::text)) as question_id,
       q.section_title,
       min(q.section_position) as section_position,
       min(q.question_position) as question_position,
@@ -386,10 +386,7 @@ begin
       max(q.marks) as marks
     from public.assessment_attempt_questions q
     join scoped s on s.id=q.attempt_id
-    group by q.source_question_id,
-      case when q.source_question_id is null then q.section_position end,
-      case when q.source_question_id is null then q.question_position end,
-      q.section_title,q.prompt,q.visual_content,q.question_type
+    group by q.source_question_id,q.section_title,q.prompt,q.visual_content,q.question_type
   )
   select jsonb_build_object(
     'summary',jsonb_build_object(

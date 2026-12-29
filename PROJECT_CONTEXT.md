@@ -2037,3 +2037,30 @@ The next task is a complete, careful **production branch reconciliation and rele
 - Quality and Vercel Preview pass on the exact release candidate.
 - A focused release PR, release notes, migration plan and rollback plan are ready for owner review.
 - Production remains untouched until explicit approval.
+
+
+## STUDENT TEST REATTEMPT FAILURE — ROOT CAUSE FIXED IN DEV (2026-12-29)
+
+### Reported issue
+- In the IIT JAM 2027 Target Batch, the student could open the other two closed tests for practice reattempts but got a generic "Test unavailable / Something went wrong" screen for `Pr` and `test 2`.
+- The four schedule records in the screenshot were matched to the connected Statistics Lover Dev database by titles and exact open/close times.
+
+### Root cause
+- `assessment_attempts_schedule_enrollment_number_key` is a unique index on `(schedule_id,enrollment_id,attempt_number)`.
+- Migration `0045_keep_latest_two_practice_attempts.sql` correctly retains only the newest two practice-attempt rows for each student/schedule, deleting older rows and leaving gaps in the attempt-number sequence.
+- The old `private.start_assessment_practice_attempt` used `COUNT(*) + 1` to allocate the next `attempt_number`. For the student's `Pr` attempts, the retained sequence was #4 and #6 (with #5 already pruned); for `test 2`, the retained practice sequence was #4 and #5 while older rows had been pruned. Counting remaining rows caused the next attempt number to collide with the unique index.
+- The other two tests happened not to have a numbering gap that collided, explaining the different behavior in the same learning space.
+
+### Fix
+- Added migration `0058_fix_assessment_practice_reattempt_numbering.sql`.
+- Allocates the next number from `COALESCE(MAX(attempt_number),0)+1`, never from the retained-row count.
+- Acquires a transaction-level advisory lock keyed by schedule + enrollment before checking/reusing/creating practice attempts, preventing simultaneous taps from racing the next number.
+- Keeps existing active-attempt resume behavior and the latest-two-practice retention policy. No existing attempts, scores, answer snapshots or schedule records are reset or deleted by this migration.
+
+### Development verification
+- Migration ledger name: `fix_assessment_practice_reattempt_numbering`; applied only to Supabase Dev project `wjsudutyvsssfhrdqvbr`.
+- Ran the real public practice-start RPC for both failing schedules in rollback-only PL/pgSQL subtransactions using the matching student identity. Both calls completed successfully; the deliberate sentinel exception rolled back all test-created attempts and snapshots.
+- Post-probe verification confirmed the retained records are unchanged: `Pr` remains at 3 retained attempt rows / highest attempt #6; `test 2` remains at 4 retained rows / highest attempt #5. No test attempt was added by the probe.
+- Function definition in Dev contains both `MAX(attempt_number)` allocation and the advisory lock. The unique index remains intact.
+- This fix is on `fix/assessment-practice-reattempt-number` and PR review into `develop` is pending. Production Supabase and production deployment were not touched.
+- Student-facing real-device retry and playback verification is still required after the approved `develop` build is available.

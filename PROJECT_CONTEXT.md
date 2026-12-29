@@ -2098,3 +2098,13 @@ The next task is a complete, careful **production branch reconciliation and rele
 - Final Test returned 30 unique source-question analysis entries (not 88 position-split rows); 21 questions had no answered responses and are now labelled accordingly.
 - Public RPCs are SECURITY INVOKER wrappers; execute grants verified for `authenticated` and denied for `anon`. Security Advisor still reports only previously known unrelated commerce/auth warnings.
 - The dashboard has not yet passed a complete CI + Vercel Preview cycle on this feature branch, and no Production release is authorized by this work. Real-device administrator acceptance remains pending.
+
+
+## ADMIN ASSESSMENT ANALYTICS REFINEMENT — MERGED / VERCEL PREVIEW QUOTA BLOCKER (2026-12-29)
+
+- PR #86 `feat: refine admin assessment analytics` was merged into `develop` at `f7433effecfa62d5a913e6298df84d5b792a6051`.
+- Post-merge GitHub Quality run #864 passed all stages: TypeScript, SVG unit tests, lint and production build. The repository's Workers Builds check also passed.
+- Supabase Dev project `wjsudutyvsssfhrdqvbr` has migrations `0059_refine_admin_assessment_analytics`, `0060_fix_assessment_analytics_subject_aggregate` and `0061_group_analytics_by_stable_question` applied and verified.
+- Vercel did **not** produce a deployment for the exact merged `develop` commit. The Vercel create-deployment API returned HTTP 402 `api-deployments-free-per-day`: more than 100 deployments in the daily free quota, retry window 24 hours. A subsequent lookup for the exact `develop` SHA returned no deployment record. Do not link the older preview deployments as if they contain this analytics change.
+- Once the Vercel quota window permits a new preview, create/verify a preview for the latest `develop` SHA and run admin mobile acceptance checks. This is not permission for a production deployment.
+- Production Git branch remains at `a432fb11eb5aa7145dc7cb3fc64defa8843ef667`; no Production database or deployment changes were made for PR #86.

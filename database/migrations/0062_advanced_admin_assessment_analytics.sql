@@ -181,17 +181,21 @@ begin
       'declining_students',declining_students
     ) from summary),
     'score_distribution',coalesce((
-      select jsonb_agg(jsonb_build_object('label',bucket.label,'count',count(rs.student_id)) order by bucket.sort_order)
-      from (values
-        (1,'Below 40%',0::numeric,40::numeric),
-        (2,'40–59%',40::numeric,60::numeric),
-        (3,'60–79%',60::numeric,80::numeric),
-        (4,'80–89%',80::numeric,90::numeric),
-        (5,'90%+',90::numeric,null::numeric)
-      ) as bucket(sort_order,label,lower_bound,upper_bound)
-      left join ranked_students rs
-        on rs.latest_percentage >= bucket.lower_bound
-        and (bucket.upper_bound is null or rs.latest_percentage < bucket.upper_bound)
+      select jsonb_agg(jsonb_build_object('label',distribution.label,'count',distribution.student_count) order by distribution.sort_order)
+      from (
+        select bucket.sort_order,bucket.label,count(rs.student_id) as student_count
+        from (values
+          (1,'Below 40%',0::numeric,40::numeric),
+          (2,'40–59%',40::numeric,60::numeric),
+          (3,'60–79%',60::numeric,80::numeric),
+          (4,'80–89%',80::numeric,90::numeric),
+          (5,'90%+',90::numeric,null::numeric)
+        ) as bucket(sort_order,label,lower_bound,upper_bound)
+        left join ranked_students rs
+          on rs.latest_percentage >= bucket.lower_bound
+          and (bucket.upper_bound is null or rs.latest_percentage < bucket.upper_bound)
+        group by bucket.sort_order,bucket.label
+      ) distribution
     ),'[]'::jsonb),
     'trend',coalesce((
       select jsonb_agg(jsonb_build_object(

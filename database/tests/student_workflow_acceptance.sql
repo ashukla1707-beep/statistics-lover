@@ -274,6 +274,12 @@ begin
   end if;
 
   activity:=public.get_my_assessment_activity(b);
+  if exists(
+    select 1 from jsonb_array_elements(activity->'attempts') item
+    where item->>'id'=attempt_id::text
+      and not coalesce((item->>'result_released')::boolean,false)
+      and (item->>'score') is not null
+  ) then raise exception 'student: unreleased score leaked through activity'; end if;
   if not exists(
     select 1 from jsonb_array_elements(activity->'attempts') item
     where item->>'id'=subjectless_attempt::text and coalesce((item->>'result_released')::boolean,false)

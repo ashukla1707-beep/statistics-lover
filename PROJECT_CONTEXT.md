@@ -1808,3 +1808,42 @@ This is the owner's latest confirmed workflow and supersedes the earlier 2026-12
 - The receipt is read through the student's own `commerce_receipts` row and associated order. Live RLS limits receipt/order reads to the owning student (plus authorized admins/owners).
 - The live payment finalization function creates the immutable receipt only after a payment is recorded as verified; the UI's Paid / Verified label is based on receipt existence.
 - PR #59 remains unmerged pending successful preview of its final integrated commit and final checks. Do not deploy production without separate explicit approval.
+
+
+## INTEGRATION AUDIT CHECKPOINT — EXAM PLATFORM + STUDENT RECEIPTS (2026-12-29)
+
+### Completed feature-to-develop integrations
+- PR #58 (Exam Platform Expansion) was retargeted from `main` to `develop`, reviewed as an integration PR, and merged on 2026-12-29.
+  - Merge commit: `26fb9307b6f10f39da43de7182873437c42c2918`.
+  - During conflict resolution, the complete `develop` implementation of `src/features/commerce/razorpayCheckout.ts` was retained because it includes both `webview_intent: true` and the more complete UPI lost-callback reconciliation flow. The newer feature-branch change only added the flag and would have dropped recovery behavior.
+  - GitHub Quality (typecheck, lint, build) passed on the final pre-merge feature commit; exact Vercel Preview was READY. Post-merge `develop` preview subsequently became READY and post-merge Quality passed.
+- PR #64 (authenticated student payment receipts) was prepared on a clean branch from the then-current `develop` head, reviewed, and merged on 2026-12-29.
+  - Merge commit: `ce61ba6455048738611abfb0f12a614491e06520`.
+  - Scope: authenticated `/orders/:orderId/receipt` route, View receipt link in My Orders, receipt display/print/save-PDF, receipt summary in order data.
+  - Verified against live Supabase: student receipt/order reads are owner-restricted by RLS; receipt creation remains in the verified-payment finalization function. No new migration or broader RLS grant was introduced.
+  - GitHub Quality passed and the exact PR Vercel Preview was READY. The post-merge `develop` Vercel Preview for `ce61ba6...` is READY.
+- Older receipt PRs #59 and #65 were closed as superseded by PR #64. Their code was not merged directly.
+- `main` was not changed and no production deployment or production database migration was performed.
+
+### Current verified branch/deployment checkpoint
+- Current `develop` head: `ce61ba6455048738611abfb0f12a614491e06520`.
+- Current `main` head at this checkpoint: `a432fb11eb5aa7145dc7cb3fc64defa8843ef667`.
+- Exact `develop` Vercel Preview deployment: `dpl_2ToZAL4D2yNSqMmM2w6JxQ3MfUNd`, READY, source commit `ce61ba6...`, alias `statistics-lover-git-develop-statistics-lover.vercel.app`.
+- GitHub Quality on `develop` merge commit `ce61ba6...` passed (typecheck, lint, build).
+- This is a preview only (`target=null)); it does not represent a production deployment.
+- The compare between `main` and `develop` is heavily divergent: `develop` has 662 commits not in `main`, `main` has 51 commits not in `develop`, with 175 files in the compare diff. Do not create/merge a production release PR until the full release diff and the 51 main-only commits have been reviewed. Do not merge `main` wholesale into `develop` or merge `develop` wholesale into `main` without this review.
+
+### Remaining feature-branch audit decisions
+- `feature/universal-math-content` / draft PR #57: keep draft and do not merge yet. It adds a shared Markdown/LaTeX renderer and LaTeX question importer, but the current importer uses a non-nesting-aware regular expression for braced LaTeX commands (so common nested constructs such as `\\frac{a}{b}` can be cut off) and saves imported questions sequentially without transactional/batch retry semantics. Rework the parser and import workflow properly, add representative nested-brace/table/image/math tests, and rerun Quality/Preview before promotion. The current `develop` MathContent and assessment behavior must be preserved.
+- `feature/question-bank-visual-content`: do not merge as-is. Live Supabase already has `visual_content` fields and the private `question-visuals` bucket. The current live `question_visuals_read_authenticated` storage policy permits all active authenticated users to read/list bucket objects, rather than checking whether a student is entitled to the related published question or attempt. Design a proper server-authoritative access policy for staff, authors and enrolled students/eligible attempts, then test object listing/download/signing and snapshot rendering. Do not weaken the current data boundary or expose all uploads to every authenticated account.
+- `feature/automatic-stream-upload` and `feature/drive-archive-stream-delivery`: keep separate. They depend on Cloudflare Worker routes and Stream/archive tables, but the active frontend hosting decision is Vercel-only and the live database later applied the `revert_pr36_pr37` migration that removed the archive/stream tables. Revisit only with a complete Vercel-compatible backend/storage design and explicit architecture approval; do not restore the old Cloudflare worker path as a workaround.
+- Old academic/enrollment/admin/auth/protected-lecture feature branches are superseded snapshots: their functionality and source paths have newer implementations in `develop`; do not bulk-merge their stale commits.
+- Older auth email/login, hero layout, Drive/fullscreen, APK startup and UPI fix branches are superseded by newer implementations already in `develop`. The current develop auth redirects include the deployed-origin email redirect and password-reset route; the current app includes `/app-start`; current Razorpay checkout has UPI intent and reconciliation.
+- `feature/remove-hero-logo` and old logo-binary branches are product/asset decisions, not automatic merges. Review against the currently configured clean logo asset before changing branding.
+- Topic accuracy, personalized study-focus guidance and private test ranking from the older `main` line were checked against the current `develop` performance page and live RPC; the newer `develop` page retains these functions alongside expanded practice/attempt history. Do not re-add the older page wholesale.
+
+### Next tasks
+1. Complete the separate security redesign for question visual storage and plan a dedicated integration PR only after proof tests.
+2. Rework shared LaTeX/Markdown import into a robust parser and complete import preview/retry behavior; keep PR #57 draft until then.
+3. Review the remaining `main`-only commits and the full `develop` → `main` diff, including migration naming/history, asset and Android shell differences. Prepare a release PR only after this reconciliation.
+4. Keep Vercel production unchanged until a reviewed `develop` → `main` release PR has passed tests and the owner explicitly approves production deployment.

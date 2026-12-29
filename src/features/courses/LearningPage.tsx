@@ -68,7 +68,7 @@ export function LearningPage() {
           loadBatchDeliveryActions(batchId),
           loadBatchLearningResources(batchId),
           loadMyBatchAttendance(batchId),
-          loadBatchLectureVideoIds(batchId),
+          loadBatchLectureVideoIds(batchId).catch(() => []),
         ])
         if (active) setState({ enrollment, subjects, deliveryActions, resources, attendance, videoLectureIds, error: null, loaded: true })
       })
@@ -180,7 +180,7 @@ export function LearningPage() {
                               {lecture.description && <div className="learning-lecture-rich-description"><RichContent content={lecture.description}/></div>}
                               {(deliveryActions.length > 0 || state.videoLectureIds.includes(lecture.id)) && <div className="learning-delivery-actions">
                                 {state.videoLectureIds.includes(lecture.id) && <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`}>Watch private video</Link>}
-                                {deliveryActions.filter((action) => !(state.videoLectureIds.includes(lecture.id) && action.provider === 'google_drive' && action.actionKind === 'watch')).map((action) => action.provider === 'google_drive' && action.actionKind === 'watch' ? (
+                                {deliveryActions.map((action) => action.provider === 'google_drive' && action.actionKind === 'watch' ? (
                                   <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} key={`${action.lectureId}-${action.actionKind}`}>{action.label}</Link>
                                 ) : (
                                   <a className="button button-small" href={action.actionUrl} target="_blank" rel="noreferrer" key={`${action.lectureId}-${action.actionKind}`}>{action.label}</a>

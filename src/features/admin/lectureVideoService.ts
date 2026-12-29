@@ -57,7 +57,7 @@ function mapAsset(row: VideoAssetRow): ManagedLectureVideoAsset {
 export function getLectureVideoMimeType(file: Pick<File, 'name' | 'type'>): LectureVideoMime | null {
   const extension = file.name.toLowerCase().split('.').pop()
   const expected = extension === 'mp4' ? 'video/mp4' : extension === 'webm' ? 'video/webm' : null
-  if (!expected || (file.type && file.type !== expected)) return null
+  if (!expected || (file.type && file.type !== expected && file.type !== 'application/octet-stream')) return null
   return expected
 }
 

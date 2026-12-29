@@ -11,7 +11,8 @@
     "typecheck": "tsc -b --pretty false",
     "prebuild": "node scripts/copy-tesseract-assets.mjs",
     "predev": "node scripts/copy-tesseract-assets.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:migrations": "node scripts/check-supabase-migrations.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.117.1",

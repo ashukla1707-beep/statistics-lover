@@ -2248,7 +2248,7 @@ The owner agreed to complete end-to-end workflow testing before merging PR #94. 
 - PR #95's feature branch `fix/assessment-result-release-gating` is retained.
 - Safety references:
   - `safety/develop-before-pr-94-20261230` = pre-PR94 `develop` commit `aec9852cd3046c57b890248b0536d0fdff87c972`.
-  - `safety/develop-before-pr-95-20261230` = pre-PR95 `develop` commit `8d5dea51012cc189668d0c9973b97043989cae? ` (verify exact branch SHA before any rollback; the intended safety point was `8d5dea51012cc189668b0512ac8792da62896f5f`).
+  - `safety/develop-before-pr-95-20261230` = pre-PR95 `develop` commit `8d5dea51012cc189668b0512ac8792da62896f5f`.
 - Use a new revert commit/PR for rollback; do not force-push or reset `develop`.
 - Production branch `main` was last verified at `a432fb11eb5aa7145dc7cb3fc64defa8843ef667`; do not change it without owner approval.
 
@@ -2293,7 +2293,7 @@ Target project is Statistics Lover Dev, Supabase project ID `wjsudutyvsssfhrdqvb
 
 ### CI and Vercel deployment
 - PR #95 pre-merge Quality run `52622681252` completed successfully.
-- Post-merge Quality run `52622972574` on merge commit `933fb1bcd64659a50af07f3c46963d62ea151fda` was still `in_progress` at the last check. Recheck before release claims.
+- Post-merge Quality run `52622972574` on merge commit `933fb1bcd64659a50af07f3c46963d62ea151fda` completed with conclusion **success**.
 - A READY Vercel Preview was built for `develop` commit `7f11da58a0e84c4a1bddee0dedd66cfc3d0ea426`:
   - deployment `dpl_42hqSG3LRhubtaU7jTKFr9ggiegy`
   - URL: https://statistics-lover-g267tyklo-statistics-lover.vercel.app

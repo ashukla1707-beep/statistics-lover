@@ -66,7 +66,7 @@ describe('Bulk LaTeX import formats',()=>{
       "\\end{choices}",
     ].join("\n")
     const [question]=parsePaper(source,'single_choice')
-    expect(question.prompt).toContain('\\\\begin{cases}')
+    expect(question.prompt).toContain('\\begin{cases}')
     expect(question.options).toHaveLength(2)
     expect(question.answer).toBe('B')
   })
@@ -87,7 +87,7 @@ describe('Bulk LaTeX import formats',()=>{
       "\\end{questions}",
     ].join("\n")
     const [question]=parsePaper(source,'single_choice')
-    expect(question.prompt).toContain('\\\\begin{cases}')
+    expect(question.prompt).toContain('\\begin{cases}')
     expect(question.options).toEqual(['\\(\\mu<5\\)','\\(\\mu=5\\)','\\(\\mu>5\\)'])
     expect(question.answer).toBe('B')
   })

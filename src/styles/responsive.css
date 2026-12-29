@@ -467,3 +467,7 @@ html{color-scheme:light}
 
   .site-footer{background:#060b16}
 }
+
+/* Course hero titles were dominating the learning-space page on wide screens. */
+.app-shell .learning-hero h1{font-size:clamp(1.95rem,3.4vw,2.8rem);line-height:1.12;letter-spacing:-.025em}
+@media(max-width:720px){.app-shell .learning-hero h1{font-size:clamp(1.75rem,6.5vw,2.25rem)}}

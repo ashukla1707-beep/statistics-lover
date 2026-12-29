@@ -106,6 +106,7 @@ export function LearningPage() {
     <section className="learning-page">
       <div className="container learning-shell">
         <BackLink className="learning-back-link" to="/dashboard">Dashboard</BackLink>
+
         <header className="learning-hero">
           <span className="eyebrow">My course</span><h1>{enrollment.course.title}</h1><p>{enrollment.batch.title}</p>
           <div className="learning-meta-row">

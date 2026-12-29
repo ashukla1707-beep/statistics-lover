@@ -8,3 +8,9 @@ dist/
 .idea/
 *.log
 coverage/
+
+# Python virtual environments and generated local OCR assets
+.venv/
+__pycache__/
+*.py[cod]
+public/ocr-core/

@@ -1,0 +1,9 @@
+.score-trend-chart{width:100%;min-width:0}
+.score-trend-caption{margin:.25rem 0 .5rem;color:var(--text-muted,#64748b);font-size:.88rem;line-height:1.5}
+.score-trend-chart svg{display:block;width:100%;height:auto;overflow:visible}
+.score-trend-gridline{stroke:var(--border-color,#e2e8f0);stroke-dasharray:4 5;stroke-width:1}
+.score-trend-axis-label{fill:var(--text-muted,#64748b);font-size:12px}
+.score-trend-line{fill:none;stroke:var(--accent,#d4085f);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.score-trend-dot{fill:var(--accent,#d4085f);stroke:var(--surface,#fff);stroke-width:3}
+.score-trend-point-label{fill:var(--text-muted,#64748b);font-size:12px}
+.score-trend-endpoints{display:flex;justify-content:space-between;margin:.15rem 0 0 2.5rem;color:var(--text-muted,#64748b);font-size:.75rem}

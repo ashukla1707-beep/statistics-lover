@@ -72,9 +72,9 @@ export function Header() {
             </>
           ) : (
             navigationItems.map((item) => (
-              <a key={item.href} href={`/${item.href}`} onClick={closeMenu}>
+              <Link key={item.href} to={`/${item.href}`} onClick={closeMenu}>
                 {item.label}
-              </a>
+              </Link>
             ))
           )}
           {canManageAcademics && <Link to="/admin/overview" onClick={closeMenu}>Admin</Link>}

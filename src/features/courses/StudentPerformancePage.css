@@ -1,0 +1,94 @@
+.performance-overview-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:22px 0}
+.performance-overview-card{display:flex;flex-direction:column;gap:7px;padding:18px;border:1px solid #e4e7ee;border-radius:15px;background:#fff;min-width:0}
+.performance-overview-card>span,.performance-question-stats span{color:#687386;font-size:12px}
+.performance-overview-card>strong{color:#071d43;font-size:clamp(24px,3vw,34px);line-height:1.1}
+.performance-overview-card>small{color:#8490a0;font-size:11px;line-height:1.4}
+.performance-overview-primary{border-color:#f0c4d8;background:linear-gradient(135deg,#fff 0%,#fff7fb 100%)}
+.performance-section{margin:18px 0;padding:22px;border:1px solid #e7e8ed;border-radius:17px;background:#fff}
+.performance-section .student-performance-heading{margin-bottom:16px}
+.performance-section .student-performance-heading p{margin:6px 0 0;color:#7a8493;font-size:13px}
+.performance-question-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.performance-question-stats article{display:flex;flex-direction:column;gap:5px;padding:13px;border-radius:12px;background:#f7f8fb}
+.performance-question-stats article strong{font-size:22px;color:#0a2048}
+.performance-answer-rate{margin-top:20px}
+.performance-answer-rate>div:first-child,.performance-secondary-metrics{display:flex;justify-content:space-between;gap:12px;color:#667085;font-size:12px}
+.performance-answer-rate>div:first-child strong,.performance-secondary-metrics strong{color:#0a2048}
+.performance-stacked-bar{display:flex;overflow:hidden;height:12px;margin:9px 0;border-radius:99px;background:#eef1f5}
+.performance-stacked-bar i{display:block;height:100%}
+.performance-stacked-bar .is-correct{background:#269767}
+.performance-stacked-bar .is-incorrect{background:#d94a58}
+.performance-stacked-bar .is-unanswered{background:#d9a441}
+.performance-legend{display:flex;flex-wrap:wrap;gap:16px;color:#748092;font-size:11px}
+.performance-legend span:before{display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:#269767;content:""}
+.performance-legend span:nth-child(2):before{background:#d94a58}
+.performance-legend span:nth-child(3):before{background:#d9a441}
+.performance-secondary-metrics{justify-content:flex-start;flex-wrap:wrap;gap:12px 24px;margin-top:15px;padding-top:13px;border-top:1px solid #edf0f4}
+.performance-subject-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.performance-subject-card{padding:16px;border:1px solid #e8ebf0;border-radius:13px;background:#fff}
+.performance-subject-title{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.performance-subject-title h3{margin:0;color:#12264a;font-size:15px}
+.performance-subject-title>strong{color:#c2185b;font-size:16px}
+.performance-subject-progress{height:7px;overflow:hidden;margin:12px 0;border-radius:99px;background:#f0f1f5}
+.performance-subject-progress i{display:block;height:100%;border-radius:99px;background:#c2185b}
+.performance-subject-metrics{display:flex;justify-content:space-between;gap:10px;color:#758092;font-size:11px}
+.performance-subject-metrics strong{display:block;margin-top:3px;color:#20304a;font-size:13px}
+.performance-subject-counts{display:flex;flex-wrap:wrap;gap:6px;margin:13px 0 9px}
+.performance-subject-counts span{padding:5px 8px;border-radius:99px;font-size:10px;font-weight:650}
+.performance-subject-counts .is-correct{background:#e8f6ee;color:#18734a}
+.performance-subject-counts .is-incorrect{background:#fff0f0;color:#a9343e}
+.performance-subject-counts .is-unanswered{background:#fff6e5;color:#92651b}
+.performance-subject-card>small{color:#8993a1;font-size:10px}
+.performance-history-list{display:flex;flex-direction:column}
+.performance-history-list article{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:16px;padding:14px 0;border-top:1px solid #edf0f4}
+.performance-history-main{display:flex;flex-direction:column;gap:5px;min-width:0}
+.performance-history-main strong{overflow:hidden;color:#14294b;font-size:13px;text-overflow:ellipsis;white-space:nowrap}
+.performance-history-main small{color:#8993a1;font-size:10px}
+.performance-history-score{text-align:right;white-space:nowrap}
+.performance-history-score strong,.performance-history-score span{display:block;font-size:12px}
+.performance-history-score span{margin-top:3px;color:#c2185b;font-weight:700}
+.score-trend-change.is-positive{color:#18734a}
+.score-trend-change.is-negative{color:#a9343e}
+@media(max-width:760px){.performance-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.performance-subject-grid{grid-template-columns:1fr}.performance-section{padding:16px}}
+@media(max-width:480px){.performance-question-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.performance-history-list article{grid-template-columns:minmax(0,1fr) auto;gap:10px}.performance-history-list article .button{grid-column:1/-1;width:100%;text-align:center}.performance-secondary-metrics{flex-direction:column;gap:8px}.performance-overview-card{padding:14px}}
+
+.performance-section-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.performance-paper-section-card{min-width:0;padding:17px;border:1px solid #e8eaf0;border-radius:15px;background:linear-gradient(145deg,#fff 0%,#fbfcff 100%)}
+.performance-paper-section-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.performance-paper-section-heading span{color:#a13a68;font-size:9px;font-weight:800;letter-spacing:.14em}
+.performance-paper-section-heading h3{margin:5px 0 0;color:#102448;font-size:16px}
+.performance-paper-section-heading>strong{color:#bd155c;font-size:21px}
+.performance-section-progress{height:8px;overflow:hidden;margin:14px 0;border-radius:99px;background:#edf0f5}
+.performance-section-progress i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#c2185b,#e36a9b)}
+.performance-paper-section-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.performance-paper-section-metrics span{display:flex;flex-direction:column;gap:4px;color:#8791a0;font-size:10px}
+.performance-paper-section-metrics strong{color:#1b2d4d;font-size:13px}
+.student-practice-heading-row{display:flex;align-items:flex-start;justify-content:space-between;gap:15px}
+.student-practice-total{flex:none;padding:7px 11px;border:1px solid #f0d1df;border-radius:99px;background:#fff5fa;color:#a81755;font-size:11px;font-weight:750}
+.student-practice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.student-practice-card{display:flex;flex-direction:column;min-width:0;padding:17px;border:1px solid #e8eaf0;border-radius:15px;background:linear-gradient(145deg,#fff 0%,#fffafd 100%);transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.student-practice-card:hover{transform:translateY(-2px);border-color:#e9bfd1;box-shadow:0 10px 25px rgb(19 37 70 / 6%)}
+.student-practice-card-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.student-practice-pill{padding:5px 8px;border-radius:99px;background:#eaf6ef;color:#24734c;font-size:9px;font-weight:800;letter-spacing:.06em}
+.student-practice-duration{color:#738095;font-size:11px;font-weight:650}
+.student-practice-card h3{margin:13px 0 5px;color:#102448;font-size:17px;line-height:1.3}
+.student-practice-closed-date{margin:0;color:#8791a0;font-size:11px;line-height:1.5}
+.student-practice-card-meta{display:flex;flex-wrap:wrap;gap:8px 16px;margin:15px 0;padding:11px 0;border-top:1px solid #edf0f4;border-bottom:1px solid #edf0f4;color:#7d8796;font-size:10px}
+.student-practice-card-meta strong{color:#233653}
+.student-practice-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.student-practice-card-actions .button{flex:1 1 125px;text-align:center}
+.student-practice-empty{display:flex;flex-direction:column;align-items:center;padding:27px 18px;border:1px dashed #dce2eb;border-radius:14px;background:#fafbfe;text-align:center}
+.student-practice-empty-icon{display:grid;place-items:center;width:38px;height:38px;margin-bottom:10px;border-radius:50%;background:#fff0f6;color:#b51c5b;font-size:22px}
+.student-practice-empty strong{color:#182b4b;font-size:14px}
+.student-practice-empty p{max-width:390px;margin:6px 0 0;color:#8791a0;font-size:12px;line-height:1.5}
+@media(max-width:700px){.performance-section-grid,.student-practice-grid{grid-template-columns:1fr}.student-practice-heading-row{align-items:center}}
+@media(max-width:480px){.performance-paper-section-card,.student-practice-card{padding:14px}.performance-paper-section-metrics{gap:5px}.performance-paper-section-metrics strong{font-size:12px}.student-practice-card-actions{flex-direction:column}.student-practice-card-actions .button{width:100%}}
+
+/* Performance page hierarchy: compact headings and a balanced five-card summary. */
+.performance-overview-grid{grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}
+.student-performance-hero h1{font-size:clamp(1.75rem,3vw,2.45rem);line-height:1.12;letter-spacing:-.02em}
+.performance-section .student-performance-heading h2{font-size:clamp(1.05rem,1.5vw,1.28rem);line-height:1.25;letter-spacing:-.01em}
+.performance-section .student-performance-heading .eyebrow{font-size:.68rem}
+.performance-rank-card{border-color:#ead2df;background:linear-gradient(135deg,#fff 0%,#fff7fb 100%)}
+.performance-rank-card>strong{color:#b8004e}
+.performance-rank-card>small{line-height:1.45}
+@media(max-width:480px){.student-performance-hero h1{font-size:1.7rem}.performance-section .student-performance-heading h2{font-size:1.08rem}.performance-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

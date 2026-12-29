@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.streamlit/
+outputs/
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.webp

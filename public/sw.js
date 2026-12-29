@@ -1,6 +1,5 @@
-const CACHE_NAME='statistics-lover-static-v13'
+const CACHE_NAME='statistics-lover-static-v15'
 const SHELL=['/','/manifest.webmanifest','/brand/statistics-lover-logo-clean.jpg?v=20261004-5']
-
 self.addEventListener('install',(event)=>{
   event.waitUntil(caches.open(CACHE_NAME).then((cache)=>cache.addAll(SHELL)).then(()=>self.skipWaiting()))
 })
@@ -15,9 +14,10 @@ self.addEventListener('activate',(event)=>{
 
 self.addEventListener('fetch',(event)=>{
   const request=event.request
-  if(request.method!=='GET'||request.headers.has('authorization'))return
   const url=new URL(request.url)
-  if(url.origin!==self.location.origin||url.pathname==='/sw.js')return
+  if(url.origin!==self.location.origin)return
+
+  if(request.method!=='GET'||request.headers.has('authorization')||url.pathname==='/sw.js')return
 
   if(request.mode==='navigate'){
     event.respondWith(

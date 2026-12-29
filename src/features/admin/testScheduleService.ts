@@ -88,3 +88,46 @@ export async function setManualAssessmentResultsReleased(scheduleId:string,relea
   const {error}=await requireSupabase().rpc('set_manual_assessment_results_released',{target_schedule:scheduleId,target_released:released})
   if(error)throw error
 }
+
+export interface StudentAssessmentAttemptSummary {
+  id: string
+  scheduleId: string
+  status: 'in_progress' | 'submitted' | 'expired'
+  isPractice: boolean
+  submittedAt: string | null
+  score: number | null
+  maxScore: number | null
+}
+
+type StudentAttemptRow = {
+  id: string
+  schedule_id: string
+  status: StudentAssessmentAttemptSummary['status']
+  is_practice: boolean
+  submitted_at: string | null
+  score: number | string | null
+  max_score: number | string | null
+}
+
+export async function loadStudentAssessmentAttempts(
+  enrollmentIds: string[],
+  scheduleIds: string[],
+): Promise<StudentAssessmentAttemptSummary[]> {
+  if (!enrollmentIds.length || !scheduleIds.length) return []
+  const { data, error } = await requireSupabase()
+    .from('assessment_attempts')
+    .select('id,schedule_id,status,is_practice,submitted_at,score,max_score')
+    .in('enrollment_id', enrollmentIds)
+    .in('schedule_id', scheduleIds)
+    .order('created_at', { ascending: false })
+  if (error) throw error
+  return ((data ?? []) as StudentAttemptRow[]).map((row) => ({
+    id: row.id,
+    scheduleId: row.schedule_id,
+    status: row.status,
+    isPractice: row.is_practice,
+    submittedAt: row.submitted_at,
+    score: row.score === null ? null : Number(row.score),
+    maxScore: row.max_score === null ? null : Number(row.max_score),
+  }))
+}

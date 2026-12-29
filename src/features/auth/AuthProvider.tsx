@@ -39,13 +39,34 @@ const initialSnapshot: AuthSnapshot = {
 
 export function AuthProvider({ children }: PropsWithChildren) {
   const [snapshot, setSnapshot] = useState<AuthSnapshot>(initialSnapshot)
+  const snapshotRef = useRef<AuthSnapshot>(initialSnapshot)
   const loadSequence = useRef(0)
+  const authEventSeen = useRef(false)
 
-  const hydrateSession = useCallback(async (session: Session | null) => {
+  const publishSnapshot = useCallback((next: AuthSnapshot) => {
+    snapshotRef.current = next
+    setSnapshot(next)
+  }, [])
+
+  /**
+   * Refreshing a Supabase access token is not a new login.
+   *
+   * Supabase emits TOKEN_REFRESHED when a background tab becomes active and
+   * its session is refreshed. Keep the existing authenticated snapshot in
+   * place for the same user, otherwise RequireAuth unmounts the whole page
+   * while identity is reloaded, which looks like a page refresh and destroys
+   * in-memory form/navigation state.
+   */
+  const hydrateSession = useCallback(async (
+    session: Session | null,
+    forceIdentityRefresh = false,
+  ) => {
     const sequence = ++loadSequence.current
+    const current = snapshotRef.current
 
     if (!session) {
-      setSnapshot({
+      if (current.status === 'anonymous' && !current.session && !current.identity) return
+      publishSnapshot({
         status: 'anonymous',
         session: null,
         identity: null,
@@ -54,18 +75,32 @@ export function AuthProvider({ children }: PropsWithChildren) {
       return
     }
 
-    setSnapshot((current) => ({
-      ...current,
-      status: 'booting',
-      session,
-      error: null,
-    }))
+    const sameUser = current.identity?.userId === session.user.id || current.session?.user.id === session.user.id
+
+    if (sameUser && current.identity) {
+      // Update the tokens while retaining the current page and identity.
+      publishSnapshot({
+        ...current,
+        session,
+        error: null,
+      })
+      if (!forceIdentityRefresh) return
+    } else {
+      // If the session is known but identity hydration is still in progress,
+      // continue loading identity without clearing an already mounted page.
+      publishSnapshot({
+        ...current,
+        status: current.identity ? current.status : 'booting',
+        session,
+        error: null,
+      })
+    }
 
     try {
       const identity = await loadAuthIdentity(session.user)
       if (sequence !== loadSequence.current) return
 
-      setSnapshot({
+      publishSnapshot({
         status:
           identity.profile?.accountStatus === 'suspended'
             ? 'suspended'
@@ -77,25 +112,55 @@ export function AuthProvider({ children }: PropsWithChildren) {
     } catch (error) {
       if (sequence !== loadSequence.current) return
 
-      setSnapshot({
+      const latest = snapshotRef.current
+      if (sameUser && latest.identity?.userId === session.user.id) {
+        // A temporary network/profile refresh failure must not sign out or
+        // unmount an already-authenticated user's active page.
+        publishSnapshot({
+          ...latest,
+          session,
+          error: error instanceof Error ? error.message : 'Unable to refresh account.',
+        })
+        return
+      }
+
+      publishSnapshot({
         status: 'anonymous',
         session: null,
         identity: null,
         error: error instanceof Error ? error.message : 'Unable to load account.',
       })
     }
-  }, [])
+  }, [publishSnapshot])
 
   useEffect(() => {
     if (!supabase) return
 
     let active = true
 
-    void supabase.auth.getSession().then(({ data, error }) => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return
+      authEventSeen.current = true
+
+      // A transient failed token refresh must not blank an existing signed-in page.
+      // Supabase will emit SIGNED_OUT separately if the session is actually ended.
+      if (event === 'TOKEN_REFRESHED' && !session && snapshotRef.current.identity) return
+
+      // Leave Supabase's auth callback before running profile queries. The
+      // Supabase client holds an internal auth lock while this callback runs.
+      window.setTimeout(() => {
+        if (!active) return
+        // Only a profile update needs rehydration. Token refresh and repeated
+        // signed-in notifications update the token but keep the page mounted.
+        void hydrateSession(session, event === 'USER_UPDATED')
+      }, 0)
+    })
+
+    void supabase.auth.getSession().then(({ data: sessionData, error }) => {
+      if (!active || authEventSeen.current) return
 
       if (error) {
-        setSnapshot({
+        publishSnapshot({
           status: 'anonymous',
           session: null,
           identity: null,
@@ -104,12 +169,15 @@ export function AuthProvider({ children }: PropsWithChildren) {
         return
       }
 
-      void hydrateSession(data.session)
-    })
-
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!active) return
-      void hydrateSession(session)
+      void hydrateSession(sessionData.session)
+    }).catch((error: unknown) => {
+      if (!active || authEventSeen.current) return
+      publishSnapshot({
+        status: 'anonymous',
+        session: null,
+        identity: null,
+        error: error instanceof Error ? error.message : 'Unable to restore session.',
+      })
     })
 
     return () => {
@@ -117,33 +185,33 @@ export function AuthProvider({ children }: PropsWithChildren) {
       loadSequence.current += 1
       data.subscription.unsubscribe()
     }
-  }, [hydrateSession])
+  }, [hydrateSession, publishSnapshot])
 
   const signIn = useCallback(
     async (email: string, password: string) => {
-      setSnapshot((current) => ({ ...current, error: null }))
+      publishSnapshot({ ...snapshotRef.current, error: null })
       const session = await signInWithPassword(email.trim(), password)
-      await hydrateSession(session)
+      await hydrateSession(session, true)
     },
-    [hydrateSession],
+    [hydrateSession, publishSnapshot],
   )
 
   const signUp = useCallback(
     async (input: SignUpInput): Promise<SignUpResult> => {
-      setSnapshot((current) => ({ ...current, error: null }))
+      publishSnapshot({ ...snapshotRef.current, error: null })
       const session = await signUpWithPassword({
         ...input,
         email: input.email.trim(),
         fullName: input.fullName.trim(),
         phone: input.phone?.trim() || undefined,
       })
-      await hydrateSession(session)
+      await hydrateSession(session, true)
 
       return {
         requiresEmailConfirmation: !session,
       }
     },
-    [hydrateSession],
+    [hydrateSession, publishSnapshot],
   )
 
   const signOut = useCallback(async () => {
@@ -152,9 +220,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [hydrateSession])
 
   const refreshIdentity = useCallback(async () => {
-    if (!snapshot.session) return
-    await hydrateSession(snapshot.session)
-  }, [hydrateSession, snapshot.session])
+    const session = snapshotRef.current.session
+    if (!session) return
+    await hydrateSession(session, true)
+  }, [hydrateSession])
 
   const hasRole = useCallback(
     (role: UserRole) => snapshot.identity?.roles.includes(role) ?? false,

@@ -25,4 +25,12 @@ describe('MathContent legacy text formatting',()=>{
     expect(html).toContain('\\textbf{not closed')
     expect(html).not.toContain('<strong>')
   })
+
+  it('preserves authored line breaks and separates display equations',()=>{
+    const source='Let \\(X_i\\) be independent.\\n\\n$T_n = \\sum_{i=1}^{n} X_i^2$\\n\\nthen'
+    const html=renderToStaticMarkup(<MathContent content={source}/>)
+    expect(html).toContain('math-content-display')
+    expect(html).toContain('Let ')
+    expect(html).toContain('then')
+  })
 })

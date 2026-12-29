@@ -41,7 +41,7 @@ describe('MathContent legacy text formatting',()=>{
   })
 
   it('renders the fitted display-math wrapper when requested',()=>{
-    const html=renderToStaticMarkup(<MathContent fitDisplayMath content={'\[X_1+X_2+X_3\]'}/>)
+    const html=renderToStaticMarkup(<MathContent fitDisplayMath content={String.raw`\[X_1+X_2+X_3\]`}/>)
     expect(html).toContain('math-content-display-fit')
     expect(html).toContain('math-content-display-fit-inner')
   })

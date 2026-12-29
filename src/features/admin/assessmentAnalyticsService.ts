@@ -345,3 +345,273 @@ export async function loadMyAssessmentInsights(batchId: string): Promise<Student
     } : null,
   }
 }
+
+
+export type AdminAssessmentAttemptType = 'all' | 'scheduled' | 'practice'
+export interface AdminAssessmentAnalyticsFilters {
+  dateFrom: string
+  dateTo: string
+  attemptType: AdminAssessmentAttemptType
+}
+export interface AdminAssessmentAnalyticsSummary {
+  attemptCount: number
+  studentCount: number
+  testsWithResults: number
+  averagePercentage: number
+  scheduledAttemptCount: number
+  practiceAttemptCount: number
+  needsAttentionStudents: number
+  decliningStudents: number
+}
+export interface AdminAssessmentScoreBand { label: string; count: number }
+export interface AdminAssessmentTrendPoint {
+  month: string
+  label: string
+  attemptCount: number
+  studentCount: number
+  averagePercentage: number
+}
+export interface AdminAssessmentTestComparison {
+  testId: string
+  testTitle: string
+  rank: number
+  attemptCount: number
+  studentCount: number
+  averagePercentage: number
+  latestStudentAveragePercentage: number
+  scheduledAttemptCount: number
+  practiceAttemptCount: number
+  highestPercentage: number
+  lowestPercentage: number
+}
+export interface AdminAssessmentStudentRow {
+  studentId: string
+  fullName: string | null
+  email: string | null
+  rank: number
+  attemptCount: number
+  averagePercentage: number
+  latestPercentage: number
+  previousPercentage: number | null
+  changePercentagePoints: number | null
+  lastAttemptAt: string | null
+  latestTestTitle: string | null
+  status: 'needs_attention' | 'declining' | 'on_track'
+}
+export interface AdminAssessmentAnalyticsDashboard {
+  summary: AdminAssessmentAnalyticsSummary
+  scoreDistribution: AdminAssessmentScoreBand[]
+  trend: AdminAssessmentTrendPoint[]
+  categories: BatchAssessmentAnalyticsCategory[]
+  testComparison: AdminAssessmentTestComparison[]
+  students: AdminAssessmentStudentRow[]
+}
+export interface AdminAssessmentStudentDetail {
+  profile: { studentId: string; fullName: string | null; email: string | null }
+  summary: {
+    attemptCount: number
+    averagePercentage: number
+    bestPercentage: number
+    latestPercentage: number
+    previousPercentage: number | null
+    changePercentagePoints: number | null
+  }
+  categories: BatchAssessmentAnalyticsCategory[]
+  attempts: Array<{
+    attemptId: string
+    testId: string
+    testTitle: string
+    score: number
+    maxScore: number
+    percentage: number
+    isPractice: boolean
+    attemptNumber: number
+    submittedAt: string | null
+  }>
+}
+
+const nullableNumeric = (value: number | string | null | undefined): number | null =>
+  value === null || value === undefined ? null : Number(value)
+
+function filteredAnalyticsArgs(filters: AdminAssessmentAnalyticsFilters) {
+  return {
+    date_from: filters.dateFrom || null,
+    date_to: filters.dateTo || null,
+    attempt_type: filters.attemptType,
+  }
+}
+
+/** Loads exact batch-wide admin metrics using the selected date and attempt filters. */
+export async function loadAdminAssessmentAnalyticsDashboard(
+  batchId: string,
+  filters: AdminAssessmentAnalyticsFilters,
+): Promise<AdminAssessmentAnalyticsDashboard> {
+  const { data, error } = await requireSupabase().rpc('get_admin_assessment_analytics_dashboard', {
+    target_batch: batchId,
+    ...filteredAnalyticsArgs(filters),
+  })
+  if (error) throw error
+  const raw = (data ?? {}) as {
+    summary?: {
+      attempt_count?: number; student_count?: number; tests_with_results?: number;
+      average_percentage?: number; scheduled_attempt_count?: number; practice_attempt_count?: number;
+      needs_attention_students?: number; declining_students?: number;
+    }
+    score_distribution?: Array<{ label: string; count: number }>
+    trend?: Array<{ month: string; label: string; attempt_count: number; student_count: number; average_percentage: number }>
+    categories?: Array<{
+      category_id: string; category_type: 'subject' | 'section'; category_title: string;
+      questions: number; responses: number; answered: number; correct: number;
+      accuracy_percentage: number | null; score: number; max_score: number; score_percentage: number | null;
+    }>
+    test_comparison?: Array<{
+      test_id: string; test_title: string; rank: number; attempt_count: number; student_count: number;
+      average_percentage: number; latest_student_average_percentage: number;
+      scheduled_attempt_count: number; practice_attempt_count: number;
+      highest_percentage: number; lowest_percentage: number;
+    }>
+    students?: Array<{
+      student_id: string; full_name: string | null; email: string | null; rank: number; attempt_count: number;
+      average_percentage: number; latest_percentage: number; previous_percentage: number | null;
+      change_percentage_points: number | null; last_attempt_at: string | null; latest_test_title: string | null;
+      status: 'needs_attention' | 'declining' | 'on_track';
+    }>
+  }
+  return {
+    summary: {
+      attemptCount: numeric(raw.summary?.attempt_count),
+      studentCount: numeric(raw.summary?.student_count),
+      testsWithResults: numeric(raw.summary?.tests_with_results),
+      averagePercentage: numeric(raw.summary?.average_percentage),
+      scheduledAttemptCount: numeric(raw.summary?.scheduled_attempt_count),
+      practiceAttemptCount: numeric(raw.summary?.practice_attempt_count),
+      needsAttentionStudents: numeric(raw.summary?.needs_attention_students),
+      decliningStudents: numeric(raw.summary?.declining_students),
+    },
+    scoreDistribution: (raw.score_distribution ?? []).map((item) => ({ label: item.label, count: numeric(item.count) })),
+    trend: (raw.trend ?? []).map((item) => ({
+      month: item.month, label: item.label, attemptCount: numeric(item.attempt_count),
+      studentCount: numeric(item.student_count), averagePercentage: numeric(item.average_percentage),
+    })),
+    categories: (raw.categories ?? []).map((item) => ({
+      categoryId: item.category_id, categoryType: item.category_type, categoryTitle: item.category_title,
+      questions: numeric(item.questions), responses: numeric(item.responses), answered: numeric(item.answered),
+      correct: numeric(item.correct), accuracyPercentage: nullableNumeric(item.accuracy_percentage),
+      score: numeric(item.score), maxScore: numeric(item.max_score), scorePercentage: nullableNumeric(item.score_percentage),
+    })),
+    testComparison: (raw.test_comparison ?? []).map((item) => ({
+      testId: item.test_id, testTitle: item.test_title, rank: numeric(item.rank),
+      attemptCount: numeric(item.attempt_count), studentCount: numeric(item.student_count),
+      averagePercentage: numeric(item.average_percentage), latestStudentAveragePercentage: numeric(item.latest_student_average_percentage),
+      scheduledAttemptCount: numeric(item.scheduled_attempt_count), practiceAttemptCount: numeric(item.practice_attempt_count),
+      highestPercentage: numeric(item.highest_percentage), lowestPercentage: numeric(item.lowest_percentage),
+    })),
+    students: (raw.students ?? []).map((item) => ({
+      studentId: item.student_id, fullName: item.full_name, email: item.email, rank: numeric(item.rank),
+      attemptCount: numeric(item.attempt_count), averagePercentage: numeric(item.average_percentage),
+      latestPercentage: numeric(item.latest_percentage), previousPercentage: nullableNumeric(item.previous_percentage),
+      changePercentagePoints: nullableNumeric(item.change_percentage_points), lastAttemptAt: item.last_attempt_at,
+      latestTestTitle: item.latest_test_title, status: item.status,
+    })),
+  }
+}
+
+/** Loads the selected test using the same date/attempt filters as the batch dashboard. */
+export async function loadAdminAssessmentTestAnalytics(
+  testId: string,
+  filters: AdminAssessmentAnalyticsFilters,
+): Promise<TestAnalytics> {
+  const { data, error } = await requireSupabase().rpc('get_admin_assessment_test_analytics', {
+    target_test: testId,
+    ...filteredAnalyticsArgs(filters),
+  })
+  if (error) throw error
+  const raw = (data ?? {}) as RawTestAnalytics
+  return {
+    summary: {
+      attemptCount: numeric(raw.summary?.attempt_count), studentCount: numeric(raw.summary?.student_count),
+      averagePercentage: numeric(raw.summary?.average_percentage),
+      latestStudentAveragePercentage: numeric(raw.summary?.latest_student_average_percentage),
+      scheduledAttemptCount: numeric(raw.summary?.scheduled_attempt_count),
+      practiceAttemptCount: numeric(raw.summary?.practice_attempt_count),
+      highestPercentage: numeric(raw.summary?.highest_percentage),
+      lowestPercentage: numeric(raw.summary?.lowest_percentage),
+      averageScore: numeric(raw.summary?.average_score), averageMaxScore: numeric(raw.summary?.average_max_score),
+    },
+    subjects: (raw.subjects ?? []).map((item) => ({
+      subjectId: item.subject_id, subjectTitle: item.subject_title, questions: numeric(item.questions),
+      responses: numeric(item.responses), answered: numeric(item.answered), correct: numeric(item.correct),
+      accuracyPercentage: nullableNumeric(item.accuracy_percentage), score: numeric(item.score),
+      maxScore: numeric(item.max_score), scorePercentage: nullableNumeric(item.score_percentage),
+    })),
+    questions: (raw.questions ?? []).map((item) => ({
+      questionId: item.source_question_id, sectionTitle: item.section_title || 'General section',
+      sectionPosition: numeric(item.section_position), questionPosition: numeric(item.question_position),
+      prompt: item.prompt, visualContent: Array.isArray(item.visual_content) ? item.visual_content : [],
+      type: item.type, attempts: numeric(item.attempts), answered: numeric(item.answered),
+      correct: numeric(item.correct), accuracyPercentage: nullableNumeric(item.accuracy_percentage),
+      averageAwarded: numeric(item.average_awarded), marks: numeric(item.marks),
+    })),
+    recentAttempts: (raw.recent_attempts ?? []).map((item) => ({
+      attemptId: item.attempt_id, studentId: item.student_id, fullName: item.full_name, email: item.email,
+      score: numeric(item.score), maxScore: numeric(item.max_score), percentage: numeric(item.percentage),
+      submittedAt: item.submitted_at, attemptNumber: numeric(item.attempt_number),
+    })),
+  }
+}
+
+/** Loads one batch student’s filtered attempt history and subject/section breakdown. */
+export async function loadAdminAssessmentStudentDetail(
+  batchId: string,
+  studentId: string,
+  filters: AdminAssessmentAnalyticsFilters,
+): Promise<AdminAssessmentStudentDetail> {
+  const { data, error } = await requireSupabase().rpc('get_admin_assessment_student_detail', {
+    target_batch: batchId,
+    target_student: studentId,
+    ...filteredAnalyticsArgs(filters),
+  })
+  if (error) throw error
+  const raw = (data ?? {}) as {
+    profile?: { student_id: string; full_name: string | null; email: string | null }
+    summary?: {
+      attempt_count?: number; average_percentage?: number; best_percentage?: number; latest_percentage?: number;
+      previous_percentage?: number | null; change_percentage_points?: number | null;
+    }
+    categories?: Array<{
+      category_id: string; category_type: 'subject' | 'section'; category_title: string;
+      questions: number; responses: number; answered: number; correct: number;
+      accuracy_percentage: number | null; score: number; max_score: number; score_percentage: number | null;
+    }>
+    attempts?: Array<{
+      attempt_id: string; test_id: string; test_title: string; score: number; max_score: number;
+      percentage: number; is_practice: boolean; attempt_number: number; submitted_at: string | null;
+    }>
+  }
+  return {
+    profile: {
+      studentId: raw.profile?.student_id ?? studentId,
+      fullName: raw.profile?.full_name ?? null,
+      email: raw.profile?.email ?? null,
+    },
+    summary: {
+      attemptCount: numeric(raw.summary?.attempt_count),
+      averagePercentage: numeric(raw.summary?.average_percentage),
+      bestPercentage: numeric(raw.summary?.best_percentage),
+      latestPercentage: numeric(raw.summary?.latest_percentage),
+      previousPercentage: nullableNumeric(raw.summary?.previous_percentage),
+      changePercentagePoints: nullableNumeric(raw.summary?.change_percentage_points),
+    },
+    categories: (raw.categories ?? []).map((item) => ({
+      categoryId: item.category_id, categoryType: item.category_type, categoryTitle: item.category_title,
+      questions: numeric(item.questions), responses: numeric(item.responses), answered: numeric(item.answered),
+      correct: numeric(item.correct), accuracyPercentage: nullableNumeric(item.accuracy_percentage),
+      score: numeric(item.score), maxScore: numeric(item.max_score), scorePercentage: nullableNumeric(item.score_percentage),
+    })),
+    attempts: (raw.attempts ?? []).map((item) => ({
+      attemptId: item.attempt_id, testId: item.test_id, testTitle: item.test_title,
+      score: numeric(item.score), maxScore: numeric(item.max_score), percentage: numeric(item.percentage),
+      isPractice: Boolean(item.is_practice), attemptNumber: numeric(item.attempt_number), submittedAt: item.submitted_at,
+    })),
+  }
+}

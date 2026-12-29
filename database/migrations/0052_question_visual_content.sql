@@ -8,7 +8,7 @@ alter table public.assessment_attempt_questions
 alter table public.assessment_attempt_questions
   alter column visual_content set default '[]'::jsonb;
 
-do $
+do $normalize_visual_snapshots$
 begin
   if exists (
     select 1
@@ -24,7 +24,7 @@ begin
   set visual_content='[]'::jsonb
   where visual_content='{}'::jsonb;
 end
-$;
+$normalize_visual_snapshots$;
 
 do $$
 begin
@@ -77,7 +77,7 @@ as $$
   );
 $$;
 
-revoke all on function private.can_access_question_visual(text) from public;
+revoke all on function private.can_access_question_visual(text) from public, anon;
 grant execute on function private.can_access_question_visual(text) to authenticated;
 
 drop policy if exists question_visuals_read_authenticated on storage.objects;

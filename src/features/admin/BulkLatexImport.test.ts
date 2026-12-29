@@ -51,4 +51,21 @@ describe('Bulk LaTeX import formats',()=>{
     expect(question.prompt).toBe('Interpret this graph.')
     expect(question.images).toEqual(['https://images.example.org/graph.png'])
   })
+
+  it('preserves cases environments inside a standard exam-class question',()=>{
+    const source=String.raw\`\\question{Find where \\(f'(\\mu)=\\begin{cases}
+<0, & \\mu<5,\\\\
+=0, & \\mu=5,\\\\
+>0, & \\mu>5.
+\\end{cases}\\).}
+\\begin{choices}
+\\choice{\\(\\mu<5\\)}
+\\correctchoice{\\(\\mu=5\\)}
+\\end{choices}\`
+    const [question]=parsePaper(source,'single_choice')
+    expect(question.prompt).toContain('\\\\begin{cases}')
+    expect(question.options).toHaveLength(2)
+    expect(question.answer).toBe('B')
+  })
+
 })

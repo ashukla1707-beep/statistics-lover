@@ -7,4 +7,6 @@
 .score-trend-dot{fill:var(--accent,#d4085f);stroke:var(--surface,#fff);stroke-width:3}
 .score-trend-point-label,.score-trend-value-label{fill:var(--text-muted,#64748b);font-size:12px}
 .score-trend-value-label{fill:var(--accent,#b8004e);font-size:11px;font-weight:800}
-.score-trend-endpoints{display:flex;justify-content:space-between;margin:.15rem 0 0 2.5rem;color:var(--text-muted,#64748b);font-size:.75rem}
+.score-trend-endpoints{display:flex;justify-content:space-between;gap:12px;margin:.15rem 2.5rem 0;color:var(--text-muted,#64748b);font-size:.75rem;min-width:0}
+.score-trend-endpoints span{white-space:nowrap}
+.score-trend-endpoints span:last-child{text-align:right}

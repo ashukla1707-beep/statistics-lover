@@ -124,3 +124,23 @@
   .analytics-detail-attempt-list article{align-items:flex-start}
   .analytics-admin-table{min-width:760px}
 }
+
+/* Mobile analytics readability: keep card headings clear of rounded edges and
+   prevent the question score column from forcing the summary wider than phone screens. */
+.assessment-question-highlights .admin-panel>.admin-panel-heading,
+.analytics-type-panel>.admin-panel-heading{padding:18px 20px}
+@media(max-width:620px){
+  .assessment-question-highlights .admin-panel>.admin-panel-heading,
+  .analytics-type-panel>.admin-panel-heading{padding:15px 14px}
+  .assessment-highlight-row{padding:13px 14px;overflow-wrap:anywhere}
+  .analytics-question-item>summary{
+    grid-template-columns:minmax(0,1fr) minmax(0,100px) 16px;
+    min-width:0;
+  }
+  .analytics-question-summary-title,
+  .analytics-question-summary-metric{min-width:0}
+  .analytics-question-summary-title>span,
+  .analytics-question-summary-title>strong,
+  .analytics-question-summary-metric>small{overflow-wrap:anywhere}
+  .analytics-question-summary-metric>small{max-width:none;line-height:1.35}
+}

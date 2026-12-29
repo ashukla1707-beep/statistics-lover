@@ -52,35 +52,60 @@ function extractImages(text:string):{text:string;images:string[]}{
 }
 function parseExamClassPaper(input:string,fallback:ImportType):Parsed[]{
  const source=stripComments(input)
- const questionPattern=/\\question\b\s*/g
- const parsed:Parsed[]=[]
- while(questionPattern.exec(source)){
-  const promptGroup=readGroup(source,questionPattern.lastIndex)
-  if(!promptGroup)continue
-  let cursor=promptGroup.end
-  while(/\s/.test(source[cursor]??''))cursor++
-  const options:Array<{text:string;correct:boolean}>=[]
-  const opening='\\begin{choices}'
-  const closing='\\end{choices}'
-  if(source.startsWith(opening,cursor)){
-   const blockStart=cursor+opening.length
-   const blockEnd=source.indexOf(closing,blockStart)
-   if(blockEnd>=0){
+ const questionPattern=/\\question\b(?:\s*\[[^\]]*\])?\s*/gi
+ const questionMatches:RegExpExecArray[]=[]
+ let questionMatch:RegExpExecArray|null
+ while((questionMatch=questionPattern.exec(source)))questionMatches.push(questionMatch)
+
+ return questionMatches.map((question,index)=>{
+  const bodyLimit=questionMatches[index+1]?.index??source.length
+  let promptStart=question.index+question[0].length
+  while(/\s/.test(source[promptStart]??''))promptStart++
+
+  const possibleChoices=source.indexOf('\\begin{choices}',promptStart)
+  const choicesStart=possibleChoices>=0&&possibleChoices<bodyLimit?possibleChoices:-1
+  let promptRaw=''
+  let afterPrompt=promptStart
+
+  if(source[promptStart]==='{'){
+   const group=readGroup(source,promptStart)
+   if(group){
+    promptRaw=group.value
+    afterPrompt=group.end
+   }else{
+    promptRaw=source.slice(promptStart,choicesStart>=0?choicesStart:bodyLimit)
+    afterPrompt=choicesStart>=0?choicesStart:bodyLimit
+   }
+  }else{
+   const promptEnd=choicesStart>=0?choicesStart:bodyLimit
+   promptRaw=source.slice(promptStart,promptEnd)
+    .replace(/\\end\{(?:questions|document)\}\s*$/i,'')
+   afterPrompt=promptEnd
+  }
+
+  let options:Array<{text:string;correct:boolean}>=[]
+  const opening=source.indexOf('\\begin{choices}',afterPrompt)
+  if(opening>=0&&opening<bodyLimit){
+   const blockStart=opening+'\\begin{choices}'.length
+   const blockEnd=source.indexOf('\\end{choices}',blockStart)
+   if(blockEnd>=0&&blockEnd<bodyLimit){
     const block=source.slice(blockStart,blockEnd)
-    const choicePattern=/\\(correctchoice|choice)\b\s*/g
-    let choiceMatch:RegExpExecArray|null
-    while((choiceMatch=choicePattern.exec(block))){
-     const group=readGroup(block,choicePattern.lastIndex)
-     if(!group)continue
-     options.push({text:group.value.trim(),correct:choiceMatch[1]==='correctchoice'})
-     choicePattern.lastIndex=group.end
-    }
-    cursor=blockEnd+closing.length
+    const choicePattern=/\\(correctchoice|choice)\b/gi
+    const choiceMatches=[...block.matchAll(choicePattern)]
+    options=choiceMatches.map((choice,choiceIndex)=>{
+     const valueStart=choice.index+choice[0].length
+     const valueEnd=choiceMatches[choiceIndex+1]?.index??block.length
+     const group=readGroup(block,valueStart)
+     const text=group&&group.end<=valueEnd
+      ? group.value.trim()
+      : block.slice(valueStart,valueEnd).trim()
+     return{text,correct:choice[1].toLowerCase()==='correctchoice'}
+    }).filter(option=>option.text.length>0)
    }
   }
-  questionPattern.lastIndex=Math.max(questionPattern.lastIndex,cursor)
-  const extracted=extractImages(promptGroup.value)
-  const correct=options.map((option,index)=>option.correct?String.fromCharCode(65+index):'').filter(Boolean)
+
+  const extracted=extractImages(promptRaw)
+  const correct=options.map((option,optionIndex)=>option.correct?String.fromCharCode(65+optionIndex):'').filter(Boolean)
   const type:AssessmentQuestionType=options.length
    ? correct.length>1?'multiple_choice':'single_choice'
    : normalizeType(undefined,fallback)
@@ -88,8 +113,9 @@ function parseExamClassPaper(input:string,fallback:ImportType):Parsed[]{
    ? options.map(option=>option.text)
    : fallback==='true_false'?['True','False']:[]
   const prompt=extracted.text
-  parsed.push({
-   number:parsed.length+1,
+
+  return{
+   number:index+1,
    prompt,
    options:normalizedOptions,
    type,
@@ -98,9 +124,8 @@ function parseExamClassPaper(input:string,fallback:ImportType):Parsed[]{
    images:extracted.images,
    confidence:prompt.trim().length>10?'ready':'review',
    requiresMarkedAnswer:options.length>0,
-  })
- }
- return parsed.filter(question=>question.prompt.trim().length>0)
+  }
+ }).filter(question=>question.prompt.trim().length>0)
 }
 
 export function parsePaper(input:string,fallback:ImportType):Parsed[]{

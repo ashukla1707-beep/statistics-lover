@@ -79,7 +79,7 @@ begin
   ),
   ranked_students as (
     select student_aggregate.*,
-      rank() over(order by average_percentage desc,student_id) as rank,
+      rank() over(order by average_percentage desc) as rank,
       case
         when average_percentage < 50 then 'needs_attention'
         when latest_percentage - previous_percentage <= -10 then 'declining'
@@ -109,7 +109,7 @@ begin
   ),
   ranked_tests as (
     select test_aggregate.*,
-      dense_rank() over(order by average_percentage desc,test_id) as rank
+      dense_rank() over(order by average_percentage desc) as rank
     from test_aggregate
   ),
   summary as (
@@ -261,6 +261,7 @@ begin
   with scoped as (
     select
       a.id,
+      a.schedule_id,
       a.score,
       a.max_score,
       case when a.max_score > 0 then round((a.score/a.max_score)*100,2) else 0::numeric end as percentage,
@@ -299,7 +300,7 @@ begin
       sum(aq.marks) as max_score
     from public.assessment_attempt_questions aq
     join scoped s on s.id=aq.attempt_id
-    join public.assessment_test_schedules schedule on schedule.id=s.id
+    join public.assessment_test_schedules schedule on schedule.id=s.schedule_id
     join public.assessment_tests t on t.id=schedule.test_id
     join public.subjects subject on subject.id=aq.subject_id and subject.batch_id=t.batch_id
     group by subject.id,subject.title
@@ -479,7 +480,7 @@ begin
       aq.marks
     from public.assessment_attempt_questions aq
     join scoped s on s.id=aq.attempt_id
-    join public.assessment_test_schedules schedule on schedule.id=schedule.id
+    join public.assessment_test_schedules schedule on schedule.id=s.schedule_id
     join public.assessment_tests t on t.id=schedule.test_id
     left join public.assessment_test_sections section
       on section.test_id=t.id and section.position=aq.section_position

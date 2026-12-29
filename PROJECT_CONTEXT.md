@@ -1991,3 +1991,49 @@ Audited branches against `develop` at `75fbc51cfc295f755cec05cde89c4112071fd20c`
 - This version stores and plays the uploaded source directly. It does **not** transcode, package adaptive HLS/DASH, produce multiple resolutions, or provide DRM. Large full-length recordings will generally exceed the 45 MiB per-file free-plan guardrail; review storage plan/quota or an approved external video architecture before raising limits.
 - Database verification on 2026-12-29: bucket is private, limit/MIME list correct, table RLS enabled, authenticated RPC grants present, anon execution denied, arbitrary object paths denied by policy helpers, zero assets/objects at validation. Supabase Security Advisor showed only previously known unrelated commerce RPC/password-protection warnings.
 - No sample video has been uploaded and no real teacher/student device playback test has been performed yet; the owner plans to test the workflow later. Do not claim end-to-end playback on a real recording until such a test is completed.
+
+
+## NEXT RELEASE MILESTONE — MAIN / DEVELOP RECONCILIATION (2026-12-29)
+
+### Current repository state
+- Current `develop` HEAD at this checkpoint: `975ea699f1a1003689af72bead7d0f47ec28f281` — private resumable lecture-video implementation merged via PR #78.
+- Current `main` HEAD at this checkpoint: `a432fb11eb5aa7145dc7cb3fc64defa8843ef667`.
+- GitHub compare reported `develop` **681 commits ahead** of `main`, and `main` **51 commits ahead** of `develop` (19 changed paths in the compare result). These counts are a point-in-time snapshot and must be refreshed before any release action.
+- No production deployment or production database migration was performed as part of the latest feature integration. Production branch remains unchanged.
+
+### Owner-approved next task
+The next task is a complete, careful **production branch reconciliation and release-readiness audit**, beginning with the 51 commits present on `main` but absent from `develop`, followed by migration source/history reconciliation. This is an audit and preparation task, not permission to deploy.
+
+### Required order of work
+1. Re-fetch current `main` and `develop` heads and compare them. Do not rely on the commit counts above if either branch has moved.
+2. Inventory every main-only commit and its affected paths. Group related commits, identify production-only bug fixes, configuration, assets, Android shell/route differences, dependency changes and migrations. Determine which changes are still required and which are already superseded by newer `develop` implementations.
+3. Review each relevant diff against current `develop`. Preserve required production fixes without reverting newer features. If two commits conflict, follow the owner's rule: prefer the latest intended implementation, but first establish chronology, dependencies and behavior; do not blindly choose a later commit if it removes a required fix.
+4. Reconcile database migration source-of-truth before creating a release PR:
+   - Establish which migration runner actually executes the custom `database/migrations` folder and how it orders files.
+   - Inspect the Supabase migration ledger in Dev and Production separately; never infer applied state from filenames alone.
+   - Resolve duplicate numeric prefixes on `develop` (previous audit found duplicates including `0024`, `0028`, `0035`, `0041`, `0043`, `0044`, `0045`, `0046`, and `0047`) without blindly renaming or replaying applied migrations.
+   - Restore authoritative SQL source for live assessment/topic-insight functionality that was found on old `main` but missing from `develop`; the previous audit specifically identified `0033_student_topic_insights_and_private_test_rank.sql`, `0034_student_assessment_section_topic_fallback.sql`, and a third live migration whose source was not located in either branch tree.
+   - Build a canonical, ordered migration manifest mapping source files to exact migration versions and live ledger entries. Verify a fresh Dev/bootstrap path without replaying or mutating Production.
+5. Review current Supabase schema, RLS/storage policies and required secrets/configuration against the candidate release. Any new SQL should be applied only to the Development project for validation, with explicit migration tracking.
+6. Create a focused, reviewable `develop` → `main` release PR only after reconciliation is complete. Avoid bulk merges that obscure the actual release diff. Re-run Quality, tests, security checks and Vercel build/preview against the exact candidate.
+7. Inspect the final release diff, deployment target, environment variables, database migration plan and rollback strategy. Present the release summary and blockers to the owner.
+8. **Do not merge the release PR, deploy to Vercel Production, change production Supabase, alter DNS/Cloudflare, or publish an Android APK without explicit owner approval at the release checkpoint.**
+
+### Preserved project rules
+- Integrate approved feature work into `develop` first; do not routinely merge stale feature-branch histories.
+- Do not merge the old heavily diverged PR #58 blindly.
+- Prefer the latest intended implementation when resolving commit conflicts, after checking dependencies and preserving required behavior.
+- **No patch work:** implement complete, coherent changes with appropriate tests and documentation; avoid temporary or partial workarounds.
+- Do not delete remote branches automatically; retain them until a separate branch-cleanup review.
+- Current hosting direction is Vercel. Cloudflare Worker/Stream/archive branches remain deferred/reverted and must not be revived without a fresh architecture decision.
+- The private lecture-video implementation is on `develop`; it uses the private Supabase `lecture-videos` bucket with a 45 MiB per-file guardrail on the current Free plan. It has not yet had a real-video, physical-device acceptance test.
+- Android UPI website fix remains unverified on Production until the relevant Vercel production deployment and physical Android checkout are tested.
+- Keep production unchanged during this reconciliation and audit.
+
+### Completion criteria
+- All required main-only behavior is represented in the candidate `develop` release without losing newer work.
+- Migration source files, ordering, ledger versions and bootstrap path are reconciled and documented.
+- No unexplained schema/policy/configuration gap remains.
+- Quality and Vercel Preview pass on the exact release candidate.
+- A focused release PR, release notes, migration plan and rollback plan are ready for owner review.
+- Production remains untouched until explicit approval.

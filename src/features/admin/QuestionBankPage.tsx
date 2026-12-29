@@ -131,6 +131,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
 
   async function uploadQuestionImage(file:File){
     if(!form)return
+    if(form.visualContent.length>=10)throw new Error('A question can contain up to 10 visuals.')
     const userId=identity?.userId
     if(!userId)throw new Error('Sign in again before attaching question images.')
     const allowed:Record<string,string>={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif'}
@@ -159,6 +160,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
 
   function addInlineSvg(){
     if(!form)return
+    if(form.visualContent.length>=10){setError('A question can contain up to 10 visuals.');return}
     const source=form.visualSvgDraft.trim()
     if(source.length>200000||!source.toLowerCase().startsWith('<svg')||!source.toLowerCase().endsWith('</svg>')){setError('Enter one complete SVG diagram (maximum 200 KB).');return}
     setForm(current=>current?({...current,visualContent:[...current.visualContent,{kind:'svg',source}],visualSvgDraft:''}):current)

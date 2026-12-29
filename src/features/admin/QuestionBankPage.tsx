@@ -6,6 +6,7 @@ import { AdminSubnav } from './AdminSubnav'
 import { RichContent } from '../../components/ui/RichContent'
 import { RichContentPreview } from '../../components/ui/RichContentPreview'
 import { QuestionVisuals } from '../../components/QuestionVisuals'
+import { QuestionSvgDiagramBuilder } from '../../components/QuestionSvgDiagramBuilder'
 import { requireSupabase } from '../../services/supabase/client'
 import { BulkLatexImport } from './BulkLatexImport'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
@@ -142,6 +143,20 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
     setForm(current=>current?({...current,visualContent:[...current.visualContent,{kind:'image',source:`storage://${path}`,alt:file.name.split('.').slice(0,-1).join('.')||'Question illustration'}]}):current)
   }
 
+  function addGeneratedSvg(source:string){
+    if(!form)return
+    if(form.visualContent.length>=10){setError('A question can contain up to 10 visuals.');return}
+    if(source.length>200000||typeof DOMParser==='undefined'){setError('This SVG diagram is invalid or too large.');return}
+    const parsed=new DOMParser().parseFromString(source,'image/svg+xml')
+    if(parsed.querySelector('parsererror')||parsed.documentElement.localName.toLowerCase()!=='svg'){setError('The diagram builder produced invalid SVG.');return}
+    setForm(current=>current?({...current,visualContent:[...current.visualContent,{kind:'svg',source}]}):current)
+    setError(null)
+  }
+
+  function removeVisual(index:number){
+    setForm(current=>current?({...current,visualContent:current.visualContent.filter((_,i)=>i!==index)}):current)
+  }
+
   function addInlineSvg(){
     if(!form)return
     const source=form.visualSvgDraft.trim()
@@ -202,7 +217,13 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
         <label className="form-field admin-field-wide"><span>Question (LaTeX supported)</span><textarea required rows={5} maxLength={10000} value={form.prompt} onChange={(e)=>setForm((x)=>x&&({...x,prompt:e.target.value}))}/><small>Wrap inline mathematics in $...$ and display equations in $...$. You can also use \(...\) and \[...\].</small></label>
         <div className="math-preview admin-field-wide"><span className="math-preview-label">Question preview</span><RichContent content={form.prompt||"Your question preview will appear here."}/></div>
         <label className="form-field admin-field-wide"><span>Explanation</span><textarea rows={4} maxLength={12000} value={form.explanation} onChange={(e)=>setForm((x)=>x&&({...x,explanation:e.target.value}))}/><RichContentPreview content={form.explanation}/></label>
-        <div className="question-visual-editor admin-field-wide"><label className="form-field"><span>Attach question image (PNG, JPEG, WebP or GIF · max 10 MB)</span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e)=>{const input=e.currentTarget;const file=input.files?.[0];input.value='';if(file)void uploadQuestionImage(file).catch((cause)=>setError(errorMessage(cause)))}}/></label><label className="form-field"><span>SVG diagram source</span><textarea rows={4} maxLength={200000} value={form.visualSvgDraft} onChange={(e)=>setForm((x)=>x&&({...x,visualSvgDraft:e.target.value}))} placeholder="Paste a complete SVG diagram"/></label><div className="admin-form-actions"><button type="button" className="button button-small button-secondary" onClick={addInlineSvg} disabled={!form.visualSvgDraft.trim()}>Add SVG diagram</button></div>{form.visualContent.length>0&&<div className="question-visual-editor-preview"><strong>Attached visuals ({form.visualContent.length})</strong><QuestionVisuals visuals={form.visualContent} compact/></div>}</div>
+        <div className="question-visual-editor admin-field-wide">
+          <QuestionSvgDiagramBuilder onAdd={addGeneratedSvg}/>
+          <label className="form-field"><span>Advanced SVG source (optional)</span><textarea rows={4} maxLength={200000} value={form.visualSvgDraft} onChange={(e)=>setForm((x)=>x&&({...x,visualSvgDraft:e.target.value}))} placeholder="Paste or edit a complete SVG diagram"/></label>
+          <div className="admin-form-actions"><button type="button" className="button button-small button-secondary" onClick={addInlineSvg} disabled={!form.visualSvgDraft.trim()||form.visualContent.length>=10}>Add SVG source</button></div>
+          <label className="form-field"><span>Attach question image (PNG, JPEG, WebP or GIF · max 10 MB)</span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e)=>{const input=e.currentTarget;const file=input.files?.[0];input.value='';if(file)void uploadQuestionImage(file).catch((cause)=>setError(errorMessage(cause)))}}/></label>
+          {form.visualContent.length>0&&<div className="question-visual-editor-preview"><strong>Attached visuals ({form.visualContent.length}/10)</strong>{form.visualContent.map((visual,index)=><div className="question-visual-editor-item" key={visual.kind+'-'+index}><QuestionVisuals visuals={[visual]} compact/><button type="button" className="admin-danger-button" onClick={()=>removeVisual(index)}>Remove visual {index+1}</button></div>)}</div>}
+        </div>
       </div>
       {(form.type==='single_choice'||form.type==='multiple_choice')&&<div className="question-options-editor"><div className="admin-form-subheading"><strong>Answer options</strong><button type="button" className="admin-text-button" onClick={()=>setForm((x)=>x&&({...x,options:[...x.options,{text:'',isCorrect:false}]}))}>+ Add option</button></div>{form.options.map((option,index)=><div className="question-option-draft" key={index}><label><input type={form.type==='single_choice'?'radio':'checkbox'} name={form.type==='single_choice'?'correct-option':undefined} checked={option.isCorrect} onChange={(e)=>setOption(index,{isCorrect:e.target.checked})}/><span>Correct</span></label><input required value={option.text} placeholder={`Option ${index+1}`} onChange={(e)=>setOption(index,{text:e.target.value})}/>{form.options.length>2&&<button type="button" className="admin-danger-button" onClick={()=>setForm((x)=>x&&({...x,options:x.options.filter((_,i)=>i!==index)}))}>Remove</button>}</div>)}</div>}
       {form.type==='numeric'&&<div className="admin-form-grid"><label className="form-field"><span>Correct numeric answer</span><input required type="number" step="any" value={form.numericAnswer} onChange={(e)=>setForm((x)=>x&&({...x,numericAnswer:e.target.value}))}/></label><label className="form-field"><span>Allowed tolerance ±</span><input type="number" min="0" step="any" value={form.numericTolerance} onChange={(e)=>setForm((x)=>x&&({...x,numericTolerance:e.target.value}))}/></label></div>}

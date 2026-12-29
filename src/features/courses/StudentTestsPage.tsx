@@ -35,10 +35,7 @@ export function StudentTestsPage() {
       .then(async ([enrollments, rows]) => {
         const found = enrollments.find((item) => item.batch.id === batchId) ?? null
         if (!found) throw new Error('This batch is not assigned to your account.')
-        const studentAttempts = await loadStudentAssessmentAttempts(
-          [found.enrollmentId],
-          rows.map((row) => row.scheduleId),
-        )
+        const studentAttempts = await loadStudentAssessmentAttempts(batchId)
         if (!active) return
         setEnrollment(found)
         setTests(rows)
@@ -100,8 +97,10 @@ export function StudentTestsPage() {
               const open = !upcoming && !closed
               const testAttempts = attempts.filter((attempt) => attempt.scheduleId === test.scheduleId)
               const inProgress = testAttempts.find((attempt) => attempt.status === 'in_progress' && !attempt.isPractice)
-              const completed = testAttempts.find((attempt) => attempt.status === 'submitted')
-              const latestSolution = testAttempts.find((attempt) => attempt.status === 'submitted')
+              const completed = testAttempts.find((attempt) => attempt.status === 'submitted' || attempt.status === 'expired')
+              const latestSolution = testAttempts.find((attempt) =>
+                (attempt.status === 'submitted' || attempt.status === 'expired') && attempt.resultReleased,
+              )
               const stateLabel = upcoming ? 'Upcoming' : closed ? 'Closed' : completed ? 'Completed' : 'Open'
               const stateClass = completed && open ? 'student-test-state is-completed' : open ? 'student-test-state is-open' : 'student-test-state'
 

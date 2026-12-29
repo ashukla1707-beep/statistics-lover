@@ -1,45 +1,41 @@
-# Statistics Lover — on-device question extraction
+# Statistics Lover — local question extraction
 
-Statistics Lover runs the open-source PaddleOCR-VL vision model directly in the browser. The selected PDF stays on the current device; there is no shared worker, remote OCR server or paid AI API.
+The in-app Question Bank importer uses PDF.js and Tesseract.js in the browser. The selected PDF or image is processed on the current device; the source document is not uploaded to an OCR server or paid AI API.
 
-## Device compatibility check
+## Supported sources and limits
 
-Before downloading the model, Question Bank runs browser diagnostics and checks:
+- PDF, JPEG, PNG and WebP files.
+- Maximum source-file size: 20 MB.
+- Maximum PDF length: 30 pages per extraction.
+- Selectable PDF text is read directly where available.
+- Scanned PDF pages and image files are processed with Tesseract.js.
+- English, Hindi, or English + Hindi OCR language selection.
 
-- WebGPU and a compatible graphics adapter.
-- `shader-f16`, required by this model runtime.
-- GPU buffer and storage-buffer limits.
-- Available browser storage (at least 2.5 GB before first download).
-- Device memory (8 GB is recommended; devices with unknown or lower reported memory require an explicit acknowledgement).
+The PDF.js worker and Tesseract core runtime are bundled with the application. Tesseract language data is fetched from the configured language-data host on first use and cached by the browser. Internet access is therefore required to obtain language data unless the browser already has it cached.
 
-If a hard requirement is missing, the model download button stays disabled. The user can use basic local PDF text/OCR as a fallback or open Statistics Lover on a compatible device. A cached model can be reused; it is not downloaded again unless the browser has cleared its cache.
+## Extraction workflow
 
-## Model download and inference
+1. Select a PDF or supported image in Question Bank.
+2. PDF.js reads the page text where it is selectable.
+3. If a page has insufficient readable text, the page is rendered locally and passed to Tesseract.js.
+4. The local parser creates editable question candidates with source-page references and a confidence estimate.
+5. Staff review the question text, formulas, question type, options and answer keys, then save selected items as drafts.
 
-- Model package: `@sotaocr/paddleocr-vl-webgpu`, pinned to version `0.1.0`.
-- The model is downloaded on first use and cached in the browser's persistent storage where supported.
-- The current model download is approximately 2.04 GB.
-- PDF.js renders pages one at a time. The vision model recognises each rendered page directly in the browser.
-- The model path supports PDFs up to 20 pages per extraction.
-- Progress shows model download/cache status and page inference progress.
-- The model engine and PDF resources are disposed after extraction.
+OCR is not an answer-solving system. It does not infer a correct option or numeric answer where the source does not make that information explicit. Review every extracted candidate before publication.
 
-No PDF is uploaded for model inference. The model files are downloaded from the model-hosting origin; these are model assets, not user documents.
+## Mathematical notation and diagrams
 
-## Fallback and images
+Mathematical notation can be imperfect, especially in scanned pages, low-resolution images, multi-column layouts and papers using unusual fonts. Selectable tagged PDF mathematics can be reconstructed more accurately than scanned mathematical notation, but every formula still requires review.
 
-If the device is incompatible, the user can choose basic local extraction. PDF.js reads selectable text, and Tesseract.js processes scanned pages or images. This fallback is less capable with mathematical notation and complex layouts than the vision model.
+The text extraction workflow does **not** automatically detect, crop or attach figures, graphs, tables or geometry diagrams. During question review, use the per-question image attachment control to upload a manually cropped figure from the source. Supported attachments are PNG, JPEG, WebP or GIF up to 10 MB. These visuals are stored in the private `question-visuals` bucket and saved with the question; they are not included in the source-PDF upload.
 
-## Review and saving
+## Device resources
 
-The common question parser converts the model's structured output into editable review cards. Question type, options, formula text and answer keys must be checked against the source. Answers are never invented when the model does not return an explicit answer.
-
-Questions are saved through the existing Question Bank workflow as drafts. Nothing is published automatically.
+The current in-app Tesseract workflow does not require WebGPU, `shader-f16`, a multi-gigabyte PaddleOCR model download or a dedicated extraction computer. The browser still needs sufficient memory to render PDF pages and process images.
 
 ## Privacy and cost
 
-- PDF inference happens on the current device.
-- No shared extraction worker or cloud processing queue is used.
-- No paid AI API, hosted inference API, or rented GPU is required.
-- The browser downloads the model assets once per device and caches them.
-- Device compatibility depends on browser, operating system, GPU driver and available storage. Hardware that lacks WebGPU or `shader-f16` cannot run this model.
+- The source PDF/image remains on the current device during text extraction and OCR.
+- No shared extraction worker, server-side OCR service, rented GPU or paid AI inference API is used.
+- OCR language data is a separate browser download and may be cached by the browser.
+- Attached question figures are uploaded only after a staff member explicitly selects them for a question; they are stored in the private question-visuals bucket and served through authorised signed URLs.

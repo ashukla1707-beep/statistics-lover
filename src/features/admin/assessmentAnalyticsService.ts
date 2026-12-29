@@ -1,5 +1,6 @@
 import { requireSupabase } from '../../services/supabase/client'
 import type { QuestionVisual } from './questionBankService'
+import { loadMyAssessmentActivity } from './testScheduleService'
 
 export interface TestAnalyticsSummary{
   attemptCount:number
@@ -230,56 +231,36 @@ export async function loadMyAssessmentAnalytics(batchId:string):Promise<StudentA
   const {data:rankData,error:rankError}=await requireSupabase().rpc('get_my_assessment_batch_rank',{target_batch:batchId})
   if(rankError)throw rankError
   const rankRaw=(rankData??{}) as {rank:number|null;cohort_size?:number;average_percentage:number|null}
-  const recentAttempts=(raw.recent_attempts??[])
-  const attemptIds=recentAttempts.map((attempt)=>attempt.attempt_id)
-  const scheduleByAttempt=new Map<string,string>()
-  if(attemptIds.length){
-    const {data:attemptRows,error:attemptError}=await requireSupabase()
-      .from('assessment_attempts').select('id,schedule_id').in('id',attemptIds)
-    if(attemptError)throw attemptError
-    for(const row of (attemptRows??[]) as Array<{id:string;schedule_id:string}>){
-      scheduleByAttempt.set(row.id,row.schedule_id)
-    }
-  }
-  const sectionsByTitle = new Map<string,{questions:number;answered:number;correct:number;score:number;maxScore:number}>()
-  if(attemptIds.length){
-    const {data:questionRows,error:questionError}=await requireSupabase()
-      .from('assessment_attempt_questions')
-      .select('attempt_id,section_title,marks,was_answered,is_correct,awarded_score')
-      .in('attempt_id',attemptIds)
-    if(questionError)throw questionError
-    for(const row of (questionRows??[]) as Array<{attempt_id:string;section_title:string|null;marks:number|string;was_answered:boolean;is_correct:boolean|null;awarded_score:number|string|null}>){
-      const title=row.section_title?.trim()||'General'
-      const current=sectionsByTitle.get(title)??{questions:0,answered:0,correct:0,score:0,maxScore:0}
-      current.questions+=1
-      current.answered+=row.was_answered?1:0
-      current.correct+=row.is_correct===true?1:0
-      current.score+=Number(row.awarded_score??0)
-      current.maxScore+=Number(row.marks??0)
-      sectionsByTitle.set(title,current)
-    }
-  }
-  const sections=[...sectionsByTitle.entries()].map(([sectionTitle,item])=>({
-    sectionTitle,...item,
-    accuracyPercentage:item.answered?item.correct/item.answered*100:0,
-    scorePercentage:item.maxScore?item.score/item.maxScore*100:0,
-  }))
+  const activity=await loadMyAssessmentActivity(batchId)
+
   return{
     summary:{
       attemptCount:numeric(raw.summary?.attempt_count),averagePercentage:numeric(raw.summary?.average_percentage),
       bestPercentage:numeric(raw.summary?.best_percentage),totalCorrect:numeric(raw.summary?.total_correct),
       totalIncorrect:numeric(raw.summary?.total_incorrect),totalUnanswered:numeric(raw.summary?.total_unanswered),
     },
-    subjects:(raw.subjects??[]).map((s)=>({subjectId:s.subject_id,subjectTitle:s.subject_title,questions:numeric(s.questions),answered:numeric(s.answered),correct:numeric(s.correct),accuracyPercentage:numeric(s.accuracy_percentage),score:numeric(s.score),maxScore:numeric(s.max_score),scorePercentage:numeric(s.score_percentage)})),
-    sections,
-    rank:{rank:rankRaw.rank===null?null:Number(rankRaw.rank),cohortSize:numeric(rankRaw.cohort_size),averagePercentage:rankRaw.average_percentage===null?null:Number(rankRaw.average_percentage)},
-    recentAttempts:recentAttempts.flatMap((a)=>{
-      const scheduleId=scheduleByAttempt.get(a.attempt_id)
-      return scheduleId?[{attemptId:a.attempt_id,scheduleId,testTitle:a.test_title,score:numeric(a.score),maxScore:numeric(a.max_score),percentage:numeric(a.percentage),submittedAt:a.submitted_at,attemptNumber:numeric(a.attempt_number)}]:[]
-    }),
+    subjects:(raw.subjects??[]).map((s)=>({
+      subjectId:s.subject_id,subjectTitle:s.subject_title,questions:numeric(s.questions),answered:numeric(s.answered),
+      correct:numeric(s.correct),accuracyPercentage:numeric(s.accuracy_percentage),score:numeric(s.score),
+      maxScore:numeric(s.max_score),scorePercentage:numeric(s.score_percentage),
+    })),
+    sections:activity.sections,
+    rank:{
+      rank:rankRaw.rank===null?null:Number(rankRaw.rank),
+      cohortSize:numeric(rankRaw.cohort_size),
+      averagePercentage:rankRaw.average_percentage===null?null:Number(rankRaw.average_percentage),
+    },
+    recentAttempts:activity.attempts
+      .filter((attempt)=>attempt.resultReleased&&attempt.score!==null&&attempt.maxScore!==null)
+      .slice(0,20)
+      .map((attempt)=>({
+        attemptId:attempt.id,scheduleId:attempt.scheduleId,testTitle:attempt.testTitle,
+        score:attempt.score??0,maxScore:attempt.maxScore??0,
+        percentage:attempt.maxScore?((attempt.score??0)/attempt.maxScore)*100:0,
+        submittedAt:attempt.submittedAt,attemptNumber:attempt.attemptNumber,
+      })),
   }
 }
-
 
 /** Private insights returned only for the signed-in student with access to this batch. */
 export interface StudentTopicAnalytics {

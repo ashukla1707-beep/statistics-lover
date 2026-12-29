@@ -3,11 +3,14 @@ import { createWorker } from 'tesseract.js'
 import tesseractWorkerUrl from 'tesseract.js/dist/worker.min.js?url'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { MathContent } from '../../components/math/MathContent'
-import { saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
+import { QuestionVisuals } from '../../components/QuestionVisuals'
+import { requireSupabase } from '../../services/supabase/client'
+import { useAuth } from '../auth'
+import { saveManagedQuestion, type AssessmentQuestionType, type QuestionVisual } from './questionBankService'
 import '../../styles/question-image-import.css'
 
 type ExtractedOption={text:string;is_correct:boolean}
-type ExtractedQuestion={question_type:AssessmentQuestionType;prompt:string;options:ExtractedOption[];answer_text:string|null;numeric_answer:number|null;explanation:string;confidence:number;review_note:string;saved?:boolean;source_number?:number;source_pages?:number[];extraction_source?:'local'}
+type ExtractedQuestion={question_type:AssessmentQuestionType;prompt:string;options:ExtractedOption[];answer_text:string|null;numeric_answer:number|null;explanation:string;confidence:number;review_note:string;saved?:boolean;source_number?:number;source_pages?:number[];extraction_source?:'local';visualContent?:QuestionVisual[]}
 type Props={subjectId:string;moduleId:string|null;lectureId:string|null;onSaved:()=>Promise<void>|void}
 const MAX_FILE_BYTES=20*1024*1024
 const MAX_PDF_PAGES=30
@@ -589,6 +592,7 @@ async function extractFromFile(file:File,onProgress:(message:string)=>void,langu
 }
 
 export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props){
+ const {identity}=useAuth()
  const reviewStateKey='statistics-lover:question-review:v1:'+subjectId+':'+(moduleId??'')+':'+(lectureId??'')
  const [initialReview]=useState(()=>readQuestionReview(reviewStateKey))
  const [file,setFile]=useState<File|null>(null),[questions,setQuestions]=useState<ExtractedQuestion[]>(()=>initialReview?.questions??[])
@@ -679,6 +683,30 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
   }catch(e){setError(errorText(e));setMessage('')}finally{setBusy(false)}
  }
  function patch(index:number,patch:Partial<ExtractedQuestion>){setQuestions(rows=>rows.map((q,i)=>i===index?{...q,...patch}:q))}
+ async function attachCroppedVisual(index:number,file:File){
+  const question=questions[index]
+  if(!question||question.saved)throw new Error('Save a question before changing its attached visuals.')
+  if((question.visualContent?.length??0)>=10)throw new Error('A question can contain up to 10 visuals.')
+  const userId=identity?.userId
+  if(!userId)throw new Error('Sign in again before attaching a question image.')
+  const allowed:Record<string,string>={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif'}
+  const extension=allowed[file.type]
+  if(!extension)throw new Error('Choose a PNG, JPEG, WebP or GIF image.')
+  if(file.size>10*1024*1024)throw new Error('The cropped question image must be 10 MB or smaller.')
+  const path=userId+'/'+crypto.randomUUID()+'.'+extension
+  const {error}=await requireSupabase().storage.from('question-visuals').upload(path,file,{contentType:file.type,upsert:false})
+  if(error)throw error
+  patch(index,{visualContent:[...(question.visualContent??[]),{kind:'image',source:'storage://'+path,alt:file.name||'Question diagram'}]})
+ }
+ async function discardReview(){
+  const paths=questions.filter(question=>!question.saved).flatMap(question=>(question.visualContent??[])
+   .filter(visual=>visual.kind==='image'&&visual.source.startsWith('storage://'))
+   .map(visual=>visual.source.slice('storage://'.length)))
+  if(paths.length)await requireSupabase().storage.from('question-visuals').remove(paths).catch(()=>undefined)
+  setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value=''
+  await removeLocalFile(localFileKey).catch(()=>undefined)
+  setMessage('Selected file, review draft and unsaved attached visuals cleared from this device.')
+ }
  async function saveReviewed(){
   const pending=questions.map((q,index)=>({q,index})).filter(({q})=>!q.saved)
   if(!pending.length)return
@@ -693,7 +721,7 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
      if(q.question_type==='single_choice'&&correct>1)throw new Error('Question '+(index+1)+': a single-correct MCQ can have at most one selected answer in a draft.')
     }
     if(q.question_type==='numeric'&&q.numeric_answer!==null&&!Number.isFinite(q.numeric_answer))throw new Error('Question '+(index+1)+': enter a valid numeric answer.')
-    await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type:q.question_type,difficulty:'medium',source:'original',sourceLabel:'',sourceYear:null,prompt:q.prompt.trim(),explanation:q.explanation||'',marks:1,negativeMarks:0,status:'draft',options:q.options.map((o,position)=>({text:o.text.trim(),position,isCorrect:o.is_correct})),answerText:q.question_type==='short_text'?q.answer_text||'':'',numericAnswer:q.question_type==='numeric'?q.numeric_answer:null,numericTolerance:0})
+    await saveManagedQuestion({id:null,subjectId,moduleId,lectureId,type:q.question_type,difficulty:'medium',source:'original',sourceLabel:'',sourceYear:null,prompt:q.prompt.trim(),explanation:q.explanation||'',marks:1,negativeMarks:0,status:'draft',options:q.options.map((o,position)=>({text:o.text.trim(),position,isCorrect:o.is_correct})),answerText:q.question_type==='short_text'?q.answer_text||'':'',numericAnswer:q.question_type==='numeric'?q.numeric_answer:null,numericTolerance:0,visualContent:q.visualContent??[]})
     savedNow++;setQuestions(rows=>rows.map((item,i)=>i===index?{...item,saved:true}:item))
    }
    await onSaved();await removeLocalFile(localFileKey).catch(()=>undefined);setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';setMessage('Successfully saved '+savedNow+' question(s) as drafts. You can complete their answer keys later. '+'The file was processed locally in this browser.')
@@ -716,12 +744,17 @@ export function QuestionImageImport({subjectId,moduleId,lectureId,onSaved}:Props
     <label className="form-field"><span>Question type</span><select value={q.question_type} onChange={e=>patch(index,{question_type:e.target.value as AssessmentQuestionType})}><option value="single_choice">MCQ — one correct answer</option><option value="multiple_choice">MCQ — multiple correct answers</option><option value="numeric">Numeric</option><option value="short_text">Short text</option></select></label>
     <label className="form-field"><span>Question text (correct OCR and formulas here)</span><textarea rows={4} value={q.prompt} onChange={e=>patch(index,{prompt:e.target.value})}/></label>
     <div className="math-preview"><span className="math-preview-label">Math preview</span><MathContent content={q.prompt}/></div>
+    <div className="question-extraction-visuals">
+     <p className="admin-help-text">Diagrams are not automatically cropped from the PDF. Attach a cropped graph or figure from the source to preserve it with this question.</p>
+     <QuestionVisuals visuals={q.visualContent??[]} compact/>
+     <label className="form-field"><span>Attach cropped diagram (PNG, JPEG, WebP or GIF · max 10 MB)</span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={busy||q.saved} onChange={event=>{const input=event.currentTarget;const selected=input.files?.[0];input.value='';if(selected)void attachCroppedVisual(index,selected).catch(cause=>setError(errorText(cause)))}}/></label>
+    </div>
     {(q.question_type==='single_choice'||q.question_type==='multiple_choice')&&<div className="question-options-editor">{q.options.map((o,oi)=><div className="question-option-draft" key={oi}><label><input type={q.question_type==='single_choice'?'radio':'checkbox'} name={'extracted-correct-'+index} checked={o.is_correct} onChange={()=>patch(index,{options:q.options.map((option,i)=>({...option,is_correct:q.question_type==='single_choice'?i===oi:(i===oi?!option.is_correct:option.is_correct)}))})}/><span>Correct answer</span></label><input value={o.text} onChange={e=>patch(index,{options:q.options.map((option,i)=>i===oi?{...option,text:e.target.value}:option)})}/></div>)}</div>}
     {q.question_type==='numeric'&&<label className="form-field"><span>Correct numeric answer</span><input type="number" value={q.numeric_answer??''} onChange={e=>patch(index,{numeric_answer:e.target.value===''?null:Number(e.target.value)})}/></label>}
     {q.question_type==='short_text'&&<label className="form-field"><span>Expected answer (required)</span><textarea rows={2} value={q.answer_text??''} onChange={e=>patch(index,{answer_text:e.target.value})}/></label>}
     <label className="form-field"><span>Explanation (optional)</span><textarea rows={2} value={q.explanation??''} onChange={e=>patch(index,{explanation:e.target.value})}/></label>
    </article>)}
-   <div className="admin-form-actions"><button type="button" className="button button-small" disabled={busy||!questions.some(q=>!q.saved)} onClick={()=>void saveReviewed()}>{busy?(saveProgress||'Saving…'):'Save '+questions.filter(q=>!q.saved).length+' remaining questions as drafts'}</button><button type="button" className="admin-text-button" disabled={busy} onClick={()=>{setQuestions([]);fileRef.current=null;setFile(null);if(fileInputRef.current)fileInputRef.current.value='';void removeLocalFile(localFileKey).catch(()=>undefined);setMessage('Selected file and extraction draft cleared from this device.')}}>Discard extraction</button></div>
+   <div className="admin-form-actions"><button type="button" className="button button-small" disabled={busy||!questions.some(q=>!q.saved)} onClick={()=>void saveReviewed()}>{busy?(saveProgress||'Saving…'):'Save '+questions.filter(q=>!q.saved).length+' remaining questions as drafts'}</button><button type="button" className="admin-text-button" disabled={busy} onClick={()=>void discardReview()}>Discard extraction</button></div>
   </div>}
  </section>
 }

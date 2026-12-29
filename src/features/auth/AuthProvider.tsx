@@ -86,12 +86,13 @@ export function AuthProvider({ children }: PropsWithChildren) {
       })
       if (!forceIdentityRefresh) return
     } else {
-      // If the session is known but identity hydration is still in progress,
-      // continue loading identity without clearing an already mounted page.
+      // Keep the previous identity only when it belongs to this exact user.
+      // A different login must never inherit the previous account's roles or page.
+      const identityBelongsToSession = current.identity?.userId === session.user.id
       publishSnapshot({
-        ...current,
-        status: current.identity ? current.status : 'booting',
+        status: identityBelongsToSession ? current.status : 'booting',
         session,
+        identity: identityBelongsToSession ? current.identity : null,
         error: null,
       })
     }

@@ -23,6 +23,9 @@ export function StudentTestAttemptPage(){
   const [answers,setAnswers]=useState<Record<string,LocalAnswer>>({})
   const [markedForReview,setMarkedForReview]=useState<Record<string,boolean>>({})
   const answersRef=useRef<Record<string,LocalAnswer>>({})
+  const dirtyQuestionIds=useRef<Set<string>>(new Set())
+  const answerRevisionById=useRef<Record<string,number>>({})
+  const saveQueueByQuestion=useRef<Map<string,Promise<void>>>(new Map())
   const autoSubmitted=useRef(false)
   const [currentIndex,setCurrentIndex]=useState(0),[now,setNow]=useState(()=>Date.now())
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null)
@@ -31,16 +34,44 @@ export function StudentTestAttemptPage(){
   const current=questions[currentIndex]??null
   const remaining=payload?Math.max(0,Math.ceil((new Date(payload.attempt.expires_at).getTime()-now)/1000)):0
 
-  useEffect(()=>{answersRef.current=answers},[answers])
-
-  async function persist(question:AttemptQuestion,source=answersRef.current){
+  async function persist(
+    question:AttemptQuestion,
+    source=answersRef.current,
+    revision=answerRevisionById.current[question.id]??0,
+  ){
     const answer=source[question.id]??{selectedOptionIds:[],answerText:'',numericAnswer:''}
-    await saveAssessmentAnswer({questionId:question.id,selectedOptionIds:answer.selectedOptionIds,answerText:answer.answerText||null,numericAnswer:answer.numericAnswer===''?null:Number(answer.numericAnswer)})
+    const previous=saveQueueByQuestion.current.get(question.id)??Promise.resolve()
+    const queued=previous.catch(()=>undefined).then(()=>saveAssessmentAnswer({
+      questionId:question.id,
+      selectedOptionIds:answer.selectedOptionIds,
+      answerText:answer.answerText||null,
+      numericAnswer:answer.numericAnswer===''?null:Number(answer.numericAnswer),
+    }))
+    saveQueueByQuestion.current.set(question.id,queued)
+    try{
+      await queued
+      if((answerRevisionById.current[question.id]??0)===revision){
+        dirtyQuestionIds.current.delete(question.id)
+      }
+    }finally{
+      if(saveQueueByQuestion.current.get(question.id)===queued){
+        saveQueueByQuestion.current.delete(question.id)
+      }
+    }
   }
   async function persistAll(source=answersRef.current){
     if(!payload)return
-    const all=payload.sections.flatMap((section)=>section.questions)
-    await Promise.all(all.map((q)=>persist(q,source)))
+    const pendingIds=[...dirtyQuestionIds.current]
+    if(!pendingIds.length)return
+    const questionById=new Map(payload.sections.flatMap(section=>section.questions).map(question=>[question.id,question]))
+    await Promise.all(pendingIds.map(id=>{
+      const question=questionById.get(id)
+      if(!question){
+        dirtyQuestionIds.current.delete(id)
+        return Promise.resolve()
+      }
+      return persist(question,source,answerRevisionById.current[id]??0)
+    }))
   }
   async function finalize(attemptId:string){
     if(autoSubmitted.current)return
@@ -65,7 +96,16 @@ export function StudentTestAttemptPage(){
       const data=await loadAssessmentAttempt(attemptId)
       if(!active)return
       setPayload(data)
-      setAnswers(Object.fromEntries(data.sections.flatMap((section)=>section.questions.map((q)=>[q.id,{selectedOptionIds:q.answer.selected_option_ids??[],answerText:q.answer.answer_text??'',numericAnswer:q.answer.numeric_answer?.toString()??''}]))))
+      const restoredAnswers=Object.fromEntries(data.sections.flatMap((section)=>section.questions.map((q)=>[q.id,{
+        selectedOptionIds:q.answer.selected_option_ids??[],
+        answerText:q.answer.answer_text??'',
+        numericAnswer:q.answer.numeric_answer?.toString()??'',
+      }])))
+      answersRef.current=restoredAnswers
+      dirtyQuestionIds.current.clear()
+      answerRevisionById.current={}
+      saveQueueByQuestion.current.clear()
+      setAnswers(restoredAnswers)
       try{const stored=window.localStorage.getItem('assessment-review:'+attemptId);setMarkedForReview(stored?JSON.parse(stored):{})}catch{setMarkedForReview({})}
       if(data.attempt.status!=='in_progress') setResult(await loadAssessmentResult(attemptId))
     }).catch((e)=>{if(active)setError(errorMessage(e))}).finally(()=>{if(active)setLoading(false)})
@@ -74,7 +114,8 @@ export function StudentTestAttemptPage(){
 
   useEffect(()=>{
     if(!payload||payload.attempt.status!=='in_progress'||result||saving||!Object.keys(answers).length)return
-    const timer=window.setTimeout(()=>{void persistAll(answers).then(()=>{setNotice('All answers saved automatically.');setError(null)}).catch(e=>setError(errorMessage(e)))},800)
+    if(!dirtyQuestionIds.current.size)return
+    const timer=window.setTimeout(()=>{void persistAll(answersRef.current).then(()=>{setNotice('All changed answers saved automatically.');setError(null)}).catch(e=>setError(errorMessage(e)))},800)
     return()=>window.clearTimeout(timer)
   },[answers,payload?.attempt.id,payload?.attempt.status,result,saving])
 
@@ -92,7 +133,7 @@ export function StudentTestAttemptPage(){
       if(ms<=0){
         window.clearInterval(timer)
         setNotice('Time is up. Submitting your saved answers…')
-        void persistAll().catch((e)=>setError('Some final answer changes could not be saved. Submitting previously saved answers. '+errorMessage(e))).finally(()=>finalize(payload.attempt.id))
+        void persistAll(answersRef.current).catch((e)=>setError('Some final answer changes could not be saved. Submitting previously saved answers. '+errorMessage(e))).finally(()=>finalize(payload.attempt.id))
       }
     },250)
     return()=>window.clearInterval(timer)
@@ -109,26 +150,32 @@ export function StudentTestAttemptPage(){
   },[payload?.attempt.id,payload?.attempt.status,result])
 
   function updateAnswer(questionId:string,patch:Partial<LocalAnswer>){
-    setAnswers((currentAnswers)=>({...currentAnswers,[questionId]:{selectedOptionIds:currentAnswers[questionId]?.selectedOptionIds??[],answerText:currentAnswers[questionId]?.answerText??'',numericAnswer:currentAnswers[questionId]?.numericAnswer??'',...patch}}))
+    const current=answersRef.current[questionId]??{selectedOptionIds:[],answerText:'',numericAnswer:''}
+    const next={...current,...patch}
+    answersRef.current={...answersRef.current,[questionId]:next}
+    answerRevisionById.current[questionId]=(answerRevisionById.current[questionId]??0)+1
+    dirtyQuestionIds.current.add(questionId)
+    setAnswers(currentAnswers=>({...currentAnswers,[questionId]:next}))
   }
   async function selectOption(question:AttemptQuestion,optionId:string,checked:boolean){
     const existing=answersRef.current[question.id]??{selectedOptionIds:[],answerText:'',numericAnswer:''}
     const selected=question.type==='single_choice'?[optionId]:checked?[...new Set([...existing.selectedOptionIds,optionId])]:existing.selectedOptionIds.filter((id)=>id!==optionId)
     const next={...existing,selectedOptionIds:selected}
-    updateAnswer(question.id,next);answersRef.current={...answersRef.current,[question.id]:next}
-    try{await persist(question,answersRef.current);setNotice('Answer saved.')}catch(e){setError(errorMessage(e))}
+    updateAnswer(question.id,next)
+    const revision=answerRevisionById.current[question.id]??0
+    try{await persist(question,answersRef.current,revision);setNotice('Answer saved.')}catch(e){setError(errorMessage(e))}
   }
   async function saveAndExit(){
     if(!payload)return
     if(!window.confirm('Save your answers and leave this test? You can resume it before the test closes.'))return
     setSaving(true);setError(null);setNotice(null)
-    try{await persistAll(answers);navigate('/learn/'+batchId+'/tests')}catch(e){setError('Could not save every answer. Please retry before exiting. '+errorMessage(e))}finally{setSaving(false)}
+    try{await persistAll(answersRef.current);navigate('/learn/'+batchId+'/tests')}catch(e){setError('Could not save every changed answer. Please retry before exiting. '+errorMessage(e))}finally{setSaving(false)}
   }
   function toggleReview(questionId:string){setMarkedForReview(current=>({...current,[questionId]:!current[questionId]}))}
   async function submit(){
     if(!payload||!window.confirm('Submit this test? You will not be able to change answers afterward.'))return
     setSaving(true);setError(null);autoSubmitted.current=true
-    try{await persistAll();await submitAssessmentAttempt(payload.attempt.id);setResult(await loadAssessmentResult(payload.attempt.id));setPayload({...payload,attempt:{...payload.attempt,status:'submitted'}})}catch(e){autoSubmitted.current=false;setError(errorMessage(e))}finally{setSaving(false)}
+    try{await persistAll(answersRef.current);await submitAssessmentAttempt(payload.attempt.id);setResult(await loadAssessmentResult(payload.attempt.id));setPayload({...payload,attempt:{...payload.attempt,status:'submitted'}})}catch(e){autoSubmitted.current=false;setError(errorMessage(e))}finally{setSaving(false)}
   }
 
   if(loading)return <div className="assessment-runner-loading">Preparing secure test attempt…</div>

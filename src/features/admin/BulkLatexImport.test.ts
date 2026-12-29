@@ -6,12 +6,12 @@ import { parsePaper } from './BulkLatexImport'
 describe('Bulk LaTeX import formats', () => {
   it('parses numbered Statistics Lover questions, options, answer keys and explanations', () => {
     const source = [
-      String.raw\`\\Question{7}{mcq}{Find $\\frac{1}{2}$ of 8.}\`,
-      String.raw\`\\Option{A}{2}\`,
-      String.raw\`\\Option{B}{4}\`,
-      String.raw\`\\AnswerKey{7}{B}\`,
-      String.raw\`\\Explanation{7}{Half of eight is four.}\`,
-    ].join('\\n')
+      "\\Question{7}{mcq}{Find $\\frac{1}{2}$ of 8.}",
+      "\\Option{A}{2}",
+      "\\Option{B}{4}",
+      "\\AnswerKey{7}{B}",
+      "\\Explanation{7}{Half of eight is four.}",
+    ].join("\n")
 
     const [question] = parsePaper(source, 'single_choice')
     expect(question.number).toBe(7)
@@ -22,21 +22,21 @@ describe('Bulk LaTeX import formats', () => {
   })
 
   it('uses the supplied default type when a question has no type marker', () => {
-    const source = String.raw\`\\Question{1}{Explain the result.}\`
+    const source = "\\Question{1}{Explain the result.}"
     const [question] = parsePaper(source, 'short_text')
     expect(question.type).toBe('short_text')
     expect(question.options).toEqual([])
   })
 
   it('extracts supported linked question figures from the prompt', () => {
-    const source = String.raw\`\\Question{1}{short_text}{Interpret this graph. \\QuestionImage{https://images.example.org/graph.png}}\`
+    const source = "\\Question{1}{short_text}{Interpret this graph. \\QuestionImage{https://images.example.org/graph.png}}"
     const [question] = parsePaper(source, 'short_text')
     expect(question.prompt).toBe('Interpret this graph.')
     expect(question.images).toEqual(['https://images.example.org/graph.png'])
   })
 
   it('uses True and False options for the true/false fallback', () => {
-    const source = String.raw\`\\Question{1}{Choose true or false.}\`
+    const source = "\\Question{1}{Choose true or false.}"
     const [question] = parsePaper(source, 'true_false')
     expect(question.options).toEqual(['True', 'False'])
   })

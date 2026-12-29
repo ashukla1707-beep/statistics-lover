@@ -1901,3 +1901,14 @@ This is the owner's latest confirmed workflow and supersedes the earlier 2026-12
 - **Development verification complete:** migration `restrict_question_visual_storage_access` applied successfully on 2026-12-29 (Supabase migration version `20261229142203`). The old broad SELECT policy is absent; the only question-visual SELECT policy calls `private.can_access_question_visual`. Upload requires an active teacher/content-manager/admin/owner in their own UUID folder; delete is admin/owner only; browser UPDATE policies are removed.
 - The access helper is executable by `authenticated` and not by `anon` or `PUBLIC`. All 139 assessment-attempt question snapshots are arrays, the 35 empty `{}` placeholders were normalized to `[]`, the default is `[]`, and no non-empty legacy object payload was discarded. A transactional smoke test passed for an owning student, unrelated student denial, active owner, and unknown-user denial; the temporary test change was restored. The development bucket had zero stored objects at validation time.
 - Supabase Security Advisor showed no new question-visual finding. Remaining warnings relate to existing unrelated public commerce RPCs and leaked-password protection. No production migration or production deployment was performed.
+
+
+## SVG DIAGRAM TEST COVERAGE — COMPLETED (2026-12-29)
+
+- Merged PR #72 into `develop`: automated browser-DOM tests for `sanitizeInlineSvg`, with Vitest + jsdom.
+- Coverage includes Cartesian axes, curves/paths, geometry points, mathematical labels, linear gradients, clipping paths, arrow markers, pattern fills, safe local references, per-diagram ID prefixing, and preservation of the SVG namespace.
+- Security regressions covered: script/foreignObject/link/event-handler stripping, unknown element/attribute removal, external/protocol-relative/data paint-reference rejection, malformed XML, non-SVG roots, oversized input, and removal of comments/processing instructions.
+- The sanitizer keeps SVG label text and CDATA, retains safe local fragment references only, and prefixes IDs per rendered diagram to prevent duplicate IDs and reference collisions across questions.
+- GitHub Quality now runs `npm run test -- --reporter=dot` between typecheck and lint/build. This suite is required on PRs to `develop` and `main`.
+- PR #72 Quality passed (typecheck, SVG unit tests, lint, build); post-merge Quality workflow #827 passed. Vercel READY preview for develop commit `7f2ac0bc590ac735d21684eacfac15132d2bc323`: `https://statistics-lover-bpsixtfi7-statistics-lover.vercel.app`.
+- This work is on `develop` only. No production deployment was made. Physical visual review of representative generated diagrams remains part of owner acceptance testing.

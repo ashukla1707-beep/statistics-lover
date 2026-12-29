@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { BackLink } from '../../components/ui/BackLink'
+import { RichContent } from '../../components/ui/RichContent'
 import { useAuth } from '../auth'
 import { loadMyBatchAttendance, type StudentAttendanceRecord } from '../admin/attendanceService'
 import { loadStudentCourseEnrollments, type StudentCourseEnrollment } from './courseService'
@@ -154,14 +155,14 @@ export function LearningPage() {
               const subjectResources = resourcesByScope.get(`subject:${subject.id}`) ?? []
               return <section className="learning-subject-card" key={subject.id}>
                 <header><div><span className="learning-number">{String(subjectIndex + 1).padStart(2, '0')}</span><h2>{subject.title}</h2>{subject.code && <small>{subject.code}</small>}</div><span className="learning-count">{subject.modules.length} {subject.modules.length === 1 ? 'module' : 'modules'}</span></header>
-                {subject.description && <p className="learning-description">{subject.description}</p>}
+                {subject.description && <div className="learning-description"><RichContent content={subject.description}/></div>}
                 <ResourceLinks resources={subjectResources} title="Subject resources" />
                 {subject.modules.length === 0 ? <p className="learning-muted">No published modules yet.</p> : (
                   <div className="learning-module-list">{subject.modules.map((module) => {
                     const moduleResources = resourcesByScope.get(`module:${module.id}`) ?? []
                     return <details className="learning-module" key={module.id} open={subject.modules.length === 1}>
                       <summary><div><strong>{module.title}</strong><span>{module.lectures.length} {module.lectures.length === 1 ? 'lecture' : 'lectures'}</span></div></summary>
-                      {module.description && <p>{module.description}</p>}
+                      {module.description && <div className="learning-module-rich-description"><RichContent content={module.description}/></div>}
                       {moduleResources.length > 0 && <div className="learning-module-resource-wrap"><ResourceLinks resources={moduleResources} title="Module resources" /></div>}
                       {module.lectures.length === 0 ? <p className="learning-muted">No available lectures yet.</p> : (
                         <div className="learning-lecture-list">{module.lectures.map((lecture) => {
@@ -173,7 +174,7 @@ export function LearningPage() {
                               <div className="learning-lecture-title-row"><strong>{lecture.title}</strong><span className={`learning-status learning-status-${lecture.status}`}>{humanize(lecture.status)}</span></div>
                               <span>{humanize(lecture.deliveryMode)}{lecture.durationMinutes ? ` · ${lecture.durationMinutes} min` : ''}</span>
                               {lecture.scheduledAt && <small>{new Date(lecture.scheduledAt).toLocaleString()}</small>}
-                              {lecture.description && <p>{lecture.description}</p>}
+                              {lecture.description && <div className="learning-lecture-rich-description"><RichContent content={lecture.description}/></div>}
                               {deliveryActions.length > 0 && <div className="learning-delivery-actions">{deliveryActions.map((action) => action.provider === 'google_drive' && action.actionKind === 'watch' ? (
                                 <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} key={`${action.lectureId}-${action.actionKind}`}>{action.label}</Link>
                               ) : (

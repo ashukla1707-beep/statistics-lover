@@ -1799,3 +1799,12 @@ This is the owner's latest confirmed workflow and supersedes the earlier 2026-12
 - Avoid duplicate logic, special-case hacks, dead code, and repeated overrides. Keep the implementation cohesive and reusable where appropriate.
 - Add or update tests and run relevant regression checks. If a proper correction requires broader scope or carries risk, explain the plan and obtain approval before proceeding rather than applying a temporary workaround.
 - Do not describe a workaround as a completed fix. Document any unavoidable temporary mitigation explicitly, including its limitations and removal plan, and obtain the owner's approval first.
+
+
+## STUDENT PAYMENT RECEIPTS — FEATURE PR (2026-12-29)
+
+- PR #59 adds an authenticated student receipt route `/orders/:orderId/receipt`, a receipt link from My Orders when a verified receipt exists, and browser print / Save PDF.
+- The feature is receipt-only. Do not add refund processing, refund webhooks, refund ledger, refund status, or refund-related student UI; Statistics Lover does not currently offer refunds.
+- The receipt is read through the student's own `commerce_receipts` row and associated order. Live RLS limits receipt/order reads to the owning student (plus authorized admins/owners).
+- The live payment finalization function creates the immutable receipt only after a payment is recorded as verified; the UI's Paid / Verified label is based on receipt existence.
+- PR #59 remains unmerged pending successful preview of its final integrated commit and final checks. Do not deploy production without separate explicit approval.

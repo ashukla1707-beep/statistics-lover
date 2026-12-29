@@ -502,6 +502,7 @@ begin
   with scoped as (
     select
       a.id,
+      a.schedule_id,
       a.score,
       a.max_score,
       case when a.max_score > 0 then round((a.score/a.max_score)*100,2) else 0::numeric end as percentage,
@@ -537,6 +538,8 @@ begin
       t.title as test_title,
       aq.section_title,
       aq.section_position,
+      aq.question_position,
+      aq.prompt,
       aq.source_question_id,
       aq.id as attempt_question_id,
       aq.was_answered,

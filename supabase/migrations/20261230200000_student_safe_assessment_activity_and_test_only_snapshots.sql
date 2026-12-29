@@ -395,8 +395,8 @@ begin
         'submitted_at',r.submitted_at,
         'created_at',r.created_at,
         'attempt_number',r.attempt_number,
-        'score',r.score,
-        'max_score',r.max_score,
+        'score',case when r.result_released then r.score else null end,
+        'max_score',case when r.result_released then r.max_score else null end,
         'result_released',r.result_released
       ) order by r.created_at desc)
       from (

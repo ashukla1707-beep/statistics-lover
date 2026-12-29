@@ -2222,3 +2222,16 @@ The owner agreed to complete end-to-end workflow testing before merging PR #94. 
 3. Verify the two `get_my_assessment_activity` functions and authenticated execute permission in Dev.
 4. Reopen the merged `develop` Preview as the student and confirm the Tests list loads; then continue the end-to-end workflow acceptance plan above.
 5. Keep Production and `main` untouched until explicit release approval.
+
+
+---
+
+## FOLLOW-UP — DEVELOP QUALITY PASSED, PREVIEW STALE, DEV RPC MISSING (2026-12-30)
+
+- Current `develop` HEAD at this checkpoint: `ed0efe4da7169cade666d0c9973b97043989c08d` (post-merge documentation commit; includes PR #94 merge commit `23254e5010f74fa0d9c9ebb2f54029eac3b5fe4c`).
+- GitHub Quality run `52620633301` on the current `develop` HEAD completed successfully.
+- Vercel has **not** produced a Preview for merge commit `23254e5` or current `develop` HEAD `ed0efe4`. The branch's latest known READY Preview is still old commit `aec9852`; do not use that Preview as proof the merged code is deployed.
+- The owner reported that the Tests / performance area continues to show failures on the develop experience. The supplied screenshot shows the Tests page error `Unable to load tests.`; it does not by itself prove unrelated performance/reporting screens are broken.
+- Root cause evidence for the Tests page remains: `StudentTestsPage.tsx` loads `loadStudentAssessmentAttempts(batchId)`; that calls `get_my_assessment_activity`. Direct SQL inspection on Dev project `wjsudutyvsssfhrdqvbr` returned no function named `get_my_assessment_activity`. The Dev migration ledger does not contain `20261229210531_student_safe_assessment_activity_and_test_only_snapshots`.
+- Required migration exists on `develop` at `supabase/migrations/20261229210531_student_safe_assessment_activity_and_test_only_snapshots.sql`. It has not been persistently applied to Dev or Production. No database write was performed during this follow-up.
+- Next: get explicit owner authorization for applying that exact migration to **Statistics Lover Dev only**; apply it with the approved migration mechanism; verify both private/public function signatures and authenticated execute permission; then ensure a fresh Vercel Preview is built for current `develop` HEAD and retest Tests, attempts and performance. Do not touch Production.

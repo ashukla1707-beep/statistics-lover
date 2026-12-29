@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { MathContent } from './MathContent'
+import { calculateMathFitScale, MathContent } from './MathContent'
 
 describe('MathContent legacy text formatting',()=>{
   it('renders bold, italic and emphasis commands as safe React elements',()=>{
@@ -32,5 +32,17 @@ describe('MathContent legacy text formatting',()=>{
     expect(html).toContain('independent.\n\n')
     expect(html).toContain('math-content-display')
     expect(html).toContain('then')
+  })
+
+  it('scales wide display math down to the available width without enlarging narrow math',()=>{
+    expect(calculateMathFitScale(320,640)).toBe(0.5)
+    expect(calculateMathFitScale(640,320)).toBe(1)
+    expect(calculateMathFitScale(0,320)).toBe(1)
+  })
+
+  it('renders the fitted display-math wrapper when requested',()=>{
+    const html=renderToStaticMarkup(<MathContent fitDisplayMath content={'\\\\[X_1+X_2+X_3\\\\]'}/>)
+    expect(html).toContain('math-content-display-fit')
+    expect(html).toContain('math-content-display-fit-inner')
   })
 })

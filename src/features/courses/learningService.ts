@@ -50,7 +50,7 @@ export interface StudentLearningResource {
 export interface LectureDeliveryAction {
   lectureId: string
   actionKind: 'join' | 'watch'
-  provider: 'google_meet' | 'google_drive' | 'cloudflare_stream' | 'external'
+  provider: 'google_meet' | 'google_drive' | 'cloudflare_stream' | 'external' | 'supabase_storage'
   actionUrl: string
   label: string
 }
@@ -197,6 +197,30 @@ export async function loadBatchDeliveryActions(batchId: string): Promise<Lecture
   }))
 }
 
+
+export async function loadBatchLectureVideoIds(batchId: string): Promise<string[]> {
+  const { data, error } = await requireSupabase().rpc('get_batch_lecture_video_ids', { target_batch: batchId })
+  if (error) throw error
+  return ((data ?? []) as Array<{ lecture_id: string }>).map((row) => row.lecture_id)
+}
+
+export async function loadStudentLectureVideoPlayback(batchId: string, lectureId: string): Promise<string | null> {
+  const client = requireSupabase()
+  const { data, error } = await client.rpc('get_lecture_video_playback', {
+    target_batch: batchId,
+    target_lecture: lectureId,
+  })
+  if (error) throw error
+  const asset = (data as Array<{ bucket_id: string; object_path: string }> | null)?.[0]
+  if (!asset) return null
+
+  // Storage checks the private-object SELECT policy again when creating this signed URL.
+  const { data: signed, error: signingError } = await client.storage
+    .from(asset.bucket_id)
+    .createSignedUrl(asset.object_path, 60 * 60)
+  if (signingError) throw signingError
+  return signed?.signedUrl ?? null
+}
 
 export async function loadBatchLearningResources(batchId: string): Promise<StudentLearningResource[]> {
   const { data, error } = await requireSupabase().rpc('get_batch_learning_resources', {

@@ -3,6 +3,7 @@ import { BackLink } from '../../components/ui/BackLink'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
+import { formatVideoBytes, getManagedLectureVideoAsset, removeManagedLectureVideo, uploadLectureVideo, type ManagedLectureVideoAsset } from './lectureVideoService'
 import {
   listManagedLectures,
   listManagedModules,
@@ -87,6 +88,10 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [videoAsset, setVideoAsset] = useState<ManagedLectureVideoAsset | null>(null)
+  const [videoFile, setVideoFile] = useState<File | null>(null)
+  const [videoProgress, setVideoProgress] = useState<number | null>(null)
+  const [videoBusy, setVideoBusy] = useState(false)
 
   const selectedLecture = useMemo(
     () => lectures.find((lecture) => lecture.id === lectureId) ?? null,
@@ -97,12 +102,19 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     const liveWindow = defaultLiveWindow(lecture)
     setJoinForm({ ...emptyJoin, ...liveWindow })
     setWatchForm(emptyWatch)
+    setVideoAsset(null)
+    setVideoFile(null)
+    setVideoProgress(null)
     if (!targetLectureId) return
-    const sources = await listManagedDeliverySources(targetLectureId)
+    const [sources, video] = await Promise.all([
+      listManagedDeliverySources(targetLectureId),
+      getManagedLectureVideoAsset(targetLectureId),
+    ])
     const join = sources.find((source) => source.actionKind === 'join')
     const watch = sources.find((source) => source.actionKind === 'watch')
     if (join) setJoinForm(sourceForm(join, 'Join live class'))
     if (watch) setWatchForm(sourceForm(watch, 'Watch recording'))
+    setVideoAsset(video)
   }
 
   async function chooseLecture(targetLectureId: string, knownLectures = lectures) {
@@ -229,6 +241,43 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     }
   }
 
+  async function uploadPrivateVideo() {
+    if (!selectedLecture || !videoFile) return
+    setVideoBusy(true)
+    setVideoProgress(0)
+    setError(null)
+    setNotice(null)
+    try {
+      const asset = await uploadLectureVideo(selectedLecture.id, videoFile, setVideoProgress)
+      setVideoAsset(asset)
+      setVideoFile(null)
+      setNotice('Video uploaded and verified. Enrolled students can watch it after the lecture is published and released.')
+    } catch (cause) {
+      setError(errorMessage(cause))
+      try { setVideoAsset(await getManagedLectureVideoAsset(selectedLecture.id)) } catch { /* Keep the upload error visible. */ }
+    } finally {
+      setVideoBusy(false)
+    }
+  }
+
+  async function removePrivateVideo() {
+    if (!selectedLecture || !videoAsset || videoBusy) return
+    if (!window.confirm('Remove this private video from the lecture? Students will no longer be able to start new playback sessions.')) return
+    setVideoBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await removeManagedLectureVideo(videoAsset)
+      setVideoAsset(null)
+      setVideoProgress(null)
+      setNotice('Private lecture video removed from Storage.')
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setVideoBusy(false)
+    }
+  }
+
   const canJoin = selectedLecture?.deliveryMode === 'live' || selectedLecture?.deliveryMode === 'hybrid'
   const canWatch = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid'
 
@@ -269,11 +318,11 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
         {notice && <div className="admin-alert admin-alert-success" role="status">{notice}</div>}
 
         <div className="delivery-context-grid">
-          <label className="form-field"><span>Course</span><select value={courseId} disabled={loading || courses.length === 0} onChange={(event) => void chooseCourse(event.target.value)}>{courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label>
-          <label className="form-field"><span>Batch</span><select value={batchId} disabled={batches.length === 0} onChange={(event) => void chooseBatch(event.target.value)}>{batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.title}</option>)}</select></label>
-          <label className="form-field"><span>Subject</span><select value={subjectId} disabled={subjects.length === 0} onChange={(event) => void chooseSubject(event.target.value)}>{subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.title}</option>)}</select></label>
-          <label className="form-field"><span>Module</span><select value={moduleId} disabled={modules.length === 0} onChange={(event) => void chooseModule(event.target.value)}>{modules.map((module) => <option key={module.id} value={module.id}>{module.title}</option>)}</select></label>
-          <label className="form-field delivery-lecture-field"><span>Lecture</span><select value={lectureId} disabled={lectures.length === 0} onChange={(event) => void chooseLecture(event.target.value)}>{lectures.map((lecture) => <option key={lecture.id} value={lecture.id}>{lecture.title}</option>)}</select></label>
+          <label className="form-field"><span>Course</span><select value={courseId} disabled={loading || videoBusy || courses.length === 0} onChange={(event) => void chooseCourse(event.target.value)}>{courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label>
+          <label className="form-field"><span>Batch</span><select value={batchId} disabled={videoBusy || batches.length === 0} onChange={(event) => void chooseBatch(event.target.value)}>{batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.title}</option>)}</select></label>
+          <label className="form-field"><span>Subject</span><select value={subjectId} disabled={videoBusy || subjects.length === 0} onChange={(event) => void chooseSubject(event.target.value)}>{subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.title}</option>)}</select></label>
+          <label className="form-field"><span>Module</span><select value={moduleId} disabled={videoBusy || modules.length === 0} onChange={(event) => void chooseModule(event.target.value)}>{modules.map((module) => <option key={module.id} value={module.id}>{module.title}</option>)}</select></label>
+          <label className="form-field delivery-lecture-field"><span>Lecture</span><select value={lectureId} disabled={videoBusy || lectures.length === 0} onChange={(event) => void chooseLecture(event.target.value)}>{lectures.map((lecture) => <option key={lecture.id} value={lecture.id}>{lecture.title}</option>)}</select></label>
         </div>
 
         {!selectedLecture ? (
@@ -320,6 +369,40 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
                 )}
               </section>
             </div>
+
+            {canWatch && <section className="admin-panel delivery-video-upload-card">
+              <div className="admin-panel-heading compact">
+                <div><span>Private video storage</span><h2>Upload lecture video</h2></div>
+                {videoAsset?.status === 'ready' && <span className="delivery-video-ready">Ready for students</span>}
+              </div>
+              <p className="delivery-window-note">Upload an MP4 or WebM directly to private Storage. Only assigned staff can upload. Students receive a one-hour playback link after enrollment and release checks. Current Free plan limit: 45 MiB per file. Videos are stored as uploaded; adaptive transcoding is not included.</p>
+
+              {videoAsset && <div className={`delivery-video-asset is-${videoAsset.status}`}>
+                <div>
+                  <strong>{videoAsset.fileName}</strong>
+                  <span>{formatVideoBytes(videoAsset.fileSizeBytes)} · {videoAsset.mimeType}</span>
+                  {videoAsset.status === 'ready' && <small>Private playback is enabled when the lecture is published and released.</small>}
+                  {videoAsset.status === 'uploading' && <small>Upload is incomplete. Select the same file to resume it.</small>}
+                  {videoAsset.status === 'failed' && <small>{videoAsset.errorMessage || 'The previous upload did not complete.'}</small>}
+                </div>
+                {videoAsset.status === 'ready' && <button className="admin-danger-button" type="button" disabled={videoBusy} onClick={() => void removePrivateVideo()}>Remove video</button>}
+              </div>}
+
+              {videoAsset?.status !== 'ready' && <>
+                <label className="form-field delivery-video-file">
+                  <span>Video file (MP4 or WebM)</span>
+                  <input type="file" accept=".mp4,.webm,video/mp4,video/webm" disabled={videoBusy} onChange={(event) => setVideoFile(event.currentTarget.files?.[0] ?? null)} />
+                </label>
+                {videoFile && <small className="delivery-window-note">{videoFile.name} · {formatVideoBytes(videoFile.size)}</small>}
+                {videoProgress !== null && <div className="delivery-video-progress">
+                  <div><span>{videoProgress === 100 ? 'Verifying upload' : 'Uploading'}</span><strong>{videoProgress}%</strong></div>
+                  <progress max="100" value={videoProgress}>{videoProgress}%</progress>
+                </div>}
+                <div className="admin-form-actions">
+                  <button className="button button-small" type="button" disabled={videoBusy || !videoFile} onClick={() => void uploadPrivateVideo()}>{videoBusy ? 'Uploading…' : videoAsset?.status === 'uploading' ? 'Resume upload' : 'Upload private video'}</button>
+                </div>
+              </>}
+            </section>}
           </>
         )}
       </div>

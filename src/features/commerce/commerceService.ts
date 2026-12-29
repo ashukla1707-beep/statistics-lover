@@ -41,11 +41,12 @@ export interface StudentOrder{
   receiptIssuedAt:string|null
 }
 type OfferRow={offer_id:string;batch_id:string;batch_title:string;batch_code:string|null;course_id:string;course_title:string;course_slug:string;currency:string;list_price_minor:number;sale_price_minor:number|null;access_days:number|null}
+type ReceiptSummary={receipt_number:string;issued_at:string}
 type OrderRow={
   id:string;order_number:string;batch_id:string;currency:string;subtotal_minor:number;discount_minor:number;total_minor:number;coupon_code:string|null
   status:CommerceOrderStatus;provider:CommercePaymentProvider;provider_payment_reference:string|null;expires_at:string;paid_at:string|null;created_at:string
   batch:{title:string;course:{title:string}|null}|null
-  receipt:Array<{receipt_number:string;issued_at:string}>|null
+  receipt:ReceiptSummary|ReceiptSummary[]|null
 }
 
 export async function loadPublicBatchOffers():Promise<PublicBatchOffer[]>{
@@ -73,10 +74,12 @@ export async function loadMyOrders(userId:string):Promise<StudentOrder[]>{
     receipt:commerce_receipts!commerce_receipts_order_id_fkey(receipt_number,issued_at)
   `).eq('student_id',userId).order('created_at',{ascending:false})
   if(error)throw error
-  return ((data??[]) as unknown as OrderRow[]).map((r)=>({
+  return ((data??[]) as unknown as OrderRow[]).map((r)=>{
+    const receipt=Array.isArray(r.receipt)?r.receipt[0]??null:r.receipt
+    return ({
     id:r.id,orderNumber:r.order_number,batchId:r.batch_id,batchTitle:r.batch?.title??'Batch',
     courseTitle:r.batch?.course?.title??'Course',currency:r.currency,subtotalMinor:r.subtotal_minor,discountMinor:r.discount_minor,totalMinor:r.total_minor,
     couponCode:r.coupon_code,status:r.status,provider:r.provider,paymentReference:r.provider_payment_reference,expiresAt:r.expires_at,
-    paidAt:r.paid_at,createdAt:r.created_at,receiptNumber:r.receipt?.[0]?.receipt_number??null,receiptIssuedAt:r.receipt?.[0]?.issued_at??null,
-  }))
+    paidAt:r.paid_at,createdAt:r.created_at,receiptNumber:receipt?.receipt_number??null,receiptIssuedAt:receipt?.issued_at??null,
+  })})
 }

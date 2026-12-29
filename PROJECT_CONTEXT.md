@@ -2235,3 +2235,79 @@ The owner agreed to complete end-to-end workflow testing before merging PR #94. 
 - Root cause evidence for the Tests page remains: `StudentTestsPage.tsx` loads `loadStudentAssessmentAttempts(batchId)`; that calls `get_my_assessment_activity`. Direct SQL inspection on Dev project `wjsudutyvsssfhrdqvbr` returned no function named `get_my_assessment_activity`. The Dev migration ledger does not contain `20261229210531_student_safe_assessment_activity_and_test_only_snapshots`.
 - Required migration exists on `develop` at `supabase/migrations/20261229210531_student_safe_assessment_activity_and_test_only_snapshots.sql`. It has not been persistently applied to Dev or Production. No database write was performed during this follow-up.
 - Next: get explicit owner authorization for applying that exact migration to **Statistics Lover Dev only**; apply it with the approved migration mechanism; verify both private/public function signatures and authenticated execute permission; then ensure a fresh Vercel Preview is built for current `develop` HEAD and retest Tests, attempts and performance. Do not touch Production.
+
+
+---
+
+## LATEST HANDOFF — PR #95 MERGED; DEV ASSESSMENT RPCS AND RELEASE GATES FIXED (2026-12-30)
+
+### Current branch and merge state
+- Current verified `develop` HEAD at the time this note was written: `933fb1bcd64659a50af07f3c46963d62ea151fda`.
+- PR [#94](https://github.com/ashukla1707-beep/statistics-lover/pull/94) merged exam-platform hardening. Its feature branch remains available.
+- PR [#95](https://github.com/ashukla1707-beep/statistics-lover/pull/95) merged the result-release policy fixes at `933fb1bcd64659a50af07f3c46963d62ea151fda`.
+- PR #95's feature branch `fix/assessment-result-release-gating` is retained.
+- Safety references:
+  - `safety/develop-before-pr-94-20261230` = pre-PR94 `develop` commit `aec9852cd3046c57b890248b0536d0fdff87c972`.
+  - `safety/develop-before-pr-95-20261230` = pre-PR95 `develop` commit `8d5dea51012cc189668d0c9973b97043989cae? ` (verify exact branch SHA before any rollback; the intended safety point was `8d5dea51012cc189668b0512ac8792da62896f5f`).
+- Use a new revert commit/PR for rollback; do not force-push or reset `develop`.
+- Production branch `main` was last verified at `a432fb11eb5aa7145dc7cb3fc64defa8843ef667`; do not change it without owner approval.
+
+### Dev database migrations applied and verified
+Target project is Statistics Lover Dev, Supabase project ID `wjsudutyvsssfhrdqvbr`. These migrations have been applied there; neither has been applied to Production:
+
+1. `20261229215219_student_safe_assessment_activity_and_test_only_snapshots`
+   - Source file: `supabase/migrations/20261229215219_student_safe_assessment_activity_and_test_only_snapshots.sql`.
+   - Introduces the student-owned `get_my_assessment_activity` RPC and hardens attempt snapshot creation for test-only/subjectless sections and visuals.
+   - Note: the original source filename had timestamp `20261229210531`; the Supabase migration tool recorded it remotely as `20261229215219`, so the active file was renamed to match the actual Dev ledger version. Do not restore the old filename/version.
+
+2. `20261229215719_assessment_result_release_policy_score_redaction`
+   - Source file: `supabase/migrations/20261229215719_assessment_result_release_policy_score_redaction.sql`.
+   - Enforces release policy for result-detail reads, submit responses and student attempt history.
+   - Keeps the legacy `get_my_assessment_schedule_attempts` implementation in `private` as SECURITY DEFINER and exposes a SECURITY INVOKER public wrapper.
+   - Returns NULL `score` / `max_score` and `result_released=false` until `private.assessment_result_is_released(attempt_id)` permits release.
+
+### Database verification performed (rollback-only student simulation)
+- Confirmed these functions exist in Dev with authenticated EXECUTE granted and anonymous EXECUTE denied where intended:
+  - `public.get_my_assessment_activity(uuid)` (SECURITY INVOKER wrapper) and `private.get_my_assessment_activity(uuid)`.
+  - `public.get_my_assessment_schedule_attempts(uuid)` (SECURITY INVOKER wrapper) and private implementation.
+  - `public.get_assessment_attempt_result(uuid)`, `public.submit_assessment_attempt(uuid)` and their private implementations.
+- Student access probe:
+  - One sample student's enrollment query returned one eligible course/batch enrollment.
+  - `get_my_assessment_schedules` returned four schedules for the tested batch.
+  - `get_my_assessment_activity` returned 13 attempts belonging to that student.
+  - Five were unreleased; zero unreleased activity rows contained score/max-score values.
+  - Cross-batch activity access was denied with `Batch access required`.
+  - Direct SELECT against `assessment_attempts`, `assessment_attempt_questions` and `assessment_attempt_options` returned zero rows for the simulated student; RLS policies on these tables are staff-scoped.
+- Student performance RPC probe returned:
+  - Analytics JSON summary: 5 attempts, 23.33% average, 80% best percentage, 11 correct, 5 incorrect, 38 unanswered; two subject rows.
+  - Batch rank: rank 2 among 2 students; average 23.33%.
+  - Topic insights: three rows.
+- Release-policy probe used an existing scored Dev attempt and changed only its schedule policy/timestamps inside transactions that were rolled back:
+  - Manual results stayed hidden after the schedule closed.
+  - Scheduled results stayed hidden before the future release timestamp, even after the schedule closed.
+  - `after_close` results became available after the close time.
+  - Submit response score/max fields remained NULL until release.
+  - Legacy schedule-attempt history returned NULL score/max fields and false release status while unreleased.
+- No attempt, schedule or score data was changed by these acceptance probes because each test transaction was rolled back.
+- Dev migration ledger verified both versions `20261229215219` and `20261229215719`.
+
+### CI and Vercel deployment
+- PR #95 pre-merge Quality run `52622681252` completed successfully.
+- Post-merge Quality run `52622972574` on merge commit `933fb1bcd64659a50af07f3c46963d62ea151fda` was still `in_progress` at the last check. Recheck before release claims.
+- A READY Vercel Preview was built for `develop` commit `7f11da58a0e84c4a1bddee0dedd66cfc3d0ea426`:
+  - deployment `dpl_42hqSG3LRhubtaU7jTKFr9ggiegy`
+  - URL: https://statistics-lover-g267tyklo-statistics-lover.vercel.app
+  - Includes the PR #94 runtime code and the student activity frontend; PR #95's application change is a TypeScript-only nullability correction plus SQL migration source. Supabase is shared Dev, so the Dev RPC changes are live for that preview as well.
+- A fresh Vercel Preview for later develop commits was blocked by the Vercel daily free deployment quota (HTTP 402 `api-deployments-free-per-day`, retry-after 86400 seconds at the time). Do not change billing/settings automatically.
+- Production deployment remains `dpl_BM1uqe8QyYVzZwUJ9s6Ncnr3wMAg`, READY, branch `feature/exam-platform-expansion`, commit `00a42910e7c8884ffa346e5c35a1c8c7307e231c`. No Production deployment or Production Supabase changes were made.
+
+### Remaining acceptance work
+- The user must retest the current READY Preview in a real browser/mobile session:
+  1. Open the Vercel Preview URL above (not the old `workers.dev` domain), sign in as a Dev student, then hard refresh/re-login if a stale session persists.
+  2. Verify Learning Space → Tests loads assigned schedules.
+  3. Open an assigned test and verify start/resume, answer autosave, refresh/recovery and submission.
+  4. Verify manual/scheduled/immediate/after-close result-release behavior in the UI.
+  5. Open Performance and confirm summary, subject/section/topic analytics, rank and history render.
+- Database/RPC simulation has passed, but it is not a substitute for the owner's physical-browser test. Do not mark the full end-to-end acceptance plan complete until the user confirms the live UI.
+- After Vercel's quota resets, create/verify a Preview built from the exact then-current `develop` HEAD and check GitHub Quality on the same SHA.
+- Keep `main`, Production Vercel deployment and Production Supabase untouched until a separate, explicit release approval.

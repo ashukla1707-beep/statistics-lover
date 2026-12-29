@@ -5,6 +5,27 @@ alter table public.assessment_questions
 alter table public.assessment_attempt_questions
   add column if not exists visual_content jsonb not null default '[]'::jsonb;
 
+alter table public.assessment_attempt_questions
+  alter column visual_content set default '[]'::jsonb;
+
+do $normalize_visual_snapshots$
+begin
+  if exists (
+    select 1
+    from public.assessment_attempt_questions
+    where visual_content is not null
+      and jsonb_typeof(visual_content) <> 'array'
+      and visual_content <> '{}'::jsonb
+  ) then
+    raise exception 'Cannot normalize non-empty legacy question visual snapshots automatically';
+  end if;
+
+  update public.assessment_attempt_questions
+  set visual_content='[]'::jsonb
+  where visual_content='{}'::jsonb;
+end
+$normalize_visual_snapshots$;
+
 do $$
 begin
   if not exists (select 1 from pg_constraint where conrelid='public.assessment_questions'::regclass and conname='assessment_questions_visual_content_array') then
@@ -47,14 +68,22 @@ as $$
       where e.student_id=auth.uid()
         and aq.visual_content @> jsonb_build_array(jsonb_build_object('source','storage://'||target_object_name))
     )
+    or exists (
+      select 1
+      from public.assessment_attempt_questions aq
+      where aq.visual_content @> jsonb_build_array(jsonb_build_object('source','storage://'||target_object_name))
+        and private.has_staff_attempt_access(aq.attempt_id)
+    )
   );
 $$;
 
-revoke all on function private.can_access_question_visual(text) from public;
+revoke all on function private.can_access_question_visual(text) from public, anon;
 grant execute on function private.can_access_question_visual(text) to authenticated;
 
+drop policy if exists question_visuals_read_authenticated on storage.objects;
 drop policy if exists question_visuals_select_authorized on storage.objects;
-create policy question_visuals_select_authorized on storage.objects
+drop policy if exists question_visuals_read_authorized on storage.objects;
+create policy question_visuals_read_authorized on storage.objects
 for select to authenticated
 using (bucket_id='question-visuals' and private.can_access_question_visual(name));
 

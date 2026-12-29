@@ -1887,3 +1887,15 @@ This is the owner's latest confirmed workflow and supersedes the earlier 2026-12
 - `feature/automatic-stream-upload`, `feature/drive-archive-stream-delivery`, and `feature/cloudflare-workers` depend on the old Cloudflare Worker/Stream/archive architecture. The active hosting choice is Vercel and the live database has a documented revert of old stream/archive tables. Do not merge or restore this architecture as part of routine feature consolidation; it needs a fresh Vercel-compatible design and explicit architecture approval.
 - Old logo, hero, fullscreen, Drive-control, and auth fix branches are superseded by merged PRs/current develop. Do not reapply old visual changes or binary assets.
 - This audit does not authorize production deployment. Before any release, resolve the documented migration-source and migration-ordering gap, review the new question-visual SQL/Storage policies in a separate development Supabase environment, and prepare a reviewed `develop` → `main` release PR. Production deployment still requires explicit owner approval.
+
+
+## QUESTION VISUAL STORAGE ACCESS HARDENING (2026-12-29)
+
+- Development Supabase project: `Statistics Lover Dev` (`wjsudutyvsssfhrdqvbr`). Production Supabase was not changed.
+- Audit found an overly broad permissive SELECT policy, `question_visuals_read_authenticated`, allowing every active authenticated user to read/list every object in the private `question-visuals` bucket. A narrower SELECT policy alone would not fix this because permissive policies are OR-combined.
+- The replacement helper `private.can_access_question_visual(text)` allows only: the uploader's own UUID-prefixed folder; content managers/admins/owners; teachers assigned to the subject/test containing the visual; and students whose own assessment attempt snapshot references that exact `storage://` object.
+- Uploads now require an active teacher/content-manager/admin/owner and a path beginning with that user's auth UUID. The app uses `upsert:false`; update policies are removed, and delete remains admin/owner only.
+- Existing development data contained 35 empty-object `{}` visual snapshots and 104 array snapshots. There were no non-empty object snapshots and no uploaded objects in the bucket. Normalize only those empty placeholders to `[]`, set the correct default, and enforce array-only snapshots without discarding payloads.
+- Source migrations: `0052_question_visual_content.sql` is hardened for the legacy default/shape; `0055_restrict_question_visual_storage_access.sql` applies the access-policy correction to existing environments.
+- Supabase Storage policy behavior follows the current private-bucket RLS model; signed URLs remain time-limited. See Supabase Storage access control: https://supabase.com/docs/guides/storage/security/access-control.
+- Verify the broad policy is absent, only the narrow SELECT policy remains, helper execution is granted to authenticated, empty snapshots normalized, and owner/student denial/allow cases tested. No production migration or production deployment is authorized.

@@ -164,7 +164,7 @@ with s as (
 )
 select set_config('stage2.subjectless_schedule',(select id::text from s),true);
 
-insert into public.in_app_notifications(user_id,kind,title,body,available_at)(user_id,kind,title,body,available_at)
+insert into public.in_app_notifications(user_id,kind,title,body,available_at)
 values(current_setting('stage2.student')::uuid,'stage2','Stage 2 Own Notification','Visible',now()-interval '1 minute'),
       (current_setting('stage2.student')::uuid,'stage2','Stage 2 Future Notification','Future',now()+interval '1 day');
 select set_config('stage2.own_notification',(select id::text from public.in_app_notifications

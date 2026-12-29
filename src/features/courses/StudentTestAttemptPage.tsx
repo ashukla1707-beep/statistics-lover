@@ -34,8 +34,6 @@ export function StudentTestAttemptPage(){
   const current=questions[currentIndex]??null
   const remaining=payload?Math.max(0,Math.ceil((new Date(payload.attempt.expires_at).getTime()-now)/1000)):0
 
-  useEffect(()=>{answersRef.current=answers},[answers])
-
   async function persist(
     question:AttemptQuestion,
     source=answersRef.current,
@@ -98,7 +96,16 @@ export function StudentTestAttemptPage(){
       const data=await loadAssessmentAttempt(attemptId)
       if(!active)return
       setPayload(data)
-      setAnswers(Object.fromEntries(data.sections.flatMap((section)=>section.questions.map((q)=>[q.id,{selectedOptionIds:q.answer.selected_option_ids??[],answerText:q.answer.answer_text??'',numericAnswer:q.answer.numeric_answer?.toString()??''}]))))
+      const restoredAnswers=Object.fromEntries(data.sections.flatMap((section)=>section.questions.map((q)=>[q.id,{
+        selectedOptionIds:q.answer.selected_option_ids??[],
+        answerText:q.answer.answer_text??'',
+        numericAnswer:q.answer.numeric_answer?.toString()??'',
+      }])))
+      answersRef.current=restoredAnswers
+      dirtyQuestionIds.current.clear()
+      answerRevisionById.current={}
+      saveQueueByQuestion.current.clear()
+      setAnswers(restoredAnswers)
       try{const stored=window.localStorage.getItem('assessment-review:'+attemptId);setMarkedForReview(stored?JSON.parse(stored):{})}catch{setMarkedForReview({})}
       if(data.attempt.status!=='in_progress') setResult(await loadAssessmentResult(attemptId))
     }).catch((e)=>{if(active)setError(errorMessage(e))}).finally(()=>{if(active)setLoading(false)})

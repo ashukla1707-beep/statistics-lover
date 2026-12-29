@@ -2186,3 +2186,39 @@ The owner agreed to complete end-to-end workflow testing before merging PR #94. 
 - Do not mark any step as passed until the owner performs it or the relevant live behavior is directly verified.
 - Do not use Production students or publish a real test during this acceptance sequence.
 - After acceptance, recheck the exact PR head, CI, preview deployment and database migration requirements; then present the release summary for explicit owner approval. PR #94 remains a draft until that approval.
+
+
+---
+
+## POST-MERGE HANDOFF — PR #94 MERGED INTO DEVELOP (2026-12-30)
+
+### Merge record
+- PR [#94](https://github.com/ashukla1707-beep/statistics-lover/pull/94) was merged into `develop` on 2026-12-30.
+- Merge commit: `23254e5010f74fa0d9c9ebb2f54029eac3b5fe4c`.
+- Pre-merge `develop` SHA: `aec9852cd3046c57b890248b0536d0fdff87c972`.
+- Merged feature head: `d893ad648768cdb0175797f2906fc28f932caef8`.
+- Feature branch `fix/exam-platform-hardening` is intentionally retained at `d893ad648768cdb0175797f2906fc28f932caef8`.
+- Revert reference branch: `safety/develop-before-pr-94-20261230`, pointing exactly to pre-merge `develop` SHA `aec9852cd3046c57b890248b0536d0fdff87c972`.
+- Rollback strategy: do not reset or force-push `develop`. If a rollback is needed, create a new revert commit that reverts merge commit `23254e5010f74fa0d9c9ebb2f54029eac3b5fe4c) with its first parent as mainline, preferably through a dedicated revert PR. Keep the feature and safety branches until the owner explicitly authorizes cleanup.
+
+### Post-merge verification state
+- The latest pre-merge Quality run on PR head `d893ad648768cdb0175797f2906fc28f932caef8` completed successfully (run `52619098056`).
+- Quality run for merge commit `23254e5010f74fa0d9c9ebb2f54029eac3b5fe4c` was queued at the first post-merge check. Recheck the exact merge/current develop head before further release decisions.
+- The latest Vercel `develop` deployment lookup still returned the older deployment for pre-merge commit `aec9852cd3046c57b890248b0536d0fdff87c972`; no READY Preview for the merge commit was confirmed at that time.
+- This merge is into `develop` only. Production branch `main`, Production deployment and Production Supabase have not been changed by PR #94.
+
+### Student Tests loading blocker — Dev database action pending
+- In the deployed hardening preview, the student Tests page showed `Unable to load tests.`.
+- Code inspection confirmed `StudentTestsPage.tsx` calls `loadStudentAssessmentAttempts(batchId)` after loading schedules. That helper calls the guarded `get_my_assessment_activity` RPC; if the RPC errors, the page's combined load path fails and shows the generic load error.
+- Direct inspection of Statistics Lover Dev project `wjsudutyvsssfhrdqvbr` found `get_my_assessment_schedules` (private implementation + public invoker wrapper), but did not find either `private.get_my_assessment_activity(uuid)` or `public.get_my_assessment_activity(uuid)`.
+- The Dev migration ledger ended at `20261229190504` and did not contain migration `20261229210531_student_safe_assessment_activity_and_test_only_snapshots`.
+- That migration is included in the merged `supabase/migrations/` tree and defines the missing activity RPC as well as snapshot hardening. It has **not** been persistently applied to Dev or Production.
+- This missing Dev RPC is the leading, directly supported explanation for the student Tests loading failure. Apply the migration to **Dev only**, after reviewing the merged migration and verifying the migration ledger, then verify function existence/execute grants and retest student loading. Do not apply to Production without separate explicit approval.
+- Until the Dev migration is applied and verified, do not treat student Tests, attempts, result release, or security acceptance as passed.
+
+### Next actions
+1. Check Quality run and Vercel Preview for the exact merged/current `develop` head.
+2. Review and apply migration `20261229210531_student_safe_assessment_activity_and_test_only_snapshots.sql` to Statistics Lover Dev only, as a separate database step with backup/rollback awareness.
+3. Verify the two `get_my_assessment_activity` functions and authenticated execute permission in Dev.
+4. Reopen the merged `develop` Preview as the student and confirm the Tests list loads; then continue the end-to-end workflow acceptance plan above.
+5. Keep Production and `main` untouched until explicit release approval.

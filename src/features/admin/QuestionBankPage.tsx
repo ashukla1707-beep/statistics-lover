@@ -3,9 +3,8 @@ import { BackLink } from '../../components/ui/BackLink'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
-import { RichContent } from '../../components/ui/RichContent'
-import { RichContentPreview } from '../../components/ui/RichContentPreview'
 import { QuestionVisuals } from '../../components/QuestionVisuals'
+import { MathContent } from '../../components/math/MathContent'
 import { QuestionSvgDiagramBuilder } from '../../components/QuestionSvgDiagramBuilder'
 import { requireSupabase } from '../../services/supabase/client'
 import { BulkLatexImport } from './BulkLatexImport'
@@ -197,12 +196,12 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
       <CollectionToolbar query={questionQuery} onQueryChange={setQuestionQuery} placeholder="Search question, explanation or PYQ source" shown={visible.length} total={questions.length}/>
 
       {!visible.length&&<p className="admin-empty">No matching questions yet. Create a question here; it will remain available even if its original course or batch is removed.</p>}
-      <div className="question-bank-list">{questionPager.pageItems.map((q)=><article className="question-bank-row" key={q.id}><div><div className="question-tags"><span>{humanize(q.type)}</span><span>{humanize(q.difficulty)}</span><span>{q.source==='pyq'?`PYQ ${q.sourceYear??''}`:'Original'}</span><span>{q.marks} mark{q.marks===1?'':'s'}</span></div><div className="question-bank-prompt"><RichContent content={q.prompt}/></div><QuestionVisuals visuals={q.visualContent??[]} compact/>
-          {(q.type==='single_choice'||q.type==='multiple_choice')&&q.options.length>0&&<ol className="question-bank-options" type="A">{q.options.map((option)=><li key={option.id}><RichContent content={option.text}/>{option.isCorrect&&<span className="question-bank-correct-answer"> · Correct answer</span>}</li>)}</ol>}
+      <div className="question-bank-list">{questionPager.pageItems.map((q)=><article className="question-bank-row" key={q.id}><div><div className="question-tags"><span>{humanize(q.type)}</span><span>{humanize(q.difficulty)}</span><span>{q.source==='pyq'?`PYQ ${q.sourceYear??''}`:'Original'}</span><span>{q.marks} mark{q.marks===1?'':'s'}</span></div><div className="question-bank-prompt"><MathContent content={q.prompt} fitDisplayMath/></div><QuestionVisuals visuals={q.visualContent??[]} compact/>
+          {(q.type==='single_choice'||q.type==='multiple_choice')&&q.options.length>0&&<ol className="question-bank-options" type="A">{q.options.map((option)=><li key={option.id}><MathContent content={option.text} fitDisplayMath/>{option.isCorrect&&<span className="question-bank-correct-answer"> · Correct answer</span>}</li>)}</ol>}
           {(q.type==='single_choice'||q.type==='multiple_choice')&&q.options.length===0&&<small className="question-bank-options-empty">No options saved for this question.</small>}
           {q.type==='numeric'&&q.numericAnswer!==null&&<small className="question-bank-answer"><strong>Correct answer:</strong> {q.numericAnswer}{q.numericTolerance>0?` (±${q.numericTolerance})`:''}</small>}
-          {q.type==='short_text'&&q.answerText&&<div className="question-bank-answer"><strong>Expected answer:</strong> <RichContent content={q.answerText}/></div>}
-          {q.explanation&&<div className="question-bank-explanation"><strong>Explanation:</strong> <RichContent content={q.explanation}/></div>}
+          {q.type==='short_text'&&q.answerText&&<div className="question-bank-answer"><strong>Expected answer:</strong> <MathContent content={q.answerText} fitDisplayMath/></div>}
+          {q.explanation&&<div className="question-bank-explanation"><strong>Explanation:</strong> <MathContent content={q.explanation} fitDisplayMath/></div>}
           <small>{humanize(q.status)}{q.negativeMarks>0?` · -${q.negativeMarks} negative`:''}</small><small className="question-origin">Source: {[q.originCourseTitle,q.originBatchTitle,q.originSubjectTitle,q.originModuleTitle,q.originLectureTitle].filter(Boolean).join(' · ')||'Independent question library'}</small></div><div className="lecture-admin-actions"><button className="admin-text-button" onClick={()=>{setError(null);setNotice(`Editing question ${q.id.slice(0,8)}. Editor opened below.`);setForm(fromQuestion(q))}}>Edit</button>{canDelete&&<button className="admin-danger-button" disabled={saving} onClick={()=>void remove(q)}>Delete</button>}</div></article>)}</div>
       <CollectionPager page={questionPager.page} totalPages={questionPager.totalPages} pageSize={questionPager.pageSize} totalItems={visible.length} onPageChange={questionPager.setPage} onPageSizeChange={questionPager.setPageSize}/>
     </section>
@@ -217,8 +216,8 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
         <label className="form-field"><span>Marks</span><input type="number" min="0.01" step="0.01" value={form.marks} onChange={(e)=>setForm((x)=>x&&({...x,marks:e.target.value}))}/></label>
         <label className="form-field"><span>Negative marks</span><input type="number" min="0" step="0.01" value={form.negativeMarks} onChange={(e)=>setForm((x)=>x&&({...x,negativeMarks:e.target.value}))}/></label>
         <label className="form-field admin-field-wide"><span>Question (LaTeX supported)</span><textarea required rows={5} maxLength={10000} value={form.prompt} onChange={(e)=>setForm((x)=>x&&({...x,prompt:e.target.value}))}/><small>Wrap inline mathematics in $...$ and display equations in $...$. You can also use \(...\) and \[...\].</small></label>
-        <div className="math-preview admin-field-wide"><span className="math-preview-label">Question preview</span><RichContent content={form.prompt||"Your question preview will appear here."}/></div>
-        <label className="form-field admin-field-wide"><span>Explanation</span><textarea rows={4} maxLength={12000} value={form.explanation} onChange={(e)=>setForm((x)=>x&&({...x,explanation:e.target.value}))}/><RichContentPreview content={form.explanation}/></label>
+        <div className="math-preview admin-field-wide"><span className="math-preview-label">Question preview</span><MathContent content={form.prompt||"Your question preview will appear here."} fitDisplayMath/></div>
+        <label className="form-field admin-field-wide"><span>Explanation</span><textarea rows={4} maxLength={12000} value={form.explanation} onChange={(e)=>setForm((x)=>x&&({...x,explanation:e.target.value}))}/>{form.explanation.trim()&&<div className="rich-content-editor-preview"><span className="rich-content-editor-preview-label">Live preview</span><MathContent content={form.explanation} fitDisplayMath/></div>}</label>
         <div className="question-visual-editor admin-field-wide">
           <QuestionSvgDiagramBuilder onAdd={addGeneratedSvg}/>
           <label className="form-field"><span>Advanced SVG source (optional)</span><textarea rows={4} maxLength={200000} value={form.visualSvgDraft} onChange={(e)=>setForm((x)=>x&&({...x,visualSvgDraft:e.target.value}))} placeholder="Paste or edit a complete SVG diagram"/></label>

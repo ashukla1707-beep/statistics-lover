@@ -321,7 +321,10 @@ begin
       max(q.marks) as marks
     from public.assessment_attempt_questions q
     join scoped s on s.id=q.attempt_id
-    group by q.source_question_id,q.section_position,q.question_position,q.section_title,q.prompt,q.visual_content,q.question_type
+    group by q.source_question_id,
+      case when q.source_question_id is null then q.section_position end,
+      case when q.source_question_id is null then q.question_position end,
+      q.section_title,q.prompt,q.visual_content,q.question_type
   )
   select jsonb_build_object(
     'summary',jsonb_build_object(

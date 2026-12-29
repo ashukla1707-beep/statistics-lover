@@ -5,7 +5,7 @@ import { parsePaper } from './BulkLatexImport'
 
 describe('Bulk LaTeX import formats',()=>{
   it('continues to parse the numbered Statistics Lover question format',()=>{
-    const source="\\Question{7}{mcq}{Find $\\frac{1}{2}$ of 8.}\\n\\Option{A}{2}\\n\\Option{B}{4}\\n\\AnswerKey{7}{B}\\n\\Explanation{7}{Half of eight is four.}"
+    const source="\\Question{7}{mcq}{Find $\\frac{1}{2}$ of 8.}\n\\Option{A}{2}\n\\Option{B}{4}\n\\AnswerKey{7}{B}\n\\Explanation{7}{Half of eight is four.}"
     const [question]=parsePaper(source,'single_choice')
     expect(question.number).toBe(7)
     expect(question.type).toBe('single_choice')
@@ -15,7 +15,7 @@ describe('Bulk LaTeX import formats',()=>{
   })
 
   it('imports standard exam-class questions with nested LaTeX braces and a marked correct option',()=>{
-    const source="\\question{Find $\\frac{1}{2}$ of 8.}\\n\\begin{choices}\\n\\choice{$\\frac{1}{4}\\times 8$}\\n\\correctchoice{$\\frac{1}{2}\\times 8$}\\n\\choice{$\\frac{3}{4}\\times 8$}\\n\\end{choices}"
+    const source="\\question{Find $\\frac{1}{2}$ of 8.}\n\\begin{choices}\n\\choice{$\\frac{1}{4}\\times 8$}\n\\correctchoice{$\\frac{1}{2}\\times 8$}\n\\choice{$\\frac{3}{4}\\times 8$}\n\\end{choices}"
     const [question]=parsePaper(source,'single_choice')
     expect(question.prompt).toContain('\\frac{1}{2}')
     expect(question.options).toHaveLength(3)
@@ -25,14 +25,14 @@ describe('Bulk LaTeX import formats',()=>{
   })
 
   it('detects more than one correct exam-class choice as multiple choice',()=>{
-    const source="\\question{Select the prime numbers.}\\n\\begin{choices}\\n\\correctchoice{2}\\n\\choice{4}\\n\\correctchoice{5}\\n\\end{choices}"
+    const source="\\question{Select the prime numbers.}\n\\begin{choices}\n\\correctchoice{2}\n\\choice{4}\n\\correctchoice{5}\n\\end{choices}"
     const [question]=parsePaper(source,'single_choice')
     expect(question.type).toBe('multiple_choice')
     expect(question.answer).toBe('A,C')
   })
 
   it('marks exam-class choices with no correctchoice for review',()=>{
-    const source="\\question{Choose the right answer.}\\n\\begin{choices}\\n\\choice{A}\\n\\choice{B}\\n\\end{choices}"
+    const source="\\question{Choose the right answer.}\n\\begin{choices}\n\\choice{A}\n\\choice{B}\n\\end{choices}"
     const [question]=parsePaper(source,'single_choice')
     expect(question.requiresMarkedAnswer).toBe(true)
     expect(question.answer).toBeNull()

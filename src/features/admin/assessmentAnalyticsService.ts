@@ -173,3 +173,69 @@ export async function loadMyAssessmentAnalytics(batchId:string):Promise<StudentA
     }),
   }
 }
+
+
+/** Private insights returned only for the signed-in student with access to this batch. */
+export interface StudentTopicAnalytics {
+  moduleId: string
+  moduleTitle: string
+  subjectTitle: string
+  source: 'module' | 'test_section'
+  questions: number
+  answered: number
+  correct: number
+  accuracyPercentage: number
+}
+export interface StudentTestRanking {
+  testTitle: string
+  rank: number
+  participants: number
+  bestPercentage: number
+}
+export interface StudentAssessmentInsights {
+  topics: StudentTopicAnalytics[]
+  latestTestRank: StudentTestRanking | null
+}
+type RawStudentInsights = {
+  topics?: Array<{
+    module_id: string
+    module_title: string
+    subject_title: string
+    source: 'module' | 'test_section'
+    questions: number
+    answered: number
+    correct: number
+    accuracy_percentage: number
+  }>
+  latest_test_rank?: {
+    test_title: string
+    rank: number
+    participants: number
+    best_percentage: number
+  } | null
+}
+
+/** Loads release-aware topic accuracy and private latest-test ranking. */
+export async function loadMyAssessmentInsights(batchId: string): Promise<StudentAssessmentInsights> {
+  const { data, error } = await requireSupabase().rpc('get_my_assessment_insights', { target_batch: batchId })
+  if (error) throw error
+  const raw = (data ?? {}) as RawStudentInsights
+  return {
+    topics: (raw.topics ?? []).map((topic) => ({
+      moduleId: topic.module_id,
+      moduleTitle: topic.module_title,
+      subjectTitle: topic.subject_title,
+      source: topic.source === 'module' ? 'module' : 'test_section',
+      questions: numeric(topic.questions),
+      answered: numeric(topic.answered),
+      correct: numeric(topic.correct),
+      accuracyPercentage: numeric(topic.accuracy_percentage),
+    })),
+    latestTestRank: raw.latest_test_rank ? {
+      testTitle: raw.latest_test_rank.test_title,
+      rank: Number(raw.latest_test_rank.rank),
+      participants: numeric(raw.latest_test_rank.participants),
+      bestPercentage: numeric(raw.latest_test_rank.best_percentage),
+    } : null,
+  }
+}

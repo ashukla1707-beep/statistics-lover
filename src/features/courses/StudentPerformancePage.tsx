@@ -5,7 +5,7 @@ import { ScoreTrendChart } from '../../components/charts/ScoreTrendChart'
 import '../../styles/score-trend-chart.css'
 import './StudentPerformancePage.css'
 import { useAuth } from '../auth'
-import { loadMyAssessmentAnalytics, type StudentAssessmentAnalytics } from '../admin/assessmentAnalyticsService'
+import { loadMyAssessmentAnalytics, loadMyAssessmentInsights, type StudentAssessmentAnalytics, type StudentAssessmentInsights } from '../admin/assessmentAnalyticsService'
 import { loadMyAssessmentSchedules, type StudentTestSchedule } from '../admin/testScheduleService'
 import { loadStudentCourseEnrollments, type StudentCourseEnrollment } from './courseService'
 
@@ -20,6 +20,8 @@ export function StudentPerformancePage() {
   const { identity } = useAuth()
   const [enrollment, setEnrollment] = useState<StudentCourseEnrollment | null>(null)
   const [analytics, setAnalytics] = useState<StudentAssessmentAnalytics | null>(null)
+  const [insights, setInsights] = useState<StudentAssessmentInsights | null>(null)
+  const [insightsUnavailable, setInsightsUnavailable] = useState(false)
   const [schedules, setSchedules] = useState<StudentTestSchedule[]>([])
   const [loading, setLoading] = useState(true)
   const [now] = useState(() => Date.now())
@@ -32,13 +34,16 @@ export function StudentPerformancePage() {
       loadStudentCourseEnrollments(identity.userId),
       loadMyAssessmentAnalytics(batchId),
       loadMyAssessmentSchedules(batchId),
-    ]).then(([enrollments, data, rows]) => {
+      loadMyAssessmentInsights(batchId).catch(() => null),
+    ]).then(([enrollments, data, rows, extra]) => {
       if (!active) return
       const found = enrollments.find((item) => item.batch.id === batchId) ?? null
       if (!found) throw new Error('This batch is not assigned to your account.')
       setEnrollment(found)
       setAnalytics(data)
       setSchedules(rows)
+      setInsights(extra)
+      setInsightsUnavailable(extra === null)
     }).catch((loadError: unknown) => {
       if (active) setError(errorMessage(loadError))
     }).finally(() => {
@@ -74,6 +79,17 @@ export function StudentPerformancePage() {
     (best, item) => !best || item.percentage > best.percentage ? item : best, null,
   )
   const latestAttempt = attempts[0] ?? null
+
+  const topics = [...(insights?.topics ?? [])].sort((left, right) => left.accuracyPercentage - right.accuracyPercentage)
+  const weakTopic = topics.find((topic) => topic.answered >= 3)
+  const weakSubject = subjects
+    .filter((subject) => subject.answered >= 3)
+    .sort((left, right) => left.accuracyPercentage - right.accuracyPercentage)[0]
+  const studyFocus = weakTopic
+    ? { name: weakTopic.moduleTitle, context: weakTopic.subjectTitle, accuracy: weakTopic.accuracyPercentage, answered: weakTopic.answered }
+    : weakSubject
+      ? { name: weakSubject.subjectTitle, context: 'subject', accuracy: weakSubject.accuracyPercentage, answered: weakSubject.answered }
+      : null
 
   if (loading) return <div className="auth-state">Loading performance…</div>
 
@@ -222,6 +238,46 @@ export function StudentPerformancePage() {
                 })}
               </div>
             )}
+          </section>
+
+          {insights?.latestTestRank && <section className="performance-section performance-latest-test-rank">
+            <div className="student-performance-heading">
+              <span className="eyebrow">Test comparison</span>
+              <h2>Latest test ranking</h2>
+              <p>Your position among students with a released, scored result for the same scheduled test.</p>
+            </div>
+            <div className="performance-test-rank">
+              <strong>#{insights.latestTestRank.rank}</strong>
+              <div>
+                <b>{insights.latestTestRank.testTitle}</b>
+                <span>Among {insights.latestTestRank.participants} participants · best attempt {pct(insights.latestTestRank.bestPercentage)}</span>
+              </div>
+            </div>
+            <small className="performance-insights-note">Tied scores share the same rank. This is a test-specific rank, separate from your batch rank.</small>
+          </section>}
+
+          <section className="performance-section performance-topic-insights">
+            <div className="student-performance-heading">
+              <span className="eyebrow">Chapter-level progress</span>
+              <h2>Topic accuracy</h2>
+              <p>Accuracy is calculated from released results only.</p>
+            </div>
+            {topics.length ? <div className="performance-topic-grid">
+              {topics.map((topic) => <article className="performance-topic-card" key={topic.moduleId}>
+                <div className="performance-topic-heading">
+                  <div><strong>{topic.moduleTitle}</strong><small>{topic.source === 'module' ? 'Chapter' : 'Test section'} · {topic.subjectTitle}</small></div>
+                  <b>{pct(topic.accuracyPercentage)}</b>
+                </div>
+                <div className="performance-topic-progress"><i style={{ width: `${Math.max(0, Math.min(100, topic.accuracyPercentage))}%` }} /></div>
+                <small>{topic.correct} correct from {topic.answered} answered · {topic.questions} total questions</small>
+              </article>)}
+            </div> : <div className="learning-empty-card"><h2>No topic details yet</h2><p>Chapter accuracy appears when released test questions are linked to modules, or a test has named sections.</p></div>}
+            {studyFocus ? <div className="performance-study-focus">
+              <span className="eyebrow">Suggested revision focus</span>
+              <p>Revise <strong>{studyFocus.name}</strong>{studyFocus.context === 'subject' ? '' : ` in ${studyFocus.context}`}. Current accuracy is <strong>{pct(studyFocus.accuracy)}</strong> across {studyFocus.answered} answered questions.</p>
+              <Link className="button button-small button-secondary" to={`/learn/${batchId}/tests`}>Practice this batch</Link>
+            </div> : <p className="performance-insights-note">Study guidance appears after at least three answers in a chapter, test section or subject.</p>}
+            {insightsUnavailable && <p className="performance-insights-note">Extra topic insights are temporarily unavailable; the rest of your performance report is unaffected.</p>}
           </section>
 
           <section className="performance-section student-practice-tests">

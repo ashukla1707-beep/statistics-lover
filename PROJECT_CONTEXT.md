@@ -2115,3 +2115,74 @@ The next task is a complete, careful **production branch reconciliation and rele
 - Deployment `dpl_5VG8vXwYtEqJXGmSmDJBNrmFgcea` reached **READY** at `https://statistics-lover-hf4iarpc4-statistics-lover.vercel.app`. This commit includes the merged analytics code plus the project-context update; it is a valid preview of the current `develop` tree.
 - GitHub Quality #865 passed TypeScript, SVG unit tests, lint and build. The Workers Builds check for analytics merge commit also passed.
 - Production `main` remains `a432fb11eb5aa7145dc7cb3fc64defa8843ef667`; no Production deploy or database migration was performed.
+
+
+---
+
+## CURRENT HANDOFF — EXAM PLATFORM HARDENING (2026-12-30)
+
+This section is the latest verified handoff for the exam-platform hardening work. Where older sections in this long-running file describe an earlier branch, deployment, or project focus, use this section for the state of PR #94 as of 2026-12-30.
+
+### Repository, branch and PR state
+
+- Repository: `ashukla1707-beep/statistics-lover`.
+- Working branch: `fix/exam-platform-hardening`.
+- Draft PR: [#94 — fix: harden assessment student access and question snapshots](https://github.com/ashukla1707-beep/statistics-lover/pull/94).
+- Base branch: `develop`.
+- Latest verified head: `aa48633948548c18b0a8a158b91aa7169fb5ec23`.
+- PR state at the latest check: **OPEN, DRAFT, NOT MERGED**; GitHub reports it as mergeable.
+- PR contains 29 commits and changes 16 files (918 additions, 228 deletions) at the latest metadata check.
+- The owner tested the Question Bank on this branch and confirmed: **“It's good working good.”**
+- Do not merge PR #94, deploy to Production, or apply persistent Production database changes without the owner's explicit approval.
+
+### Latest Question Bank and importer state
+
+- `src/features/admin/QuestionBankPage.tsx` was corrected to use the native `MathContent` renderer for question prompts, options, numeric/short-text answer displays, explanations and previews. This restores the math-rendering path used by the known-good `feature/exam-platform-expansion` implementation.
+- The Question Bank continues to retain the hardening branch's `QuestionVisuals` support, inline SVG rendering, diagram builder, and private image attachments.
+- `src/features/admin/BulkLatexImport.tsx` was copied from the exact source branch `feature/exam-platform-expansion` (note the slash in the branch name). Its parser is exported as `parsePaper` for regression tests.
+- The restored importer supports the Statistics Lover custom LaTeX question format, including `\\Question`, `\\Option`, `\\AnswerKey` and `\\Explanation`.
+- Do not describe this importer as supporting the separate standard exam-class `\\question` / `choices` format unless that parser is added and verified independently. It also does not execute arbitrary raw TikZ/PGFPlots source.
+- The Question Bank supports manually attached PNG/JPEG/WebP/GIF visuals in the private `question-visuals` bucket, with the existing per-file and per-question limits. Cropped figures can be attached manually; automatic PDF figure detection/cropping is not implemented.
+- User-facing acceptance of the Question Bank on this branch is complete; full end-to-end exam workflow acceptance is still pending.
+
+### Included exam-platform hardening
+
+- Student attempt history and activity analytics use the guarded `get_my_assessment_activity` RPC rather than direct student reads of staff-only attempt data.
+- Student views hide unreleased scores and solution links; expired attempts are classified as completed.
+- Scheduled test snapshots support test-only questions, explanations and visual payloads, including subjectless sections.
+- Per-question answer writes are serialized; autosave tracks dirty answers to avoid out-of-order overwrites.
+- Stale identity is cleared during account switching.
+- SQL acceptance coverage includes test-only snapshot persistence, unreleased-score confidentiality, and student attempt/snapshot access controls.
+- Active migration files use unique 14-digit timestamps under `supabase/migrations/`. The older four-digit `database/migrations/` tree is a legacy reference archive and must not be renumbered or treated as the active migration directory.
+
+### Backend / database verification
+
+- Target development Supabase project: `wjsudutyvsssfhrdqvbr` (Statistics Lover Dev).
+- The Dev project was verified to contain `assessment_questions.visual_content`, `public.save_assessment_question_with_visuals`, the original `public.save_assessment_question`, and the private `question-visuals` storage bucket.
+- The Dev migration ledger already contained the relevant question-visual migrations and private storage/access changes.
+- The new student workflow migration and its SQL acceptance script were executed together in a transaction that was rolled back. The script reported `PASS: Stage 2 student end-to-end rollback acceptance`.
+- That rollback-only acceptance run did **not** retain schema or data changes. No persistent migration was applied as part of this PR handoff.
+- Do not apply migrations again merely because this context was updated. Check the live Dev migration ledger and PR migration state first.
+
+### CI and preview deployment status
+
+- Latest verified GitHub Actions Quality run: **52617448832** (run number 892), on head `aa48633948548c18b0a8a158b91aa7169fb5ec23`.
+- CI completed with conclusion **success**. Verified stages include dependency installation, active migration-version check, TypeScript, the full test command (including SVG/unit tests), lint, and production build.
+- A Vercel lookup for the exact head SHA `aa48633948548c18b0a8a158b91aa7169fb5ec23` returned **no deployment found** at the latest check. Therefore there is no verified Vercel Preview for the current PR head.
+- The latest Vercel deployment returned for the branch was an older deployment on commit `614ecdb55aae32268a6f835503ab5478f3c6a3f0`, and it had state **ERROR** with `npm run build` exiting with code 2. This is not the current head and must not be presented as a build result for `aa48633`.
+- Prior Vercel deployment attempts encountered the daily free-deployment quota. Do not assume that explains the current no-deployment result without a fresh Vercel check.
+- GitHub CI passing does not substitute for a Vercel Preview deployment or real-browser acceptance.
+
+### Current acceptance plan — next work
+
+The owner agreed to complete end-to-end workflow testing before merging PR #94. Proceed one step at a time in **Statistics Lover Dev**, not Production:
+
+1. **Test creation and persistence (next step):** create a draft test with two sections; add one reusable Question Bank question and one test-only question; set marks and negative marks; save, leave the page, reopen the test, and verify both questions, sections and mark settings persist. Do not publish it to students.
+2. **Scheduling:** schedule the draft/test for a Dev batch and verify the intended student audience and availability window.
+3. **Student attempt:** use a test student to verify access, question navigation, answer autosave, refresh/recovery and submission.
+4. **Results and solutions:** verify answer evaluation, explanations, result-release gating and student-visible score/solution behavior.
+5. **Security and analytics:** verify students cannot read other students' attempts or unreleased answers/scores, and check admin/batch analytics against the test activity.
+
+- Do not mark any step as passed until the owner performs it or the relevant live behavior is directly verified.
+- Do not use Production students or publish a real test during this acceptance sequence.
+- After acceptance, recheck the exact PR head, CI, preview deployment and database migration requirements; then present the release summary for explicit owner approval. PR #94 remains a draft until that approval.

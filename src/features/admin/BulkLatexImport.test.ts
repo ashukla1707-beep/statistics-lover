@@ -53,7 +53,7 @@ describe('Bulk LaTeX import formats',()=>{
     expect(question.images).toEqual(['https://images.example.org/graph.png'])
   })
   it('preserves explicit option labels rather than assuming their array order',()=>{
-    const source="\\\\Question{12}{mcq}{Pick the correct value.}\\n\\\\Option{C}{First visible option}\\n\\\\Option{A}{Second visible option}\\n\\\\AnswerKey{12}{A}"
+    const source="\\Question{12}{mcq}{Pick the correct value.}\n\\Option{C}{First visible option}\n\\Option{A}{Second visible option}\n\\AnswerKey{12}{A}"
     const [question]=parsePaper(source,'single_choice')
     expect(question.options).toEqual([
       {label:'C',text:'First visible option'},

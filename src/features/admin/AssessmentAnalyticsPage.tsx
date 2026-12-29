@@ -65,7 +65,7 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
   const batchAverage=batchOverview?.summary.averagePercentage??0
   const batchLatestAverage=batchOverview?.summary.latestStudentAveragePercentage??0
   const batchCategories=batchOverview?.categories??[]
-  const batchTestAlerts=batchAnalytics.filter(item=>item.analytics.summary.attemptCount>0&&(item.analytics.summary.averagePercentage<50||item.analytics.questions.some(q=>q.answered>0&&q.accuracyPercentage<40)))
+  const batchTestAlerts=batchAnalytics.filter(item=>item.analytics.summary.attemptCount>0&&(item.analytics.summary.averagePercentage<50||item.analytics.questions.some(q=>q.answered>0&&(q.accuracyPercentage??100)<40)))
 
   return <section className="admin-page assessment-analytics-page"><div className="container admin-shell">
     {teacherMode?<div className="teacher-mode-nav"><BackLink to="/teacher">Teacher workspace</BackLink><span>Assignment-scoped analytics</span></div>:<AdminSubnav active="analytics"/>}
@@ -139,7 +139,7 @@ export function AssessmentAnalyticsPage({teacherMode=false}:{teacherMode?:boolea
         <p className="assessment-analytics-note">Student trends use the recent-attempt sample returned by the analytics service (up to 50 attempts), not a complete lifetime history.</p>
       </section>
       <section className="admin-panel analytics-question-panel"><div className="admin-panel-heading compact"><div><span>Question analysis</span><h2>{selectedTest.title}</h2><p>Questions are collapsed for scanning. Expand a row to read the full mathematical prompt and view its diagrams.</p></div></div>
-        {!analytics.questions.length?<p className="admin-empty">No scored question data yet.</p>:<div className="analytics-question-list">{analytics.questions.map((q,index)=><details className="analytics-question-item" key={q.questionId+'-'+q.sectionPosition+'-'+q.questionPosition}>
+        {!analytics.questions.length?<p className="admin-empty">No scored question data yet.</p>:<div className="analytics-question-list">{analytics.questions.map((q)=><details className="analytics-question-item" key={q.questionId+'-'+q.sectionPosition+'-'+q.questionPosition}>
           <summary className="analytics-question-summary">
             <div className="analytics-question-summary-title"><span>{q.sectionTitle} · Q{q.questionPosition+1}</span><strong>{humanize(q.type)}</strong></div>
             <div className="analytics-question-summary-metric"><strong>{pctOrNone(q.accuracyPercentage)}</strong><small>{q.correct}/{q.answered} correct · {q.answered}/{q.attempts} answered</small></div>

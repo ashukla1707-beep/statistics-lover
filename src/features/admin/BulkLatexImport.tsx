@@ -4,7 +4,7 @@ import { saveManagedQuestion, type AssessmentQuestionType } from './questionBank
 import '../../styles/bulk-latex-import.css'
 
 type ImportType=AssessmentQuestionType|'true_false'
-type Parsed={number:number;prompt:string;options:string[];type:AssessmentQuestionType;answer:string|null;explanation:string;confidence:'review'|'ready';images:string[]}
+type Parsed={number:number;prompt:string;options:string[];type:AssessmentQuestionType;answer:string|null;explanation:string;confidence:'review'|'ready';images:string[];requiresMarkedAnswer?:boolean}
 type Command={args:string[];index:number}
 type Group={value:string;end:number}
 
@@ -50,9 +50,64 @@ function extractImages(text:string):{text:string;images:string[]}{
  const cleaned=text.replace(pattern,(_whole,url)=>{const safe=String(url).trim();if(/^https:\/\//i.test(safe)||/^data:image\/(?:png|jpeg|webp);base64,/i.test(safe))images.push(safe);return ''})
  return{text:cleaned.trim(),images}
 }
-function parsePaper(input:string,fallback:ImportType):Parsed[]{
+function parseExamClassPaper(input:string,fallback:ImportType):Parsed[]{
+ const source=stripComments(input)
+ const questionPattern=/\\question\b\s*/g
+ const parsed:Parsed[]=[]
+ let match:RegExpExecArray|null
+ while((match=questionPattern.exec(source))){
+  const promptGroup=readGroup(source,questionPattern.lastIndex)
+  if(!promptGroup)continue
+  let cursor=promptGroup.end
+  while(/\s/.test(source[cursor]??''))cursor++
+  const options:Array<{text:string;correct:boolean}>=[]
+  const opening='\\begin{choices}'
+  const closing='\\end{choices}'
+  if(source.startsWith(opening,cursor)){
+   const blockStart=cursor+opening.length
+   const blockEnd=source.indexOf(closing,blockStart)
+   if(blockEnd>=0){
+    const block=source.slice(blockStart,blockEnd)
+    const choicePattern=/\\(correctchoice|choice)\b\s*/g
+    let choiceMatch:RegExpExecArray|null
+    while((choiceMatch=choicePattern.exec(block))){
+     const group=readGroup(block,choicePattern.lastIndex)
+     if(!group)continue
+     options.push({text:group.value.trim(),correct:choiceMatch[1]==='correctchoice'})
+     choicePattern.lastIndex=group.end
+    }
+    cursor=blockEnd+closing.length
+   }
+  }
+  questionPattern.lastIndex=Math.max(questionPattern.lastIndex,cursor)
+  const extracted=extractImages(promptGroup.value)
+  const correct=options.map((option,index)=>option.correct?String.fromCharCode(65+index):'').filter(Boolean)
+  const type:AssessmentQuestionType=options.length
+   ? correct.length>1?'multiple_choice':'single_choice'
+   : normalizeType(undefined,fallback)
+  const normalizedOptions=options.length
+   ? options.map(option=>option.text)
+   : fallback==='true_false'?['True','False']:[]
+  const prompt=extracted.text
+  parsed.push({
+   number:parsed.length+1,
+   prompt,
+   options:normalizedOptions,
+   type,
+   answer:correct.length?correct.join(','):null,
+   explanation:'',
+   images:extracted.images,
+   confidence:prompt.trim().length>10?'ready':'review',
+   requiresMarkedAnswer:options.length>0,
+  })
+ }
+ return parsed.filter(question=>question.prompt.trim().length>0)
+}
+
+export function parsePaper(input:string,fallback:ImportType):Parsed[]{
  const source=stripComments(input)
  const questions=commands(source,'Question').filter(item=>item.args.length>=2)
+ if(!questions.length)return parseExamClassPaper(source,fallback)
  const answerMap=new Map<number,string>(),explanationMap=new Map<number,string>()
  for(const name of ['AnswerKey','Answer'])for(const item of commands(source,name)){
   if(item.args.length>=2&&/^\d+$/.test(item.args[0].trim()))answerMap.set(Number(item.args[0]),item.args[1].trim())
@@ -91,7 +146,7 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
  const [selectedType,setSelectedType]=useState<ImportType>('single_choice')
  const parsed=useMemo(()=>parsePaper(source,selectedType),[source,selectedType])
  const unsupported=useMemo(()=>unsupportedFeatures(source),[source])
- const invalid=parsed.filter(question=>(question.type==='single_choice'||question.type==='multiple_choice')&&(question.options.length<2||question.options.some(option=>!option.trim()))||(question.type==='numeric'&&question.answer!==null&&!Number.isFinite(Number(question.answer))))
+ const invalid=parsed.filter(question=>(question.type==='single_choice'||question.type==='multiple_choice')&&(question.options.length<2||question.options.some(option=>!option.trim()))||(question.type==='numeric'&&question.answer!==null&&!Number.isFinite(Number(question.answer)))||(question.requiresMarkedAnswer&&!question.answer))
  async function saveAll(){
   if(!parsed.length||invalid.length||busy)return
   setBusy(true);setMessage('')
@@ -116,10 +171,10 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
   finally{setBusy(false)}
  }
  return <section className="bulk-latex-import admin-panel">
-  <div className="admin-panel-heading"><div><span className="eyebrow">Question paper import</span><h2>Bulk LaTeX Import</h2><p>Import mixed question types, options, answer keys, explanations and linked graph images. Subject selection is optional.</p></div><button className="button button-small" type="button" onClick={()=>setOpen(value=>!value)}>{open?'Close':'Open importer'}</button></div>
+  <div className="admin-panel-heading"><div><span className="eyebrow">Question paper import</span><h2>Bulk LaTeX Import</h2><p>Import mixed question types using either the numbered app format or standard LaTeX exam-class \\question{...} / choices format, with answer keys, explanations and linked graph images.</p></div><button className="button button-small" type="button" onClick={()=>setOpen(value=>!value)}>{open?'Close':'Open importer'}</button></div>
   {open&&<>
    <label className="form-field"><span>Default question type (used only when a question has no type marker)</span><select value={selectedType} onChange={event=>setSelectedType(event.target.value as ImportType)}><option value="single_choice">MCQ (single correct)</option><option value="multiple_choice">Multiple correct</option><option value="numeric">Numerical answer</option><option value="short_text">Descriptive</option><option value="true_false">True / False</option></select></label>
-   <label className="form-field"><span>Complete LaTeX source</span><textarea rows={16} value={source} onChange={event=>setSource(event.target.value)} placeholder={'\\Question{1}{mcq}{Find $x^2$.}\n\\Option{A}{1}\n\\Option{B}{2}\n\\AnswerKey{1}{B}\n\\Explanation{1}{Because...}'} /></label>
+   <label className="form-field"><span>Complete LaTeX source</span><textarea rows={16} value={source} onChange={event=>setSource(event.target.value)} placeholder={'\\Question{1}{mcq}{Find $x^2$.}\n\\Option{A}{1}\n\\Option{B}{2}\n\\AnswerKey{1}{B}\n\\Explanation{1}{Because...}\n\n\\question{Find \\frac{1}{2} of 8?}\n\\begin{choices}\n\\choice{2}\n\\correctchoice{4}\n\\end{choices}'} /></label>
    <div className="bulk-import-summary">{parsed.length} questions detected · {invalid.length} need correction</div>
    {unsupported.length>0&&<div className="admin-alert admin-alert-error"><strong>Unsupported graph code detected:</strong> {unsupported.join(', ')}. Convert each graph to a PNG/JPG/WebP image and reference it with <code>\\QuestionImage&#123;https://...&#125;</code>. Raw TikZ/PGFPlots is not executed in the browser.</div>}
    {parsed.map(question=><article className="bulk-import-question" key={question.number}>
@@ -129,7 +184,7 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
     {question.options.map((option,index)=><p key={index}>{String.fromCharCode(65+index)}. <RichContent inline content={option}/></p>)}
     {question.answer&&<small>Answer key: {question.answer}</small>}{question.explanation&&<small>Explanation: <RichContent inline content={question.explanation}/></small>}
    </article>)}
-   {invalid.length>0&&<p role="alert">Choice questions need at least two non-empty options. Numerical answer keys must be numeric. Missing answer keys remain blank for review.</p>}
+   {invalid.length>0&&<p role="alert">Choice questions need at least two non-empty options. Standard exam-class choices need at least one \\correctchoice. Numerical answer keys must be numeric. Missing custom answer keys remain blank for review.</p>}
    <div className="admin-form-actions"><button className="button button-small" type="button" disabled={!parsed.length||invalid.length>0||unsupported.length>0||busy} onClick={()=>void saveAll()}>{busy?'Saving…':'Save '+parsed.length+' as drafts'}</button></div>
    {message&&<p role="status">{message}</p>}
   </>}

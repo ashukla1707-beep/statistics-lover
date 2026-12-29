@@ -498,7 +498,6 @@ At the latest verified handoff on **2026-10-04**:
 - Extracted APK SHA-256: `c362630e985019c84f0a952b651cc2c1a6e4709accfa1db442fab83272114e1b`.
 - Next: install this A2 APK on the real Android phone and validate that startup lands in Login/Dashboard rather than marketing Home, then validate session persistence, recording desktop-UA/fullscreen landscape, assignment uploads, external Meet routing and screenshot blocking.
 
-
 ### Android checkpoint A3 — true native client build complete
 
 - User explicitly rejected the WebView-based A1/A2 builds, so Android direction changed to a true native client.
@@ -997,8 +996,7 @@ At the latest verified handoff on **2026-10-04**:
 - Launch behavior:
   - APK cold-start URL is `https://statistics-lover.vercel.app/app-start`;
   - anonymous -> Home;
-  - authenticated -> Dashboard;
-  - suspended -> Account suspended;
+  - authenticated -> Dashboard;  - suspended -> Account suspended;
   - menu/brand Home links continue to `/` and always show Home, including for authenticated users.
 - Splash behavior:
   - old `SplashActivity` + 350 ms handoff removed;
@@ -1497,7 +1495,6 @@ At the latest verified handoff on **2026-10-04**:
 
 
 ## RAZORPAY TEST-MODE SETUP RESUMED — 2026-10-06
-
 - The Razorpay merchant account exists and KYC is **under review**, not yet approved.
 - The owner explicitly authorized proceeding with **Test Mode** setup while KYC review is pending.
 - Test-mode configuration and a sandbox transaction may proceed one step at a time; production/live payment activation still requires appropriate merchant approval and successful payment verification.
@@ -1665,11 +1662,149 @@ At the latest verified handoff on **2026-10-04**:
 - No application code or deployment was changed as part of the 2026-11-12 investigation.
 
 
----
+## EXAM PLATFORM HANDOVER — 2026-12-17 (PAUSE UNTIL NEXT WORK SESSION)
 
-## STUDENT PAYMENT RECEIPTS — FEATURE BRANCH (2026-12-28)
-- PR #59 retains the student receipt feature only: authenticated route `/orders/:orderId/receipt`, View receipt link in My Orders, and print / Save PDF.
-- Statistics Lover does not offer refunds. Do not add refund processing, refund webhooks, refund ledger, refund status, or refund-related student UI.
-- Existing payment capture/failure webhook is restored unchanged from `develop`; no refund event is handled.
-- Receipt shows payment as Paid / Verified and the original order total without refund wording.
-- Feature branch remains unmerged. Do not deploy production without separate explicit approval.
+### Repository state
+- Work is isolated on `feature/exam-platform-expansion` in `ashukla1707-beep/statistics-lover`; `develop` remains the base/source branch and `main` production.
+- Branch head at the time this note was written: `95831832cc4ed7adfe32be5cb51d0f19557a1e5f`.
+- The feature branch contains exam-platform changes, security hardening, analytics, and migration filename cleanup. Do not merge, deploy to production, or apply production migrations without explicit owner approval.
+- A Vercel Preview URL was surfaced in the conversation as `https://statistics-lover-h4t0r27o3-statistics-lover.vercel.app` with a reported READY deployment. Treat this as a preview link only; re-check the current Vercel deployment and branch association before relying on it. READY means deployment built, not that all application flows or DB migrations are verified.
+- Previous attempt to run local Git/build checks was blocked by unavailable GitHub DNS/network in the execution environment. GitHub Actions had no successful run for the latest feature-branch commit when last checked. Typecheck, lint, build and end-to-end tests remain unverified.
+
+### Study Material — IMPORTANT GAP
+- The product requirement is a distinct Study Material module, separate from Question Bank and Test Builder.
+- Required content: theory, notes, formulas, rendered/editable LaTeX, diagrams/images, solved examples; organize by course/batch, subject, chapter and topic; staff can create, edit, publish/manage content.
+- Study Material is NOT implemented as part of the current feature-branch changes. No complete Study Material page/service/schema/workflow was identified in the branch diff. Do not tell the owner it is complete.
+- Next work session: inspect the existing content/course/module/lecture infrastructure and navigation/permissions; design and implement a proper separate Study Material module with persistence and RLS. Do not overload Question Bank records or treat lectures as proof that the requested full module exists. Confirm whether chapters/topics should map to existing modules/lectures before schema changes.
+
+### Question Bank — CURRENT CODE CHANGES
+- Existing Question Bank was enhanced (not rebuilt from scratch) in `src/features/admin/QuestionBankPage.tsx`, `src/features/admin/questionBankService.ts`, and related styles/components.
+- Existing scope selection uses course → batch → subject, with module/lecture organization. The product rule remains strict: questions are authored for a selected batch and subject and must not be automatically shared/reused across different batches or subjects. Verify actual backend scope enforcement/RLS; UI filters alone are not sufficient.
+- Manual question types supported in current UI/service: single choice, multiple choice, numeric and short text. Descriptive questions remain future work.
+- Question metadata includes difficulty, source/PYQ year, marks, negative marks, explanation, status (draft/published/archived), options/answers.
+- Added MathContent renderer/component and math styles for mathematical prompt content. Verify LaTeX editing/rendering in prompt, options, explanation and student/PDF contexts.
+- Question Bank list has search/filter/pagination (20 rows per page is display pagination, not intended as a storage limit).
+- Added client-side draft persistence for current authoring/import state.
+- Added file import in QuestionBankPage for CSV, Excel .xlsx, and Word .docx. It requires headers including `type,prompt,options,correct_answer`; optional fields include explanation, marks, difficulty. Options and multiple correct answers are pipe-separated.
+- Import constraints currently in code: maximum 200 questions per file and 5 MB file size; legacy .xls/.doc unsupported. The UI parses and previews rows, validates them, saves valid questions as drafts, and retries only unsaved rows. Confirm whether this per-file cap is acceptable or should be raised/removed (user's overall requirement is no fixed question-bank count cap; per-import batch cap was added in code).
+- Imported questions are saved as drafts; teacher review before publication is required.
+- Question image/PDF extraction code exists in `src/features/admin/QuestionImageImport.tsx` and related styles. It uses browser-local extraction/OCR per docs; not externally AI-backed. Validate printed and handwritten input quality, PDF support, math/diagram preservation, language assets and review/edit/save workflow. Do not claim extraction is production-tested.
+- Bulk import and image/PDF extraction are code-implemented but not end-to-end verified. Do not claim complete/working until tested against a safe development Supabase environment.
+
+### Test Builder relationship
+- Test Builder can select questions from the selected batch/subject Question Bank and create additional inline test-only questions.
+- Inline test-only questions are stored with the test placement and must never be saved into or shared through Question Bank.
+- Current types: single choice, multiple choice, numeric, short text; descriptive future.
+- Test Builder, test-only snapshot, student runner, analytics, answer-key protection, and PDF export changes are documented in earlier project context and `docs/EXAM_PLATFORM_EXPANSION.md`.
+- Student attempt autosave/manual-submit overlap guard was changed in `src/features/courses/StudentTestAttemptPage.tsx`.
+
+### Migrations and safety
+- New migrations: `0040_test_only_assessment_questions.sql`, `0041_test_only_question_security_hardening.sql`.
+- A pre-existing duplicate migration prefix was addressed by renaming `0009_delivery_source_creator_index.sql` to `0042_delivery_source_creator_index.sql`; the feature branch migration directory was checked and reported no duplicate version prefixes after cleanup.
+- Migration files have NOT been applied to Supabase in this work. Validate ordering, SQL compatibility, function signatures, RLS policies/grants, answer-key non-disclosure and result-release behavior on a separate development Supabase project first.
+- No production database migrations, production deployment, merge, or PR were performed/authorized.
+- Never request or paste provider secrets in chat. No external AI provider is currently part of the agreed image extraction approach; local browser OCR was specified.
+
+### Next work session — resume checklist
+1. Re-check feature branch head and current Vercel preview URL/status/commit.
+2. Run TypeScript typecheck, lint and production build; fix issues on the feature branch.
+3. Inspect full migration history (including historical duplicate versions), verify 0040/0041 dependencies and RLS/RPC answer-key protections; apply only to a dedicated development Supabase project after review.
+4. End-to-end test Question Bank manual CRUD, batch/subject isolation, CSV/XLSX/DOCX import, row validation/retry, image/PDF OCR extraction and review/publish.
+5. Implement the separate Study Material module (theory/notes/formulas/diagrams/solved examples; course/batch/subject/chapter/topic hierarchy; editor, persistence, access control and student view).
+6. Test Test Builder bank selection and test-only question isolation, student attempts/scoring/result release, analytics and PDF paper/key/solutions.
+7. Report verified vs unverified items clearly. Keep production untouched unless owner explicitly authorizes release.
+
+### Owner's latest instruction
+- Owner asked to update this project context and continue tomorrow. Pause work here; resume from the checklist above in the next session.
+
+## DEPLOYMENT CHECKPOINT — CLOUDFLARE FEATURE PREVIEW VERIFIED; VERCEL RELEASE DEFERRED (2026-12-28)
+
+- Owner chose to pause the Cloudflare production switch and resume the release through **Vercel tomorrow**. This is the latest hosting/release decision and supersedes any implication that the Cloudflare production branch should be changed now.
+- Cloudflare remains connected to the GitHub repository and has successful feature-branch build/deploy evidence:
+  - Worker/service: `statistics-lover`;
+  - branch: `feature/exam-platform-expansion`;
+  - source commit shown in Cloudflare: `1af9f12` (full SHA previously verified as `1af9f126421376bb17a388c1e5acbebf64334ac3`);
+  - build ID: `bcadac7b`;
+  - build command: `npm run build`;
+  - deploy command: `npx wrangler preview`;
+  - Cloudflare displayed successful initialization, clone, install, build and deploy stages.
+- The owner opened the feature preview at `https://feature-exam-platform-expansion-statistics-lover.hiddenlovewithstatistics.workers.dev/dashboard` and explicitly confirmed that the dashboard and login work and that they can use the application. This is user-reported browser acceptance, not an independently automated end-to-end test.
+- Cloudflare Production was inspected and remains on branch `main`; active production version shown was `1180efc4`, deployed 11 days earlier at the time of inspection. No Cloudflare production branch setting, traffic allocation, production deployment, Git merge, PR, or Supabase migration was changed.
+- Cloudflare settings showed this service is a static-assets-only Worker. The production Builds settings were not inspected to completion; do not infer that changing the branch is the correct release action.
+- **Next session (owner requested Vercel tomorrow):**
+  1. Re-check current GitHub heads for `feature/exam-platform-expansion`, `main`, and `develop`; the feature SHA above is the last confirmed checkpoint, not an assumption about tomorrow's latest head.
+  2. Re-check Vercel project/deployment history, current production alias and exact deployment commit. Earlier successful production history showed a direct Vercel production deployment from `feature/exam-platform-expansion`; do not merge the heavily diverged feature branch into `main` merely to release it.
+  3. Verify the exact intended feature commit with current CI/build checks and inspect any required Supabase migrations/schema dependencies before release. A Cloudflare preview build does not prove database compatibility or production readiness.
+  4. Check current Vercel deployment limits/status. The previously observed Vercel rate-limit failure was specific to the then-current commit/time; re-check rather than assuming the limit remains exhausted.
+  5. Use the previously established Vercel production release approach only after verifying the target commit and obtaining the owner's explicit go-ahead for the production deployment. Preserve the current production deployment as the rollback point.
+- Until that review and authorization, keep Vercel production and Cloudflare Production unchanged. Cloudflare preview is a verified test environment only; it is not the production release.
+
+
+## ANDROID UPI CHECKOUT — FIX INTEGRATED, PRODUCTION VERIFICATION PENDING (2026-12-29)
+
+- Android app repository: `ashukla1707-beep/statistics-lover-android`; native Android source of truth is that repository, not the legacy `android-app/` mirror in the web repository.
+- Android PR #2 was merged to Android `main`: commit `f5b8df246552a651d5d3a40b985f192f7d863d27`, version **1.0.43 / versionCode 44**. The signed release APK was built/published. The app's WebView startup URL remains `https://statistics-lover.vercel.app/app-start`.
+- Native UPI intent handling is implemented in `NativeMainActivity.java`: intercept `upi:` and `intent:` navigation and open the external payment app; Android manifest package visibility queries include GPay, PhonePe, Paytm and BHIM. Do not replace the native app shell with a full-WebView wrapper.
+- Website-side Razorpay fix was merged through PR #63 into `feature/exam-platform-expansion`, merge commit `f7fa9506d21995703c1fd260282ba6d35bc35166`. In `src/features/commerce/razorpayCheckout.ts`, the Razorpay options type includes `webview_intent: boolean` and checkout initialization sets `webview_intent: true`, enabling UPI Intent app selection from Android WebView.
+- This website fix is present on the feature branch but must not be described as live in production until the exact commit is successfully deployed to Vercel production and verified on the production domain. The Vercel deployment attempt on 2026-12-29 was blocked by the daily deployment API quota (HTTP 402, retry-after 86,400 seconds); re-check quota before retrying.
+- **Verification/fix sequence after the website production release:**
+  1. Confirm Vercel production is READY for the exact feature commit and that `https://statistics-lover.vercel.app` serves the new build.
+  2. On the installed Android **1.0.43 / versionCode 44** app, start a test checkout and confirm Razorpay displays UPI app choices and launches the selected app.
+  3. If UPI choices still do not appear, inspect the actual Razorpay checkout options delivered by the production web build and the Android WebView navigation path in `NativeMainActivity.java`; verify `upi:` / `intent:` URLs are intercepted and handed to Android's external intent resolver, and confirm the manifest package visibility declarations. Use device logs and a safe test-mode checkout to identify whether the remaining fault is website configuration, WebView interception, or installed-app resolution.
+  4. Make only the narrowly scoped correction indicated by that evidence in the authoritative repository (web or Android), run its typecheck/lint/build or Android release checks as applicable, then publish a new signed APK only if native Android code/manifest actually changes.
+  5. Re-test the complete UPI handoff on a physical Android device. Do not make another payment or enable live Razorpay/public checkout merely to test app launching; use an approved sandbox/test flow.
+- No claim of end-to-end Android UPI success has been made yet. The website-side flag is integrated; production deployment and physical-device verification remain outstanding.
+
+
+## REPOSITORY INTEGRATION PLAN — ALL FEATURE BRANCHES (2026-12-29)
+
+This is the owner's latest confirmed workflow and supersedes the earlier 2026-12-28 deployment checkpoint's proposed direct feature-branch-to-production release path.
+
+### Canonical branch workflow
+- `main` is production.
+- `develop` is the integration branch and source of truth for ongoing development.
+- Feature branches are reviewed and merged into `develop` through pull requests.
+- A production release is prepared from `develop` to `main` through a release pull request, after integration checks and acceptance testing.
+- Vercel is the active frontend host. Production deployment must follow the configured production branch/release process; do not bypass the branch workflow with a direct feature-branch production deployment.
+
+### Next work session — complete integration audit
+1. Inventory all relevant feature branches in the web repository, not only `feature/exam-platform-expansion`. Also identify open PRs, recently merged branches, stale branches, and feature work that may already be present in `develop`.
+2. Compare each candidate branch against current `develop` and inspect its commits, file diff, dependencies, migrations, and test status. Identify overlap, conflicts, prerequisites, and unfinished work.
+3. Prepare a prioritized integration sequence. Do not assume every branch is ready; leave incomplete, redundant, risky, or conflicting work separate and report why.
+4. Integrate each approved, completed feature through an appropriately scoped PR into `develop`. Resolve conflicts deliberately and preserve all existing work. Do not merge the old heavily diverged PR #58 blindly.
+5. Run the relevant checks and regression tests on the integrated `develop`: typecheck, lint, production build, CI, and feature-level acceptance tests. Review Supabase migration ordering, RLS/RPC/security changes, and required backend dependencies before applying any migration. Do not apply production migrations without explicit authorization.
+6. Once `develop` is stable, prepare a release PR from `develop` to `main`. Review the full release diff and obtain the owner's explicit approval before merging/deploying production.
+7. Verify the Vercel production deployment and live domain after release. Then verify Razorpay UPI checkout on a physical Android device using an approved safe test flow.
+
+### Scope and safety
+- The first task is the **complete feature-branch inventory and audit**, followed by feature-to-`develop` integration; it is not an immediate production deployment.
+- Preserve branch history and avoid force pushes, destructive resets, blind bulk merges, or dropping unmerged commits.
+- Keep unrelated or unfinished feature work out of the release until reviewed and approved.
+- Do not claim a feature is integrated, tested, deployed, or production-ready until the corresponding GitHub/CI/Vercel/backend evidence is checked.
+- The scheduled Vercel quota/readiness check is informational only; it does not authorize or perform deployment.
+
+
+### Conflict-resolution rule — latest change takes precedence, with review
+- When two feature branches or commits conflict, compare their commit dates/order and inspect the actual code and intent.
+- If the newer commit clearly supersedes the older implementation for the same behavior, use the newer implementation and do not reintroduce the older version.
+- Do not resolve every conflict by blindly choosing the newest file or commit: preserve non-conflicting changes from both branches, and reconcile independent functionality where possible.
+- If the newer change is incomplete, breaks required behavior, has unresolved dependencies, or the intent is ambiguous, pause that conflict, explain the trade-off, and ask the owner before choosing.
+- Run the relevant tests and regression checks after resolving conflicts. Record which change was retained and why.
+
+
+### Implementation quality rule — no patchwork
+- Do not make quick, local, band-aid patches or stack fixes on top of fragile workarounds just to make a symptom disappear.
+- First identify the root cause and inspect the surrounding architecture, data flow, dependencies, and existing conventions.
+- Prefer a clean, maintainable, complete correction in the appropriate source layer. Refactor or replace the faulty implementation when that is the sound solution, while preserving required behavior and unrelated working features.
+- Avoid duplicate logic, special-case hacks, dead code, and repeated overrides. Keep the implementation cohesive and reusable where appropriate.
+- Add or update tests and run relevant regression checks. If a proper correction requires broader scope or carries risk, explain the plan and obtain approval before proceeding rather than applying a temporary workaround.
+- Do not describe a workaround as a completed fix. Document any unavoidable temporary mitigation explicitly, including its limitations and removal plan, and obtain the owner's approval first.
+
+
+## STUDENT PAYMENT RECEIPTS — FEATURE PR (2026-12-29)
+
+- PR #59 adds an authenticated student receipt route `/orders/:orderId/receipt`, a receipt link from My Orders when a verified receipt exists, and browser print / Save PDF.
+- The feature is receipt-only. Do not add refund processing, refund webhooks, refund ledger, refund status, or refund-related student UI; Statistics Lover does not currently offer refunds.
+- The receipt is read through the student's own `commerce_receipts` row and associated order. Live RLS limits receipt/order reads to the owning student (plus authorized admins/owners).
+- The live payment finalization function creates the immutable receipt only after a payment is recorded as verified; the UI's Paid / Verified label is based on receipt existence.
+- PR #59 remains unmerged pending successful preview of its final integrated commit and final checks. Do not deploy production without separate explicit approval.

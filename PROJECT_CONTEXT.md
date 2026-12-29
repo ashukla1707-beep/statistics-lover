@@ -1763,7 +1763,7 @@ This is the owner's latest confirmed workflow and supersedes the earlier 2026-12
 ### Canonical branch workflow
 - `main` is production.
 - `develop` is the integration branch and source of truth for ongoing development.
-- Feature branches are reviewed and merged into `develop) through pull requests.
+- Feature branches are reviewed and merged into `develop` through pull requests.
 - A production release is prepared from `develop` to `main` through a release pull request, after integration checks and acceptance testing.
 - Vercel is the active frontend host. Production deployment must follow the configured production branch/release process; do not bypass the branch workflow with a direct feature-branch production deployment.
 
@@ -1790,3 +1790,12 @@ This is the owner's latest confirmed workflow and supersedes the earlier 2026-12
 - Do not resolve every conflict by blindly choosing the newest file or commit: preserve non-conflicting changes from both branches, and reconcile independent functionality where possible.
 - If the newer change is incomplete, breaks required behavior, has unresolved dependencies, or the intent is ambiguous, pause that conflict, explain the trade-off, and ask the owner before choosing.
 - Run the relevant tests and regression checks after resolving conflicts. Record which change was retained and why.
+
+
+### Implementation quality rule — no patchwork
+- Do not make quick, local, band-aid patches or stack fixes on top of fragile workarounds just to make a symptom disappear.
+- First identify the root cause and inspect the surrounding architecture, data flow, dependencies, and existing conventions.
+- Prefer a clean, maintainable, complete correction in the appropriate source layer. Refactor or replace the faulty implementation when that is the sound solution, while preserving required behavior and unrelated working features.
+- Avoid duplicate logic, special-case hacks, dead code, and repeated overrides. Keep the implementation cohesive and reusable where appropriate.
+- Add or update tests and run relevant regression checks. If a proper correction requires broader scope or carries risk, explain the plan and obtain approval before proceeding rather than applying a temporary workaround.
+- Do not describe a workaround as a completed fix. Document any unavoidable temporary mitigation explicitly, including its limitations and removal plan, and obtain the owner's approval first.

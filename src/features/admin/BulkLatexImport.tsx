@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { MathContent } from '../../components/math/MathContent'
+import { RichContent } from '../../components/ui/RichContent'
 import { saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
 import '../../styles/bulk-latex-import.css'
 
@@ -124,10 +124,10 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
    {unsupported.length>0&&<div className="admin-alert admin-alert-error"><strong>Unsupported graph code detected:</strong> {unsupported.join(', ')}. Convert each graph to a PNG/JPG/WebP image and reference it with <code>\\QuestionImage&#123;https://...&#125;</code>. Raw TikZ/PGFPlots is not executed in the browser.</div>}
    {parsed.map(question=><article className="bulk-import-question" key={question.number}>
     <div className="question-tags"><span>Q{question.number}</span><span>{question.type.replaceAll('_',' ')}</span><span>{question.confidence==='review'?'Needs review':'Detected'}</span></div>
-    <MathContent content={question.prompt}/>
+    <RichContent content={question.prompt}/>
     {question.images.map((url,index)=><img className="bulk-import-image" key={index} src={url} alt={'Question '+question.number+' figure '+(index+1)} loading="lazy"/>)}
-    {question.options.map((option,index)=><p key={index}>{String.fromCharCode(65+index)}. <MathContent content={option}/></p>)}
-    {question.answer&&<small>Answer key: {question.answer}</small>}{question.explanation&&<small>Explanation: <MathContent content={question.explanation}/></small>}
+    {question.options.map((option,index)=><p key={index}>{String.fromCharCode(65+index)}. <RichContent inline content={option}/></p>)}
+    {question.answer&&<small>Answer key: {question.answer}</small>}{question.explanation&&<small>Explanation: <RichContent inline content={question.explanation}/></small>}
    </article>)}
    {invalid.length>0&&<p role="alert">Choice questions need at least two non-empty options. Numerical answer keys must be numeric. Missing answer keys remain blank for review.</p>}
    <div className="admin-form-actions"><button className="button button-small" type="button" disabled={!parsed.length||invalid.length>0||unsupported.length>0||busy} onClick={()=>void saveAll()}>{busy?'Saving…':'Save '+parsed.length+' as drafts'}</button></div>

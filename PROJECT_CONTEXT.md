@@ -1857,3 +1857,21 @@ This is the owner's latest confirmed workflow and supersedes the earlier 2026-12
 - The first two SQL source files (`0033_student_topic_insights_and_private_test_rank.sql` and `0034_student_assessment_section_topic_fallback.sql`) are present on old `main` but absent from current `develop`; the third live migration's source file was not found in either branch tree during this audit. The live database is currently functional, but a fresh environment bootstrapped from `develop` may not recreate this full feature. Restore and verify the authoritative SQL source in a canonical migration location before any production release.
 - Migration filenames in the custom `database/migrations` folder have duplicate numeric prefixes on current `develop` (including `0024`, `0028`, `0035`, `0041`, `0043`, `0044`, `0045`, `0046`, and `0047`); old `main` also has duplicate `0009`. Do not resolve this by blind renaming or replaying migrations. First establish the actual migration execution mechanism, preserve exact applied Supabase versions, map each file to the live migration ledger, and create a canonical ordered source manifest. No migration was applied or renamed during this audit.
 - This is an explicit production-release blocker until the SQL source archive and migration numbering/ordering are reconciled and validated on a separate development database.
+
+
+## FEATURE INTEGRATION — RICH CONTENT AND QUESTION VISUALS (2026-12-29)
+
+- Integration branch: `integration/question-visual-rich-content`, based on the current `develop` head; feature work is being ported cleanly rather than merging stale, divergent histories.
+- Adds a shared safe Markdown/GFM + KaTeX renderer while preserving the existing `MathContent` parser for legacy `\\QuestionImage`, `\\includegraphics`, and inline SVG syntax. Raw HTML is not enabled in Markdown rendering.
+- Adds structured question visual metadata (HTTPS image references, private-storage image references, and sanitized inline SVG) to the Question Bank. Private image storage uses the `question-visuals` bucket and short-lived signed URLs.
+- Adds visual snapshot support on assessment attempt questions and includes those visuals in authenticated attempt/result payloads; existing result-release gating and answer-key protection remain unchanged.
+- Added migration candidates: `0052_question_visual_content.sql`, `0053_save_assessment_question_with_visuals.sql`, and `0054_attempt_visual_payloads.sql`. These require review and non-production environment validation before any production release. No production migration is authorized or applied by this integration.
+- The old `feature/question-bank-visual-content` and draft PR #57 are source references only; do not merge their stale histories. Current `develop` already contains the OCR/PDF import flow and a mature custom math renderer; this integration extends rather than replaces those.
+- CI can validate TypeScript/lint/build, but Storage policies, signed image access, SQL migration execution, immutable snapshot behavior, and full UI flows still require development-environment verification and owner acceptance testing.
+- No production deployment or `main` update is included.
+
+
+### Owner implementation rules — reaffirmed 2026-12-29
+- **No patchwork:** identify and correct root causes. Do not stack band-aid fixes, duplicate overrides, or fragile special cases. Prefer a cohesive implementation and remove obsolete paths when appropriate.
+- **Conflict resolution:** compare commit order and behavior. Keep the newest implementation when it clearly supersedes the older one, preserve independent changes, and pause only when the newest change is incomplete or its intended behavior is ambiguous. Test after resolution.
+- **Branch workflow:** integrate feature branches through reviewed PRs into `develop`; prepare a separate `develop` → `main` release PR only after integration checks. Production deployment requires the owner's explicit approval. Vercel is the active host.

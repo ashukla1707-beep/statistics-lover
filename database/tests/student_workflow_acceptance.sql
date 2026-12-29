@@ -285,7 +285,7 @@ begin
 
   perform set_config('stage2.subjectless_attempt',subjectless_attempt::text,true);
   perform set_config('stage2.attempt',attempt_id::text,true);
-end $;
+end $$;
 
 reset role;
 update public.assessment_test_schedules set manual_results_released=true where id=current_setting('stage2.schedule')::uuid;
@@ -303,7 +303,7 @@ end $$;
 
 reset role;
 
-do $
+do $$
 declare
   snapshot_subject uuid;
   snapshot_source text;
@@ -320,7 +320,7 @@ begin
   if jsonb_typeof(snapshot_visuals)<>'array' or jsonb_array_length(snapshot_visuals)<>1 then
     raise exception 'test-only visual snapshot was not persisted';
   end if;
-end $;
+end $$;
 
 rollback;
 select 'PASS: Stage 2 student end-to-end rollback acceptance' as result;

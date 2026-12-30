@@ -35,8 +35,8 @@ create table public.live_classroom_recordings (
   updated_at timestamptz not null default now(),
   constraint live_classroom_recording_publication_check
     check (
-      (visibility = 'draft' and published_by is null and published_at is null)
-      or (visibility = 'published' and published_by is not null and published_at is not null and status = 'ready')
+      (visibility = 'draft' and published_at is null)
+      or (visibility = 'published' and published_at is not null and status = 'ready')
     ),
   constraint live_classroom_recording_path_check
     check (
@@ -74,18 +74,23 @@ stable
 security definer
 set search_path = ''
 as $$
-  select r.lecture_id, r.id
+  select distinct on (r.lecture_id) r.lecture_id, r.id
   from public.live_classroom_recordings r
   join public.lectures l on l.id = r.lecture_id
   join public.modules m on m.id = l.module_id
   join public.subjects s on s.id = m.subject_id
+  join public.batches b on b.id = s.batch_id
   where s.batch_id = target_batch
     and r.status = 'ready'
     and r.visibility = 'published'
+    and s.status = 'published'::public.academic_content_status
+    and m.status = 'published'::public.academic_content_status
     and l.status = 'published'::public.lecture_status
     and l.delivery_mode in ('live'::public.lecture_delivery_mode, 'hybrid'::public.lecture_delivery_mode)
+    and b.status <> 'archived'
     and (l.release_at is null or l.release_at <= now())
-    and private.has_batch_access(target_batch);
+    and private.has_batch_access(target_batch)
+  order by r.lecture_id, r.created_at desc;
 $$;
 
 revoke all on function private.get_batch_live_classroom_recording_ids(uuid) from public, anon;

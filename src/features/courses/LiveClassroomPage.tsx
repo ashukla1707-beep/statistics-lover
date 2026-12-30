@@ -5,7 +5,6 @@ import {
   Room,
   RoomEvent,
   Track,
-  type Track as LiveKitTrack,
 } from 'livekit-client'
 import { BackLink } from '../../components/ui/BackLink'
 import { getLiveClassroomState, type LiveClassroomState } from './liveClassroomService'

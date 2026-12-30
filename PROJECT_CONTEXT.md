@@ -2909,3 +2909,120 @@ Owner's explicit desired lifecycle:
 5. Resume the separately deferred automatic attendance threshold/reconnect/manual-override acceptance only when owner returns to it; do not conflate successful Egress with attendance verification.
 6. Keep PR #99 draft/open and Production untouched until the owner explicitly approves release.
 
+---
+
+## LATEST HANDOFF — RECORDING START RETRY FIX; END-TO-END TEST DEFERRED (2026-12-31 02:44 IST)
+
+This is the newest status and supersedes earlier recording notes above wherever they conflict.
+
+### Branch, PR and safety boundary
+- Repository: `ashukla1707-beep/statistics-lover`.
+- Active branch: `feature/integrated-live-classroom-attendance`.
+- PR #99 remains **open, draft and unmerged**: https://github.com/ashukla1707-beep/statistics-lover/pull/99
+- Production Vercel, Production Supabase and `main` have not been changed. Do not merge, mark ready or deploy Production without explicit owner approval.
+- Latest code/documentation commits:
+  - `6b2cb60bdaa4263fd829f5b3f95519128de260d8` — first recording-start retry implementation.
+  - `70a7d6b7e9e31faa38066c8ccf3747bb5306237c` — removes unused retry variable that failed lint.
+  - `3fa314c838c696a1d92182e329ebb62ef8d4313e` — documents retry behavior and test procedure.
+- `PROJECT_CONTEXT.md` is being updated in this handoff. Verify branch head before any future edits.
+
+### Root-cause finding and fix
+- The recording start path in `src/features/courses/LiveClassroomPage.tsx` originally scheduled one browser timer and made one call to `startLiveClassroomRecording(lectureId)` at the scheduled lecture time.
+- The backend intentionally responds with state `waiting` if the start request reaches it before the scheduled timestamp. The frontend previously treated that response as a terminal state and did not retry. This can leave a live lecture unrecorded when browser timer precision, tab scheduling or clock differences cause the request to arrive a little early.
+- The frontend now:
+  - schedules the first request slightly after the scheduled start;
+  - rechecks the scheduled timestamp before invoking the backend;
+  - retries when the backend returns `waiting`;
+  - retries while the authorized staff member remains connected and before the scheduled end;
+  - stops scheduling retries after room disconnect or lecture end;
+  - displays waiting/starting/recording/failed state and an explanatory message.
+- The unused variable introduced in the first patch was removed in commit `70a7d6b` after CI lint identified it.
+- Documentation in `docs/INTEGRATED_LIVE_CLASSROOM.md` was updated to describe the retry behavior and the expected test.
+- This is a client-side resilience fix. It does **not** prove automatic recording end-to-end, and it does not make recording start server-side if no authorized staff member remains connected. Do not describe the recording feature as fully fixed/verified until a new scheduled meeting confirms all backend and storage events.
+
+### Quality verification
+- GitHub Quality run **1055** (run ID `52840696937`) was for commit `6b2cb60`; it failed at lint because `attemptCount` was assigned but unused. Migration check, TypeScript and all 33 unit tests passed in that run; build was skipped after lint failure.
+- GitHub Quality run **1057** (run ID `52840733988`) is for corrected commit `70a7d6b`. At last check:
+  - migration check: passed;
+  - TypeScript: passed;
+  - SVG unit tests: passed (33 tests);
+  - lint: passed;
+  - build: in progress.
+- GitHub Quality run **1059** (run ID `52840751001`) is for documentation commit `3fa314c`; it was in progress at last check.
+- On resumption, check the final conclusions for runs 1057 and 1059. Do not infer a successful CI run while the build is pending.
+
+### Vercel Preview quota
+- Preview deployment for commit `6b2cb60` completed successfully:
+  - Deployment ID: `dpl_CbVvGjC1rHzo6gj3ay5ZJwTRizt5`
+  - State: **READY**
+  - URL: https://statistics-lover-9hcrsnjcy-statistics-lover.vercel.app
+  - Branch alias: https://statistics-lover-git-feature-integrated-4c4e1c-statistics-lover.vercel.app
+  - Source commit: `6b2cb60bdaa4263fd829f5b3f95519128de260d8`.
+- This deployment includes the initial retry implementation but **not** the follow-up unused-variable cleanup in `70a7d6b` or the documentation-only commit `3fa314c`.
+- A manual deployment request for the corrected commit was rejected by Vercel with HTTP 402: `api-deployments-free-per-day`; Vercel reported the team's daily API deployment quota had been exceeded and a 24-hour retry period. No Vercel setting or billing plan was changed.
+- Do not claim the final corrected code is deployed. When resuming, check whether Git integration has created a deployment for the later commit; otherwise wait until quota resets or ask the owner to resolve the Vercel quota requirement. Production remains untouched.
+
+### Recording workflow — accepted design and prerequisites
+- The current approved target is **one MP4 per live class**, created by LiveKit Egress and stored temporarily in private Cloudflare R2.
+- Staff download the MP4, upload it manually to Google Drive, paste the Drive file URL into the existing lecture Watch recording field, and only then may staff delete the temporary R2 copy.
+- No Google OAuth, Gmail integration or automatic Google Drive upload is wanted.
+- Supabase Development R2 secrets were previously confirmed by the owner as configured: `R2_ENDPOINT`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. Never request or expose secret values. Verify their presence indirectly through a controlled function invocation/logs if necessary.
+- The private R2 bucket is `statistics-lover-recordings-temp`; public access is disabled. S3 region is `auto`.
+- The current implementation described in the latest branch includes:
+  - `livekit-recording`: authorized start/stop, signed staff download and guarded temporary deletion after a matching saved Google Drive Watch link;
+  - `livekit-webhook`: signed webhook validation and Egress lifecycle handling; successful completion checks that the MP4 object exists and is non-empty before marking Ready;
+  - staff MP4 download/delete controls in `DeliveryManagementPage.tsx`;
+  - existing protected student Drive-link delivery path.
+- The repository migrations for this design are:
+  - `20261231200000_live_classroom_recordings.sql`
+  - `20261231213000_live_classroom_recordings_r2_mp4.sql`
+  - `20261231220000_allow_live_lecture_recording_links.sql`
+- Previous legacy HLS implementation notes elsewhere in this file are historical and are not the target format for the current R2 MP4 workflow.
+- Do not reapply migrations blindly. Inspect Development migration history and current schema before any database changes.
+
+### Previous recording test — negative result
+- Previous test lecture: `R2 MP4 Recording E2E Test`.
+- Lecture ID: `3a49ef55-b3df-48ee-89ca-e4269254be4c`.
+- Batch ID: `e85b1c01-db59-42d0-9c1e-aa3ed2d2f2ec`.
+- Session ID: `185b7886-3eb1-4848-bf3c-b5274bdcf6e2`.
+- Scheduled at `2026-12-30 20:55:00 UTC`; ended/finalized at `2026-12-30 21:05:00.209035 UTC`.
+- Database check found no `live_classroom_recordings` row for the lecture and no matching `live_classroom_webhook_events` Egress events for the session.
+- Therefore automatic recording was **not** evidenced in that test. Do not claim an MP4 was created or stored.
+- Important diagnostic nuance: the frontend recording timer is initiated only after an authorized staff member joins. If the staff member leaves before scheduled start, cleanup cancels the timer. If staff joined early and stayed, the original single request could also have been answered `waiting` and then not retried; the latest code addresses the latter case.
+- Earlier LiveKit media and participant webhook verification for the separate `Attendance test` remains valid but does not prove recording Egress.
+
+### Second test lecture — created, now expired
+- Title: `Live Classroom UI Test 2`.
+- Lecture ID: `be4a92d2-f219-497c-bb26-d244ab8f12a9`.
+- Batch ID: `e85b1c01-db59-42d0-9c1e-aa3ed2d2f2ec`.
+- Session ID: `100a9e91-b857-42ab-9117-22667c12610b`.
+- Room: `sl-be4a92d2f219497cbb26d244ab8f12a9`.
+- Scheduled time was `2026-12-30 21:04:05.187654 UTC` (2026-12-31 02:34:05.187654 IST); the 10-minute lecture/session has since passed. Do not reuse this meeting for a new live test. Check current DB status before creating another test lecture.
+- The earlier direct test URL was:
+  `https://statistics-lover-git-feature-integrated-4c4e1c-statistics-lover.vercel.app/learn/e85b1c01-db59-42d0-9c1e-aa3ed2d2f2ec/live/be4a92d2-f219-497c-bb26-d244ab8f12a9`
+  It points to a now-expired schedule and may also serve an older Preview commit.
+
+### Screen sharing implementation
+- Owner/Admin and assigned teacher screen-sharing controls and selectable/featured shared-screen presentation were added to `LiveClassroomPage.tsx` and its CSS in commits:
+  - `771af186beedc08d3d0890a2d9c70c429e7d2de1`
+  - `966073558a393f655dc2cb540879f0351ba26dc5`.
+- Vercel deployment `dpl_FHtY3oGAp2teE7Dqs9hvR6rpLtyS` for `9660735` is READY. It includes the screen-share layout changes but not later recording retry changes.
+- User previously confirmed Vercel media connectivity worked after the CSP/Permissions-Policy fix in commit `a5373223d9db4052a4a7a56f3605994ad0811e7d`. Keep that fix.
+- Owner/Admin authorization path was inspected: `livekit-token` checks `admin`/ `owner` roles for staffAllowed and returns `canManageRecording`. The Owner role exists in Development. The Owner's actual visible share/record controls still require an authenticated UI test.
+
+### Deferred work — resume later only when owner asks
+1. Check Quality runs 1057 and 1059 to completion.
+2. Check latest Preview deployment for commit `70a7d6b` or later. If missing, respect the Vercel daily deployment API quota; no Production deploy.
+3. Inspect Supabase Development Edge Function logs for `livekit-recording` and `livekit-webhook` around the previous failed test to establish whether the start request was absent, rejected, or failed before Egress.
+4. Confirm the current Development Edge Function versions and current source for `livekit-recording`, `livekit-webhook` and `livekit-token`; earlier handoff sections contain older version numbers and should not be treated as current without checking.
+5. Create a fresh 10-minute Development test lecture only when ready to run a real test. Join as Owner/Admin and remain connected through scheduled start; keep an enrolled Student in the room to verify screen-share viewing. Confirm:
+   - staff sees screen-share controls and can start/stop sharing;
+   - student sees the share and can feature it alongside teacher video;
+   - recording start request is accepted after scheduled start;
+   - recording row and Egress ID exist;
+   - `egress_started`, `egress_ended` (and any update) webhooks are persisted;
+   - MP4 exists and is non-empty in private R2;
+   - recording transitions to Ready and staff can obtain a signed download;
+   - Drive link save is protected and R2 deletion remains blocked until the Drive link is saved.
+6. Keep attendance acceptance separate. Owner explicitly deferred the 6-minute student threshold test; do not poll or ask them to reconnect until they resume it.
+7. Update this file after verified outcomes, not assumptions.

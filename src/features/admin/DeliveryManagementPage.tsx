@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { BackLink } from '../../components/ui/BackLink'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
+import { listManagedLiveClassroomRecordings, updateLiveClassroomRecordingVisibility, type ManagedLiveClassroomRecording } from './liveClassroomRecordingAdminService'
 import { formatVideoBytes, getManagedLectureVideoAsset, removeManagedLectureVideo, uploadLectureVideo, type ManagedLectureVideoAsset } from './lectureVideoService'
 import {
   listManagedLectures,
@@ -92,6 +94,8 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
   const [videoFile, setVideoFile] = useState<File | null>(null)
   const [videoProgress, setVideoProgress] = useState<number | null>(null)
   const [videoBusy, setVideoBusy] = useState(false)
+  const [classroomRecordings, setClassroomRecordings] = useState<ManagedLiveClassroomRecording[]>([])
+  const [recordingBusyId, setRecordingBusyId] = useState<string | null>(null)
 
   const selectedLecture = useMemo(
     () => lectures.find((lecture) => lecture.id === lectureId) ?? null,
@@ -105,16 +109,19 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     setVideoAsset(null)
     setVideoFile(null)
     setVideoProgress(null)
+    setClassroomRecordings([])
     if (!targetLectureId) return
-    const [sources, video] = await Promise.all([
+    const [sources, video, recordings] = await Promise.all([
       listManagedDeliverySources(targetLectureId),
       getManagedLectureVideoAsset(targetLectureId),
+      listManagedLiveClassroomRecordings(targetLectureId),
     ])
     const join = sources.find((source) => source.actionKind === 'join')
     const watch = sources.find((source) => source.actionKind === 'watch')
     if (join) setJoinForm(sourceForm(join, 'Join live class'))
     if (watch) setWatchForm(sourceForm(watch, 'Watch recording'))
     setVideoAsset(video)
+    setClassroomRecordings(recordings)
   }
 
   async function chooseLecture(targetLectureId: string, knownLectures = lectures) {
@@ -188,6 +195,12 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     return () => { active = false }
   }, [])
 
+  useEffect(() => {
+    if (!selectedLecture || !['live', 'hybrid'].includes(selectedLecture.deliveryMode)) return
+    const timer = window.setInterval(() => { void refreshClassroomRecordings() }, 15_000)
+    return () => window.clearInterval(timer)
+  }, [selectedLecture?.id])
+
   async function saveSource(actionKind: DeliveryActionKind, form: SourceForm) {
     if (!selectedLecture) return
     const url = form.url.trim()
@@ -238,6 +251,32 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
       setError(errorMessage(cause))
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function refreshClassroomRecordings() {
+    if (!selectedLecture) return
+    try {
+      setClassroomRecordings(await listManagedLiveClassroomRecordings(selectedLecture.id))
+    } catch (cause) {
+      setError(errorMessage(cause))
+    }
+  }
+
+  async function updateRecordingVisibility(recording: ManagedLiveClassroomRecording, action: 'publish' | 'unpublish') {
+    setRecordingBusyId(recording.id)
+    setError(null)
+    setNotice(null)
+    try {
+      await updateLiveClassroomRecordingVisibility(recording.id, action)
+      await refreshClassroomRecordings()
+      setNotice(action === 'publish'
+        ? 'Recording published for enrolled students.'
+        : 'Recording unpublished. It is now private again.')
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setRecordingBusyId(null)
     }
   }
 
@@ -377,6 +416,43 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
                 )}
               </section>
             </div>
+
+            {hasInternalLiveClassroom && <section className="admin-panel delivery-video-upload-card">
+              <div className="admin-panel-heading compact">
+                <div><span>Private class recordings</span><h2>Review & publish</h2></div>
+                <button className="button button-small button-secondary" type="button" onClick={() => void refreshClassroomRecordings()}>Refresh</button>
+              </div>
+              <p className="delivery-window-note">LiveKit recordings are saved privately as HLS segments. Every new recording starts as a draft. Preview it here, then publish it for enrolled students when you are satisfied with the result.</p>
+              {classroomRecordings.length === 0 ? (
+                <p className="admin-empty">No classroom recordings have been created for this lecture yet.</p>
+              ) : (
+                <div className="delivery-recording-list">
+                  {classroomRecordings.map((recording) => (
+                    <article className="delivery-video-asset" key={recording.id}>
+                      <div>
+                        <strong>{new Date(recording.startedAt).toLocaleString()}</strong>
+                        <span>{humanize(recording.status)} · {recording.durationSeconds !== null ? `${Math.floor(recording.durationSeconds / 60)}m ${recording.durationSeconds % 60}s` : 'Duration pending'} · {recording.segmentCount ?? '—'} segments</span>
+                        <small>{recording.visibility === 'published' ? 'Published for enrolled students' : 'Private draft · visible only to assigned staff'}</small>
+                        {recording.failureReason && <small className="admin-alert-error">{recording.failureReason}</small>}
+                      </div>
+                      <div className="admin-form-actions">
+                        {recording.status === 'ready' && <Link className="button button-small button-secondary" to={`/recording/${recording.id}`}>Preview</Link>}
+                        {recording.status === 'ready' && recording.visibility === 'draft' && (
+                          <button className="button button-small" type="button" disabled={recordingBusyId === recording.id} onClick={() => void updateRecordingVisibility(recording, 'publish')}>
+                            {recordingBusyId === recording.id ? 'Publishing…' : 'Publish for students'}
+                          </button>
+                        )}
+                        {recording.status === 'ready' && recording.visibility === 'published' && (
+                          <button className="admin-danger-button" type="button" disabled={recordingBusyId === recording.id} onClick={() => void updateRecordingVisibility(recording, 'unpublish')}>
+                            {recordingBusyId === recording.id ? 'Saving…' : 'Unpublish'}
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>}
 
             {canWatch && <section className="admin-panel delivery-video-upload-card">
               <div className="admin-panel-heading compact">

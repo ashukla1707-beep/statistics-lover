@@ -71,3 +71,14 @@
 
 .lecture-player-media video{display:block;width:100%;height:100%;border:0;background:#000;object-fit:contain}
 .lecture-player-media video:focus-visible{outline:2px solid #ff8bb5;outline-offset:-2px}
+
+.lecture-player-attendance,.lecture-player-attendance-note{margin:14px 0 0;padding:14px 16px;border:1px solid rgba(148,163,184,.2);border-radius:12px;background:#0d1626;color:#d7e0ed}
+.lecture-player-attendance{display:grid;gap:10px}
+.lecture-player-attendance>div{display:grid;gap:4px}
+.lecture-player-attendance strong{color:#fff;font-size:.92rem}
+.lecture-player-attendance span,.lecture-player-attendance-note{color:#aab6c8;font-size:.82rem;line-height:1.5}
+.lecture-player-attendance progress{display:block;width:100%;height:8px;overflow:hidden;border:0;border-radius:99px;background:#263449}
+.lecture-player-attendance progress::-webkit-progress-bar{border-radius:99px;background:#263449}
+.lecture-player-attendance progress::-webkit-progress-value{border-radius:99px;background:#54c49a}
+.lecture-player-attendance progress::-moz-progress-bar{border-radius:99px;background:#54c49a}
+@media(max-width:700px){.lecture-player-attendance,.lecture-player-attendance-note{padding:12px 13px}}

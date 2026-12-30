@@ -2698,3 +2698,22 @@ Owner's explicit desired lifecycle:
 - First audit whole ownership graph and choose a reliable scheduled worker supported by current deployment. Implement in a dedicated branch/PR based on the newly updated `develop`. Test in Development with synthetic batch data and prove the reusable Question Bank survives archive and purge.
 - The owner has not specified a delay for retaining archived batches before manual deletion; do not create auto-purge. Auto-archive is required; permanent deletion remains Admin-driven.
 - Do not touch Production Supabase or deploy Production without separate release approval.
+
+
+---
+
+## Automatic lecture attendance — Development feature branch (2026-12-30)
+
+- Feature branch: `feature/automatic-attendance-develop`; based directly on current `develop`. The separate batch-lifecycle draft PR is not part of this branch.
+- Development Supabase migrations applied:
+  - `20261230164904_automatic_lecture_attendance`
+  - `20261230165639_fix_lecture_attendance_forward_seek`
+  - `20261230165748_harden_lecture_attendance_heartbeat`
+  - `20261230165751_lock_automatic_attendance_tables`
+- New private MP4/WebM uploads store duration from staff-side file metadata. Students are automatically marked Present after 80% of unique forward playback time. Replaying the same section, large seeking jumps and rapid heartbeat calls do not inflate progress. Staff manual edits remain authoritative.
+- Existing private video assets with `duration_seconds IS NULL` need to be re-uploaded to register duration. Google Drive iframe recordings do not expose watch progress to the app and remain manual for recorded-video attendance.
+- Google Meet live attendance uses the official built-in Attendance Report spreadsheet, not live participant API tracking. A Google Apps Script scans a configured Drive folder every five minutes. Rename each report with the lecture prefix shown in Admin Attendance: `SL-ATTENDANCE-<lecture UUID>`.
+- Import defaults: a matched student present for at least 50% of scheduled lecture duration is Present when first joining within five minutes of scheduled start, otherwise Late. Below 50% or no email match is Absent. Manual attendance records are never overwritten by imports.
+- Development Edge Function is active: `google-meet-attendance-import` v1, `verify_jwt=false`, protected by the custom `x-statistics-lover-secret` header. Configure `GOOGLE_MEET_ATTENDANCE_IMPORT_SECRET` in Development Edge Function secrets and use the same value as Apps Script Script Property `IMPORT_SECRET` before importing reports.
+- Apps Script Script Properties also require `SUPABASE_FUNCTION_URL=https://wjsudutyvsssfhrdqvbr.supabase.co/functions/v1/google-meet-attendance-import` and `ATTENDANCE_REPORT_FOLDER_ID`. Setup steps are in `docs/AUTOMATIC_ATTENDANCE.md`.
+- Production Supabase and Production deployment were not changed. The frontend is not deployed to Vercel until review/merge.

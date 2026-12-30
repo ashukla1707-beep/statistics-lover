@@ -20,6 +20,7 @@ export interface ManagedLectureVideoAsset {
   errorMessage: string | null
   createdBy: string
   completedAt: string | null
+  durationSeconds: number | null
 }
 
 type VideoAssetRow = {
@@ -34,9 +35,10 @@ type VideoAssetRow = {
   error_message: string | null
   created_by: string
   completed_at: string | null
+  duration_seconds: number | null
 }
 type StartedUploadRow = { asset_id: string; bucket_id: string; object_path: string }
-const videoAssetColumns = 'id,lecture_id,bucket_id,object_path,file_name,mime_type,file_size_bytes,status,error_message,created_by,completed_at'
+const videoAssetColumns = 'id,lecture_id,bucket_id,object_path,file_name,mime_type,file_size_bytes,status,error_message,created_by,completed_at,duration_seconds'
 
 function mapAsset(row: VideoAssetRow): ManagedLectureVideoAsset {
   return {
@@ -51,6 +53,7 @@ function mapAsset(row: VideoAssetRow): ManagedLectureVideoAsset {
     errorMessage: row.error_message,
     createdBy: row.created_by,
     completedAt: row.completed_at,
+    durationSeconds: row.duration_seconds === null ? null : Number(row.duration_seconds),
   }
 }
 
@@ -73,6 +76,31 @@ export function formatVideoBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+function readVideoDurationSeconds(file: File): Promise<number> {
+  if (typeof document === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return Promise.reject(new Error('This browser cannot read video metadata for attendance tracking.'))
+  }
+  const objectUrl = URL.createObjectURL(file)
+  const video = document.createElement('video')
+  video.preload = 'metadata'
+  return new Promise((resolve, reject) => {
+    const cleanup = () => { video.removeAttribute('src'); video.load(); URL.revokeObjectURL(objectUrl) }
+    video.onloadedmetadata = () => {
+      const duration = Math.ceil(video.duration)
+      cleanup()
+      if (!Number.isFinite(duration) || duration < 10 || duration > 21600) {
+        reject(new Error('Automatic attendance requires a video between 10 seconds and 6 hours long.'))
+        return
+      }
+      resolve(duration)
+    }
+    video.onerror = () => {
+      cleanup()
+      reject(new Error('The selected video metadata could not be read. Choose a playable MP4 or WebM file.'))
+    }
+    video.src = objectUrl
+  })
+}
 export async function getManagedLectureVideoAsset(lectureId: string): Promise<ManagedLectureVideoAsset | null> {
   const { data, error } = await requireSupabase()
     .from('lecture_video_assets')
@@ -189,7 +217,13 @@ export async function uploadLectureVideo(
   if (!mimeType) throw new Error('Choose an MP4 or WebM video.')
 
   const client = requireSupabase()
+  const durationSeconds = await readVideoDurationSeconds(file)
   const target = await startUploadRecord(lectureId, file, mimeType)
+  const { error: durationError } = await client.rpc('set_lecture_video_duration', {
+    target_asset_id: target.assetId,
+    target_duration_seconds: durationSeconds,
+  })
+  if (durationError) throw durationError
   if (target.alreadyReady) {
     const completedAsset = await getManagedLectureVideoAsset(lectureId)
     if (completedAsset) return completedAsset

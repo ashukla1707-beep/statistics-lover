@@ -85,6 +85,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
   const [lectureId, setLectureId] = useState('')
   const [joinForm, setJoinForm] = useState<SourceForm>(emptyJoin)
   const [watchForm, setWatchForm] = useState<SourceForm>(emptyWatch)
+  const [savedWatchSource, setSavedWatchSource] = useState<ManagedDeliverySource | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -105,6 +106,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     const liveWindow = defaultLiveWindow(lecture)
     setJoinForm({ ...emptyJoin, ...liveWindow })
     setWatchForm(emptyWatch)
+    setSavedWatchSource(null)
     setVideoAsset(null)
     setVideoFile(null)
     setVideoProgress(null)
@@ -118,7 +120,10 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     const join = sources.find((source) => source.actionKind === 'join')
     const watch = sources.find((source) => source.actionKind === 'watch')
     if (join) setJoinForm(sourceForm(join, 'Join live class'))
-    if (watch) setWatchForm(sourceForm(watch, 'Watch recording'))
+    if (watch) {
+      setWatchForm(sourceForm(watch, 'Watch recording'))
+      setSavedWatchSource(watch)
+    }
     setVideoAsset(video)
     setClassroomRecordings(recordings)
   }
@@ -342,6 +347,9 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
   const hasInternalLiveClassroom = canJoin && Boolean(selectedLecture?.scheduledAt && selectedLecture.durationMinutes && selectedLecture.durationMinutes >= 10)
   const canWatch = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid' || (selectedLecture?.deliveryMode === 'live' && hasInternalLiveClassroom)
   const canUploadPrivateVideo = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid'
+  const hasSavedGoogleDriveRecordingLink = savedWatchSource?.provider === 'google_drive'
+    && watchForm.provider === 'google_drive'
+    && watchForm.url.trim() === savedWatchSource.providerReference
 
   const availabilityFields = (form: SourceForm, setForm: (value: SourceForm) => void) => (
     <div className="delivery-window-grid">
@@ -463,7 +471,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
                             <button className="button button-small button-secondary" type="button" disabled={recordingBusyId === recording.id} onClick={() => void downloadTemporaryRecording(recording)}>
                               {recordingBusyId === recording.id ? 'Preparing…' : 'Download MP4'}
                             </button>
-                            <button className="admin-danger-button" type="button" disabled={recordingBusyId === recording.id} onClick={() => void removeTemporaryRecording(recording)}>
+                            <button className="admin-danger-button" type="button" disabled={recordingBusyId === recording.id || !hasSavedGoogleDriveRecordingLink} onClick={() => void removeTemporaryRecording(recording)}>
                               Delete temporary copy
                             </button>
                           </>

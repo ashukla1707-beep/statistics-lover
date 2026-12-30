@@ -77,6 +77,7 @@ Deno.serve(async (req: Request) => {
         details?: string;
         backupStorageUsed?: boolean;
         segmentResults?: Array<{
+          playlistName?: string;
           duration?: string | number;
           size?: string | number;
           segmentCount?: string | number;
@@ -117,6 +118,66 @@ Deno.serve(async (req: Request) => {
       if (error) {
         console.error("livekit-webhook egress event failed", error.message);
         return new Response("Could not persist LiveKit egress event", { status: 500 });
+      }
+
+      if (event.event === "egress_ended" && String(egress.status) === "EGRESS_COMPLETE" && egress.backupStorageUsed !== true) {
+        const { data: recording, error: lookupError } = await admin
+          .from("live_classroom_recordings")
+          .select("id,bucket_id,object_prefix,playlist_path")
+          .eq("egress_id", egress.egressId)
+          .maybeSingle();
+        if (lookupError) {
+          console.error("livekit-webhook recording lookup failed", lookupError.message);
+          return new Response("Could not locate completed recording", { status: 500 });
+        }
+        if (recording) {
+          let playable = false;
+          let verificationMessage = "LiveKit finished but the HLS playlist or segment was not available in private Storage.";
+          for (let attempt = 0; attempt < 6 && !playable; attempt += 1) {
+            const { data: playlistBlob, error: playlistError } = await admin.storage
+              .from(recording.bucket_id)
+              .download(recording.playlist_path);
+            if (!playlistError && playlistBlob) {
+              const playlistText = await playlistBlob.text();
+              if (playlistText.startsWith("#EXTM3U")) {
+                const firstSegment = playlistText.split(/\r?\n/).map((line) => line.trim()).find((line) => line && !line.startsWith("#"));
+                if (firstSegment) {
+                  const segmentPath = firstSegment.startsWith(`${recording.object_prefix}/`)
+                    ? firstSegment
+                    : `${recording.object_prefix}/${firstSegment.replace(/^\.\//, "")}`;
+                  if (segmentPath.startsWith(`${recording.object_prefix}/`) && !segmentPath.includes("..")) {
+                    const { data: segmentBlob, error: segmentError } = await admin.storage
+                      .from(recording.bucket_id)
+                      .download(segmentPath);
+                    if (!segmentError && segmentBlob && segmentBlob.size > 0) playable = true;
+                    else verificationMessage = segmentError?.message ?? verificationMessage;
+                  }
+                } else {
+                  verificationMessage = "The completed HLS playlist contains no media segments.";
+                }
+              } else {
+                verificationMessage = "LiveKit uploaded an invalid HLS playlist.";
+              }
+            } else {
+              verificationMessage = playlistError?.message ?? verificationMessage;
+            }
+            if (!playable && attempt < 5) await new Promise((resolve) => setTimeout(resolve, 1500));
+          }
+
+          const { error: verificationUpdateError } = await admin
+            .from("live_classroom_recordings")
+            .update({
+              status: playable ? "ready" : "failed",
+              failure_reason: playable ? null : verificationMessage.slice(0, 500),
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", recording.id)
+            .eq("status", "processing");
+          if (verificationUpdateError) {
+            console.error("livekit-webhook recording finalization failed", verificationUpdateError.message);
+            return new Response("Could not finalize private recording", { status: 500 });
+          }
+        }
       }
       return new Response("ok", { status: 200 });
     }

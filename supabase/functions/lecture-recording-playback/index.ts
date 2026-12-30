@@ -1,0 +1,210 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const BUCKET = "lecture-recordings";
+const SIGNED_URL_TTL_SECONDS = 7 * 60 * 60;
+const corsHeaders = {
+  "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
+  "access-control-allow-methods": "GET, OPTIONS",
+  "access-control-allow-origin": "*",
+  "cache-control": "private, no-store",
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "content-type": "application/json; charset=utf-8" } });
+}
+
+async function authenticate(req: Request, supabaseUrl: string, publishableKey: string) {
+  const authorization = req.headers.get("authorization")?.trim() ?? "";
+  if (!/^Bearer\s+\S+$/i.test(authorization)) return null;
+  const response = await fetch(`${supabaseUrl}/auth/v1/user`, {
+    headers: { apikey: publishableKey, Authorization: authorization, accept: "application/json" },
+  });
+  if (!response.ok) return null;
+  const user = await response.json() as { id?: string };
+  return user.id ? { id: user.id } : null;
+}
+
+async function canManageLecture(
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+  batchId: string,
+  subjectId: string,
+  scheduledAt: string,
+) {
+  const { data: roles, error: roleError } = await admin.from("user_roles").select("role").eq("user_id", userId);
+  if (roleError) throw roleError;
+  const roleNames = (roles ?? []).map((item) => item.role as string);
+  if (roleNames.some((role) => ["content_manager", "admin", "owner"].includes(role))) return true;
+  if (!roleNames.includes("teacher")) return false;
+
+  const { data: assignments, error: assignmentError } = await admin
+    .from("teacher_assignments")
+    .select("id,subject_id,starts_at,ends_at")
+    .eq("teacher_id", userId)
+    .eq("batch_id", batchId)
+    .eq("is_active", true);
+  if (assignmentError) throw assignmentError;
+  const scheduled = Date.parse(scheduledAt);
+  return (assignments ?? []).some((item) =>
+    (!item.subject_id || item.subject_id === subjectId)
+    && (!item.starts_at || Date.parse(item.starts_at) <= scheduled)
+    && (!item.ends_at || Date.parse(item.ends_at) > scheduled)
+  );
+}
+
+function objectPathFromPlaylistUri(uri: string, playlistPath: string, objectPrefix: string): string {
+  const cleaned = uri.trim();
+  if (!cleaned || cleaned.startsWith("#") || /^[a-z][a-z0-9+.-]*:/i.test(cleaned) || cleaned.startsWith("//")) {
+    throw new Error("The HLS playlist contains an unsupported URI.");
+  }
+  const base = new URL(`https://recording.invalid/${playlistPath}`);
+  const resolved = new URL(cleaned, base);
+  const path = decodeURIComponent(resolved.pathname.replace(/^\//, ""));
+  if (!path.startsWith(`${objectPrefix}/`) || path.includes("\\") || path.split("/").some((part) => part === "." || part === "..")) {
+    throw new Error("The HLS playlist references an object outside its private recording folder.");
+  }
+  return path;
+}
+
+function extractUris(playlist: string, playlistPath: string, objectPrefix: string) {
+  const paths = new Set<string>();
+  const resolveAttribute = /URI="([^"]+)"/g;
+  for (const match of playlist.matchAll(resolveAttribute)) {
+    paths.add(objectPathFromPlaylistUri(match[1], playlistPath, objectPrefix));
+  }
+  for (const line of playlist.split(/\r?\n/)) {
+    const value = line.trim();
+    if (value && !value.startsWith("#")) paths.add(objectPathFromPlaylistUri(value, playlistPath, objectPrefix));
+  }
+  return [...paths];
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
+
+  try {
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")?.trim();
+    const publishableKey = Deno.env.get("SUPABASE_ANON_KEY")?.trim();
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim();
+    if (!supabaseUrl || !publishableKey || !serviceRoleKey) throw new Error("Supabase function environment is incomplete.");
+
+    const user = await authenticate(req, supabaseUrl, publishableKey);
+    if (!user) return json({ error: "Your login session could not be verified. Sign in again." }, 401);
+
+    const recordingId = new URL(req.url).searchParams.get("recordingId");
+    if (!recordingId || !/^[0-9a-f-]{36}$/i.test(recordingId)) return json({ error: "A valid recordingId is required." }, 400);
+
+    const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data: recording, error: recordingError } = await admin
+      .from("live_classroom_recordings")
+      .select("id,lecture_id,session_id,bucket_id,object_prefix,playlist_path,status,visibility")
+      .eq("id", recordingId)
+      .maybeSingle();
+    if (recordingError) throw recordingError;
+    if (!recording) return json({ error: "Recording not found." }, 404);
+
+    const { data: lecture, error: lectureError } = await admin
+      .from("lectures")
+      .select("id,module_id,title,status,delivery_mode,release_at")
+      .eq("id", recording.lecture_id)
+      .maybeSingle();
+    if (lectureError) throw lectureError;
+    if (!lecture) return json({ error: "The lecture for this recording no longer exists." }, 404);
+
+    const { data: moduleRow, error: moduleError } = await admin
+      .from("modules").select("id,subject_id,status").eq("id", lecture.module_id).maybeSingle();
+    if (moduleError) throw moduleError;
+    if (!moduleRow) return json({ error: "The lecture scope could not be verified." }, 403);
+
+    const { data: subject, error: subjectError } = await admin
+      .from("subjects").select("id,batch_id,status").eq("id", moduleRow.subject_id).maybeSingle();
+    if (subjectError) throw subjectError;
+    if (!subject?.batch_id) return json({ error: "The lecture batch could not be verified." }, 403);
+
+    const { data: session, error: sessionError } = await admin
+      .from("live_classroom_sessions").select("scheduled_at").eq("id", recording.session_id).maybeSingle();
+    if (sessionError) throw sessionError;
+    if (!session) return json({ error: "The classroom session could not be verified." }, 403);
+
+    const staffAllowed = await canManageLecture(admin, user.id, subject.batch_id, moduleRow.subject_id, session.scheduled_at);
+    if (recording.status !== "ready") return json({ error: "This recording is still processing or is unavailable." }, 409);
+    if (!staffAllowed) {
+      if (recording.visibility !== "published") return json({ error: "This recording has not been published for students." }, 403);
+      if (lecture.status !== "published" || !["live", "hybrid"].includes(lecture.delivery_mode)) {
+        return json({ error: "This lecture is not available for student playback." }, 403);
+      }
+      if (lecture.release_at && Date.parse(lecture.release_at) > Date.now()) {
+        return json({ error: "This recording has not been released yet." }, 403);
+      }
+      const { data: enrollment, error: enrollmentError } = await admin
+        .from("enrollments")
+        .select("id")
+        .eq("student_id", user.id)
+        .eq("batch_id", subject.batch_id)
+        .in("status", ["active", "completed"])
+        .or(`access_starts_at.is.null,access_starts_at.lte.${new Date().toISOString()}`)
+        .or(`access_ends_at.is.null,access_ends_at.gt.${new Date().toISOString()}`)
+        .limit(1)
+        .maybeSingle();
+      if (enrollmentError) throw enrollmentError;
+      if (!enrollment) return json({ error: "You are not enrolled or your access to this batch has expired." }, 403);
+    }
+
+    const { data: playlistBlob, error: downloadError } = await admin.storage
+      .from(recording.bucket_id || BUCKET)
+      .download(recording.playlist_path);
+    if (downloadError || !playlistBlob) {
+      console.error("lecture-recording-playback playlist download failed", downloadError?.message ?? "Playlist missing");
+      return json({ error: "The recording playlist is not available yet." }, 404);
+    }
+
+    const playlist = await playlistBlob.text();
+    if (!playlist.startsWith("#EXTM3U")) return json({ error: "The saved recording playlist is invalid." }, 500);
+    const paths = extractUris(playlist, recording.playlist_path, recording.object_prefix);
+    if (paths.length === 0) return json({ error: "The saved recording contains no playable segments." }, 500);
+
+    const { data: signed, error: signError } = await admin.storage
+      .from(recording.bucket_id || BUCKET)
+      .createSignedUrls(paths, SIGNED_URL_TTL_SECONDS);
+    if (signError || !signed) throw signError ?? new Error("Could not create private playback URLs.");
+
+    const signedByPath = new Map<string, string>();
+    for (const item of signed) {
+      if (item.path && item.signedUrl && !item.error) signedByPath.set(item.path, item.signedUrl);
+    }
+    if (signedByPath.size !== paths.length) {
+      throw new Error("One or more private recording segments could not be signed.");
+    }
+
+    const rewriteUri = (uri: string) => {
+      const objectPath = objectPathFromPlaylistUri(uri, recording.playlist_path, recording.object_prefix);
+      const signedUrl = signedByPath.get(objectPath);
+      if (!signedUrl) throw new Error("A private recording segment is missing.");
+      return signedUrl;
+    };
+
+    const rewritten = playlist
+      .replace(/URI="([^"]+)"/g, (_match, uri: string) => `URI="${rewriteUri(uri)}"`)
+      .split(/(\r?\n)/)
+      .map((line) => {
+        const value = line.trim();
+        if (!value || value.startsWith("#")) return line;
+        return rewriteUri(value);
+      })
+      .join("");
+
+    return new Response(rewritten, {
+      status: 200,
+      headers: {
+        ...corsHeaders,
+        "content-type": "application/vnd.apple.mpegurl",
+        "content-length": String(new TextEncoder().encode(rewritten).byteLength),
+      },
+    });
+  } catch (error) {
+    console.error("lecture-recording-playback failed", error instanceof Error ? error.message : error);
+    return json({ error: error instanceof Error ? error.message : "The recording could not be loaded." }, 500);
+  }
+});

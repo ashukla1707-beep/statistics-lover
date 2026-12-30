@@ -2472,3 +2472,20 @@ Use the latest READY Preview URL above (application code is from validated HEAD 
 - GitHub Quality run `52701768867` (run 919) for CSS fix commit `2f48b0b` completed **success**: migration version check, TypeScript, SVG/Vitest tests, lint and build all passed.
 - Owner should retest inline symbols/fractions on both mobile and desktop using the latest Preview. Also confirm long expressions remain readable; overflow clipping may clip a single inline formula if it is wider than the card.
 - PR #96 remains draft/unmerged. No `develop`, Production Vercel, Production Supabase or shared database changes were made for this CSS-only fix.
+
+---
+
+## OWNER ACCEPTANCE — PHASE 2 PREVIEW TESTING CONFIRMED WORKING (2026-12-30)
+
+- Owner tested the latest Phase 2 Vercel Preview on desktop/mobile after the Test Builder question-card layout and inline-math scrollbar fixes, and confirmed: "Now everything is working good."
+- Treat the owner-reported manual acceptance for the issues addressed in PR #96 as **passed**:
+  - Question text and mathematical expressions are no longer cut off in Test Builder question cards.
+  - Selected-question and Question Bank previews use the improved full-width layout.
+  - Grey scrollbar artifacts beneath inline mathematical symbols/fractions are gone.
+  - The existing Statistics Lover LaTeX import flow and 100,000-character explanation limit remain in the tested branch.
+- The latest code-validation commit for the grey-line fix is `2f48b0bc64ad2b15b63c2e55f15b64a761e8e6c6`; GitHub Quality run `52701768867` completed successfully, and Vercel Preview deployment `dpl_HuZWXZJWHV18vC7yqds6d1qS5BH2` was READY for that exact commit.
+- Subsequent commits only updated `PROJECT_CONTEXT.md`; no application code changed after this validated fix.
+- PR [#96](https://github.com/ashukla1707-beep/statistics-lover/pull/96) remains draft/open/unmerged. The user's confirmation is acceptance of the Preview behavior, **not an instruction to merge**.
+- Next decision: ask/await the owner's explicit merge approval separately. Until then, keep `develop`, Production Vercel and Production Supabase untouched.
+- Phase 2 manual Preview acceptance for the reported rendering, Test Builder layout, and explanation-limit issues is complete. Do not confuse this with full platform release readiness or mark unrelated roadmap phases complete.
+- Deletion of the six Development tests and their 22 attempts remains deferred, as previously requested.

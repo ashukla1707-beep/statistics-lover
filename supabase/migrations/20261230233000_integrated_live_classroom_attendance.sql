@@ -408,3 +408,7 @@ comment on table public.live_classroom_participants is
   'Server-recorded LiveKit participant connection intervals used to compute live-class attendance.';
 comment on table public.live_classroom_webhook_events is
   'Idempotency ledger for signed LiveKit webhook events.';
+
+
+-- The token endpoint checks staff roles using the service-role client.
+GRANT SELECT ON TABLE public.user_roles TO service_role;

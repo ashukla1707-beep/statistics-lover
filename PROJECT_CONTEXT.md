@@ -1,5 +1,22 @@
 # Statistics Lover — Project Handoff Context
 
+## Latest handoff update — December 31, 2026: LiveKit MP4 recording workflow
+
+This update supersedes older recording notes later in this file where they conflict.
+
+- Active implementation branch for the integrated live classroom: `feature/integrated-live-classroom-attendance`.
+- PR #99 remains open, draft and unmerged. Do not merge, mark ready, or deploy Production without explicit approval. Production Supabase and Production Vercel remain untouched.
+- User decision: **LiveKit creates a single MP4 file; staff download it to their computer, upload it manually to Google Drive, then paste the Drive link into the lecture's existing Watch recording field.** No Google OAuth, Gmail integration, or automatic Drive upload is wanted for this workflow.
+- Temporary recording storage: private Cloudflare R2 bucket. LiveKit Egress writes an MP4 object; the signed download URL is issued only to staff authorized for that lecture. Staff can explicitly delete the temporary R2 object after confirming the Drive copy and saving the Drive link.
+- The Watch recording link field is now available for Live-only lectures that have the integrated classroom. Saving the Google Drive link uses existing protected delivery-source checks. Students still need active batch access, and lecture publication/release and delivery availability checks remain in force. Google Drive file sharing must also allow the intended students to view it.
+- Supabase Development migration `live_classroom_recordings_r2_mp4` applied: adds `file_path` and `temporary_deleted_at`, and allows a file-path recording without an HLS playlist.
+- Supabase Development Edge Functions deployed: `livekit-recording` v2 and `livekit-webhook` v9. Both use Cloudflare R2 S3 credentials server-side. The webhook validates MP4 completion by checking the R2 object.
+- Required Supabase Development Edge Function Secrets (not yet configured): `R2_ENDPOINT`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. R2 S3 region is `auto`. Never paste these keys into chat, Git, browser code or Vercel frontend configuration.
+- R2 bucket/API token and end-to-end MP4 test remain outstanding. Set a short lifecycle expiration (for example, 14 days) as a backup for temporary files staff do not manually delete.
+- No R2 recording/download/Drive-link student acceptance test has been completed yet. Do not describe the flow as end-to-end verified until it has been tested.
+- The previous Supabase HLS bucket/playback code remains as legacy support but is not the target for new classroom recordings. The existing separate lecture-video upload feature remains unchanged.
+
+
 > **Purpose:** This is the canonical continuity file for future ChatGPT conversations.  
 > Before making changes in a new chat, read this file and then verify the current `develop` branch head and latest deployment status.
 >

@@ -83,9 +83,7 @@ export function LiveClassroomPage() {
 
   useEffect(() => {
     const initial = window.setTimeout(() => { void refreshState() }, 0)
-    const poll = window.setInterval(() => {
-      if (!roomRef.current) void refreshState()
-    }, 15_000)
+    const poll = window.setInterval(() => { void refreshState() }, 15_000)
     return () => {
       window.clearTimeout(initial)
       window.clearInterval(poll)
@@ -298,7 +296,13 @@ export function LiveClassroomPage() {
           <section className="live-classroom-call">
             <div className="live-classroom-call-top">
               <div><span className="live-classroom-status live-classroom-status-open">Live</span><p>Participants: {participants.length}</p>
-                {recordingStatus && <p className={`live-classroom-recording-status is-${recordingStatus}`}>{recordingStatus === 'recording' ? '● Recording · private draft' : recordingMessage || recordingStatus}</p>}
+                {(recordingStatus || classState?.recordingState) && <p className={`live-classroom-recording-status is-${recordingStatus || classState?.recordingState}`}>
+                  {(recordingStatus || classState?.recordingState) === 'recording'
+                    ? (classState?.canManageRecording
+                      ? '● Recording · private draft'
+                      : '● This class is being recorded. The recording stays private until the teacher publishes it.')
+                    : recordingMessage || (recordingStatus || classState?.recordingState)}
+                </p>}
               </div>
               <p>Scheduled end: {formatTime(classState?.endsAt)}</p>
             </div>

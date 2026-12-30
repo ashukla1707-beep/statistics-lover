@@ -178,7 +178,6 @@ export function LiveClassroomPage() {
       if (access.canManageRecording && access.scheduledAt) {
         const startAt = Date.parse(access.scheduledAt)
         const endAt = access.endsAt ? Date.parse(access.endsAt) : Number.POSITIVE_INFINITY
-        let attemptCount = 0
 
         const scheduleRecordingStart = (delay: number) => {
           if (!roomRef.current || Date.now() >= endAt) return
@@ -208,7 +207,6 @@ export function LiveClassroomPage() {
             return
           }
 
-          attemptCount += 1
           setRecordingStatus('starting')
           setRecordingMessage('Starting private class recording…')
           try {

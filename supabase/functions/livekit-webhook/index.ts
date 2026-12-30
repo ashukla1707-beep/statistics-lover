@@ -53,9 +53,12 @@ Deno.serve(async (req: Request) => {
     if (!apiKey || !apiSecret || !supabaseUrl || !serviceRoleKey) return new Response("LiveKit webhook is not configured", { status: 503 });
 
     const rawBody = await req.text();
-    const verification = await verifyLiveKitWebhook(rawBody, req.headers.get("authorization") ?? "", apiKey, apiSecret);
+    const authorization = req.headers.get("authorization") ?? "";
+    const tokenPart = authorization.replace(/^Bearer\\s+/i, "");
+    const authorizationShape = { present: authorization.length > 0, scheme: authorization.split(/\\s+/, 1)[0] || "missing", tokenLength: tokenPart.length, dotCount: (tokenPart.match(/\\./g) ?? []).length, contentType: req.headers.get("content-type") ?? "missing" };
+    const verification = await verifyLiveKitWebhook(rawBody, authorization, apiKey, apiSecret);
     if (!verification.valid) {
-      console.warn("livekit-webhook verification rejected", { reason: verification.reason });
+      console.warn("livekit-webhook verification rejected", { reason: verification.reason, authorizationShape });
       return new Response("Invalid LiveKit webhook signature", { status: 401 });
     }
 

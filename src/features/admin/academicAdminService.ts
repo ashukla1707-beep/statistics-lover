@@ -347,7 +347,6 @@ export async function processPendingBatchStorageCleanup(): Promise<BatchStorageC
   }
 
   let cleaned = 0
-  let pending = 0
 
   for (const [bucketId, bucketItems] of groups) {
     // Keep each Storage request bounded for large batches.
@@ -363,7 +362,6 @@ export async function processPendingBatchStorageCleanup(): Promise<BatchStorageC
           target_error: messageOf(removeError),
         })
         if (markError) throw markError
-        pending += chunk.length
         continue
       }
 

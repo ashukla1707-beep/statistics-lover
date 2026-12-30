@@ -70,6 +70,18 @@ Deno.serve(async (req: Request) => {
       createdAt?: number | string;
       room?: { name?: string };
       participant?: { identity?: string; sid?: string };
+      egressInfo?: {
+        egressId?: string;
+        roomName?: string;
+        status?: string | number;
+        details?: string;
+        backupStorageUsed?: boolean;
+        segmentResults?: Array<{
+          duration?: string | number;
+          size?: string | number;
+          segmentCount?: string | number;
+        }>;
+      };
     };
     if (!event.id || !event.event) return new Response("Malformed LiveKit event", { status: 400 });
 
@@ -78,6 +90,37 @@ Deno.serve(async (req: Request) => {
       ? new Date(createdAt * 1000).toISOString()
       : new Date().toISOString();
     const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+
+    if (["egress_started", "egress_updated", "egress_ended"].includes(event.event)) {
+      const egress = event.egressInfo;
+      if (!egress?.egressId || !egress.roomName) {
+        return new Response("Malformed LiveKit egress event", { status: 400 });
+      }
+      const segment = egress.segmentResults?.[0];
+      const asNumber = (value: string | number | undefined) => {
+        if (value === undefined || value === null) return null;
+        const parsed = Number(value);
+        return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : null;
+      };
+      const { error } = await admin.rpc("apply_livekit_egress_event", {
+        target_event_id: event.id,
+        target_event_name: event.event,
+        target_room_name: egress.roomName,
+        target_egress_id: egress.egressId,
+        target_egress_status: String(egress.status ?? ""),
+        target_duration_ns: asNumber(segment?.duration),
+        target_size_bytes: asNumber(segment?.size),
+        target_segment_count: asNumber(segment?.segmentCount),
+        target_details: egress.details ?? "",
+        target_backup_storage_used: egress.backupStorageUsed === true,
+      });
+      if (error) {
+        console.error("livekit-webhook egress event failed", error.message);
+        return new Response("Could not persist LiveKit egress event", { status: 500 });
+      }
+      return new Response("ok", { status: 200 });
+    }
+
     const { error } = await admin.rpc("apply_livekit_webhook_event", {
       target_event_id: event.id,
       target_event_name: event.event,

@@ -249,7 +249,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
       setNotice('Test permanently deleted.')
     }catch(e){
       const message=errorMessage(e)
-      const isAttemptReferenceError=/assessment_attempts_schedule_id_fkey|still referenced from table [\"']?assessment_attempts|foreign key constraint.*assessment_attempts/i.test(message)
+      const isAttemptReferenceError=/assessment_attempts_schedule_id_fkey|still referenced from table "?assessment_attempts|foreign key constraint.*assessment_attempts/i.test(message)
       if(isAttemptReferenceError&&test.status!=='archived'){
         const archiveInstead=window.confirm(
           `A student attempt was created while this test was being deleted. The database protected its history. Archive “${test.title}” instead?`

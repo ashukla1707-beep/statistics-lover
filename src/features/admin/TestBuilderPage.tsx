@@ -7,7 +7,7 @@ import { MathContent } from '../../components/math/MathContent'
 import { QuestionVisuals } from '../../components/QuestionVisuals'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import { listAllManagedSubjects, type ManagedSubject } from './contentAdminService'
-import { listManagedQuestions, type ManagedQuestion, type AssessmentQuestionType } from './questionBankService'
+import { ASSESSMENT_EXPLANATION_MAX_LENGTH, listManagedQuestions, type ManagedQuestion, type AssessmentQuestionType } from './questionBankService'
 import { deleteManagedTest, listManagedTests, saveManagedTest, type AssessmentTestScope, type AssessmentTestStatus, type ManagedTest, type TestOnlyQuestion } from './testBuilderService'
 import { AssessmentPrintDocument, type AssessmentPrintMode } from './AssessmentPrintDocument'
 import '../../styles/assessment-print.css'
@@ -278,7 +278,7 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
               </div>}
               {inlineQuestion.type==='numeric'&&<><label className="form-field"><span>Correct numeric answer</span><input type="number" step="any" value={inlineQuestion.numericAnswer} onChange={(e)=>setInlineQuestion((current)=>current&&({...current,numericAnswer:e.target.value}))}/></label><label className="form-field"><span>Allowed tolerance ±</span><input type="number" min="0" step="any" value={inlineQuestion.numericTolerance} onChange={(e)=>setInlineQuestion((current)=>current&&({...current,numericTolerance:e.target.value}))}/></label></>}
               {inlineQuestion.type==='short_text'&&<label className="form-field admin-field-wide"><span>Expected answer</span><textarea rows={3} value={inlineQuestion.answerText} onChange={(e)=>setInlineQuestion((current)=>current&&({...current,answerText:e.target.value}))}/></label>}
-              <label className="form-field admin-field-wide"><span>Explanation (optional)</span><textarea rows={3} maxLength={12000} value={inlineQuestion.explanation} onChange={(e)=>setInlineQuestion((current)=>current&&({...current,explanation:e.target.value}))}/></label>
+              <label className="form-field admin-field-wide"><span>Explanation (optional)</span><textarea rows={3} maxLength={ASSESSMENT_EXPLANATION_MAX_LENGTH} value={inlineQuestion.explanation} onChange={(e)=>setInlineQuestion((current)=>current&&({...current,explanation:e.target.value}))}/></label>
             </div>
             <div className="admin-form-actions"><button type="button" className="button button-small" disabled={saving} onClick={()=>void saveInlineQuestion()}>{saving?'Adding…':'Add to this test'}</button></div>
           </div>}

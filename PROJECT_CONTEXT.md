@@ -2719,14 +2719,14 @@ Owner's explicit desired lifecycle:
 
 ### Scope, branch and release boundary
 - Active feature branch: `feature/integrated-live-classroom-attendance`.
-- Latest application/migration implementation head for this feature: `638469ed3afaa705eea338f01d577f1c99b0a495`. Subsequent commits updating this handoff file are documentation-only; read this file from the current branch head.
+- Latest recording-feature implementation head: `dd3ccb0b288639fb4d93ec154ac7e875e35cf25a` (includes the migration idempotency fix). Latest branch head after documentation updates: `7ecb11cd865f409c0aceeb77e1904288c8b8dfce`.
 - PR #99: https://github.com/ashukla1707-beep/statistics-lover/pull/99
   - Title: `feat: integrated live classroom with scheduled automatic attendance`.
   - Base: `develop`; head: `feature/integrated-live-classroom-attendance`.
   - State: **open, draft, not merged**.
   - Keep draft/open until end-to-end attendance acceptance and quality checks are complete. Do not merge or deploy Production without explicit user approval.
 - Production Vercel, Production Supabase and `main` have not been changed by this work.
-- The current GitHub PR description still contains an older statement that LiveKit Cloud setup is pending; that statement is stale. Update the PR description when preparing the PR for review, but do not change its draft/open state without user approval.
+- PR #99 description was updated on 2026-12-31 to document Egress recording, required S3 secrets and remaining acceptance. It remains draft/open.
 
 ### Frontend implementation
 - `src/features/courses/LiveClassroomPage.tsx` provides the authenticated in-app classroom at `/learn/:batchId/live/:lectureId`, with LiveKit room connection, participant tiles, camera/microphone controls, polling for scheduled state, and disconnect at scheduled end.
@@ -2750,7 +2750,7 @@ Owner's explicit desired lifecycle:
   - URL: https://statistics-lover-ljnn36cek-statistics-lover.vercel.app
   - State: **READY**.
   - Source commit: `c550adcad40675bbb9f3c4424e0532e86c8d9e76`.
-  - Later commits through implementation head `638469e` update the database migration grants; subsequent commits update this handoff documentation only. The above deployment includes the latest frontend application changes as of this handoff.
+  - The above READY deployment is an older baseline and does **not** contain the new recording UI, screen-share controls or recording player. New Vercel Preview creation is blocked by the team's daily free deployment limit; do not claim the latest code is deployed.
 - An alias also reported by Vercel: `statistics-lover-git-feature-integrated-4c4e1c-statistics-lover.vercel.app`. Verify the URL being tested when diagnosing a stale frontend.
 
 ### Supabase Development backend and permissions
@@ -2770,8 +2770,8 @@ Owner's explicit desired lifecycle:
   - These grants were also added to `supabase/migrations/20261230233000_integrated_live_classroom_attendance.sql`; corresponding branch commits are `3e1d771c63d4b572f9b4ffa0377bf64becd5c77` and `638469ed3afaa705eea338f01d577f1c99b0a495`.
   - Verified Development service-role SELECT privileges are present for `user_roles`, `profiles`, `enrollments`, `teacher_assignments`, `live_classroom_sessions`, `lectures`, `modules` and `subjects`.
 - Active Edge Function versions at the end of this handoff:
-  - `livekit-token`: **version 7**, `verify_jwt=false`; function itself requires a Bearer token, validates it with Supabase Auth `/auth/v1/user`, checks lecture/session scope and enrollment or assigned staff access, and issues a scoped LiveKit token.
-  - `livekit-webhook`: **version 7**, `verify_jwt=false`; function itself validates the LiveKit-signed JWT/checksum, supports the raw Authorization JWT format sent by LiveKit (and optional Bearer prefix), and persists webhook events using the service-role RPC.
+  - `livekit-token`: **version 9**, `verify_jwt=false`; function itself requires a Bearer token, validates it with Supabase Auth `/auth/v1/user`, checks lecture/session scope and enrollment or assigned staff access, and issues a scoped LiveKit token.
+  - `livekit-webhook`: **version 8**, `verify_jwt=false`; function itself validates the LiveKit-signed JWT/checksum, supports the raw Authorization JWT format sent by LiveKit (and optional Bearer prefix), and persists webhook events using the service-role RPC.
 - Never disable the function's own bearer validation or weaken enrollment/teacher/admin authorization. The gateway is bypassed only because the function performs its own validation.
 - Error status history is diagnostic: if the classroom fails again, inspect current `function_edge_logs` and `function_logs` before changing code. The last resolved backend blocker was service-role SELECT on `profiles`.
 

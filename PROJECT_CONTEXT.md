@@ -14,6 +14,7 @@ This update supersedes older recording notes later in this file where they confl
 - Required Supabase Development Edge Function Secrets (not yet configured): `R2_ENDPOINT`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. R2 S3 region is `auto`. Never paste these keys into chat, Git, browser code or Vercel frontend configuration.
 - R2 bucket/API token and end-to-end MP4 test remain outstanding. Set a short lifecycle expiration (for example, 14 days) as a backup for temporary files staff do not manually delete.
 - No R2 recording/download/Drive-link student acceptance test has been completed yet. Do not describe the flow as end-to-end verified until it has been tested.
+- Supabase Development migration `allow_live_lecture_recording_links` is also applied. It updates the student-safe delivery RPC so a published Live-only lecture can expose its saved Google Drive Watch link, while preserving enrollment, publication/release and availability-window guards.
 - The previous Supabase HLS bucket/playback code remains as legacy support but is not the target for new classroom recordings. The existing separate lecture-video upload feature remains unchanged.
 
 

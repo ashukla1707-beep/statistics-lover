@@ -197,7 +197,8 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
 
   useEffect(() => {
     const targetLectureId = selectedLecture?.id
-    if (!targetLectureId || !selectedLecture || !['live', 'hybrid'].includes(selectedLecture.deliveryMode)) return
+    const targetDeliveryMode = selectedLecture?.deliveryMode
+    if (!targetLectureId || !targetDeliveryMode || !['live', 'hybrid'].includes(targetDeliveryMode)) return
     const timer = window.setInterval(() => {
       void listManagedLiveClassroomRecordings(targetLectureId)
         .then(setClassroomRecordings)

@@ -2698,3 +2698,16 @@ Owner's explicit desired lifecycle:
 - First audit whole ownership graph and choose a reliable scheduled worker supported by current deployment. Implement in a dedicated branch/PR based on the newly updated `develop`. Test in Development with synthetic batch data and prove the reusable Question Bank survives archive and purge.
 - The owner has not specified a delay for retaining archived batches before manual deletion; do not create auto-purge. Auto-archive is required; permanent deletion remains Admin-driven.
 - Do not touch Production Supabase or deploy Production without separate release approval.
+
+
+### Teaching checkpoint — integrated live classroom (2026-12-30)
+
+- New architecture decision: live classes are hosted inside Statistics Lover with LiveKit; Google Meet and Apps Script are not dependencies for this classroom flow.
+- Database migration `supabase/migrations/20261230233000_integrated_live_classroom_attendance.sql` creates server-only session, participant and webhook-event tables; sessions are derived automatically from scheduled live/hybrid lectures.
+- Supabase Cron runs `private.refresh_live_classroom_sessions()` every minute. Join opens 15 minutes before lecture start; scheduled end finalizes attendance.
+- Attendance rules: at least 50% of scheduled class duration = Present; same threshold with first join more than five minutes late = Late; otherwise Absent. Reconnect intervals accumulate. Manual source records are protected from automatic overwrite.
+- LiveKit Edge Functions: `livekit-token` (Supabase JWT required) and `livekit-webhook` (LiveKit signature verified). Both are deployed in Supabase Development.
+- Student route: `/learn/:batchId/live/:lectureId`; it is linked from scheduled live/hybrid lectures in the learning space.
+- Current feature branch: `feature/integrated-live-classroom-attendance`, based on `develop`. Do not merge or deploy to Production without explicit approval.
+- External setup still required before live audio/video acceptance: create a LiveKit Cloud project, add `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` to Supabase Development Edge Function Secrets, and configure the signed webhook URL documented in `docs/INTEGRATED_LIVE_CLASSROOM.md`.
+- The previous Google Meet attendance importer has not been removed, but the in-app classroom path does not depend on it.

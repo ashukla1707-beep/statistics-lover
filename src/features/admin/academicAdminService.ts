@@ -27,6 +27,65 @@ export interface ManagedBatch {
   endsOn: string | null
   updatedAt: string
 }
+ 
+export interface ManagedBatchDeletePreview {
+  batchId: string
+  batchTitle: string
+  batchStatus: BatchStatus
+  endsOn: string | null
+  coursePreserved: boolean
+  studentProfilesPreserved: boolean
+  questionBankPreserved: boolean
+  questionBankLinksWillBeDetached: number
+  crossBatchReferencesBlockingDeletion: number
+  externalOrdersBlockingDeletion: number
+  counts: {
+    tests: number
+    schedules: number
+    testSections: number
+    testQuestionPlacements: number
+    attempts: number
+    attemptQuestionSnapshots: number
+    attemptAnswers: number
+    attemptOptions: number
+    enrollments: number
+    assignments: number
+    assignmentSubmissions: number
+    announcements: number
+    notificationOutbox: number
+    learningResources: number
+    learningResourceSources: number
+    teacherAssignments: number
+    batchOffers: number
+    commerceOrders: number
+    commercePayments: number
+    commerceReceipts: number
+    lectureAttendance: number
+    lectureDeliverySources: number
+    lectureVideoAssets: number
+    lectures: number
+    modules: number
+    subjects: number
+    studentsAffected: number
+    questionBankQuestionsPreserved: number
+  }
+}
+
+export interface ManagedBatchDeleteResult {
+  deleted: boolean
+  batchId: string
+  batchTitle: string
+  deletionId: string
+  counts: ManagedBatchDeletePreview['counts']
+  questionBankQuestionsPreserved: number
+  crossBatchReferencesBlockingDeletion: number
+  storageCleanupPending: number
+}
+
+export interface BatchStorageCleanupResult {
+  cleaned: number
+  pending: number
+}
 
 export interface CourseInput {
   slug: string
@@ -229,8 +288,95 @@ export async function updateManagedBatch(batchId: string, input: BatchInput): Pr
   return mapBatch(data as BatchRow)
 }
 
-export async function deleteManagedBatch(batchId: string): Promise<void> {
-  const client = requireSupabase()
-  const { error } = await client.from('batches').delete().eq('id', batchId)
+export async function getManagedBatchDeletePreview(
+  batchId: string,
+): Promise<ManagedBatchDeletePreview> {
+  const { data, error } = await requireSupabase().rpc('get_managed_batch_delete_preview', {
+    target_batch: batchId,
+  })
+
   if (error) throw error
+  if (!data || typeof data !== 'object') {
+    throw new Error('The batch deletion preview could not be loaded.')
+  }
+  return data as ManagedBatchDeletePreview
+}
+
+export async function deleteManagedBatch(batchId: string): Promise<ManagedBatchDeleteResult> {
+  const { data, error } = await requireSupabase().rpc('delete_managed_batch', {
+    target_batch: batchId,
+  })
+
+  if (error) throw error
+  if (!data || typeof data !== 'object' || !('deleted' in data) || data.deleted !== true) {
+    throw new Error('The database did not confirm that the batch was deleted.')
+  }
+  return data as ManagedBatchDeleteResult
+}
+
+type BatchStorageCleanupItem = {
+  id: string
+  bucket_id: string
+  object_path: string
+}
+
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message
+  if (typeof error === 'object' && error && 'message' in error && typeof error.message === 'string') {
+    return error.message
+  }
+  return 'Storage cleanup failed.'
+}
+
+export async function processPendingBatchStorageCleanup(): Promise<BatchStorageCleanupResult> {
+  const client = requireSupabase()
+  const { data, error } = await client.rpc('get_pending_batch_storage_cleanup_items')
+  if (error) throw error
+
+  const items = (data ?? []) as BatchStorageCleanupItem[]
+  if (items.length === 0) return { cleaned: 0, pending: 0 }
+
+  const groups = new Map<string, BatchStorageCleanupItem[]>()
+  for (const item of items) {
+    const group = groups.get(item.bucket_id) ?? []
+    group.push(item)
+    groups.set(item.bucket_id, group)
+  }
+
+  let cleaned = 0
+  let pending = 0
+
+  for (const [bucketId, bucketItems] of groups) {
+    // Keep each Storage request bounded for large batches.
+    for (let offset = 0; offset < bucketItems.length; offset += 100) {
+      const chunk = bucketItems.slice(offset, offset + 100)
+      const ids = chunk.map((item) => item.id)
+      const paths = chunk.map((item) => item.object_path)
+
+      const { error: removeError } = await client.storage.from(bucketId).remove(paths)
+      if (removeError) {
+        const { error: markError } = await client.rpc('fail_batch_storage_cleanup', {
+          target_items: ids,
+          target_error: messageOf(removeError),
+        })
+        if (markError) throw markError
+        pending += chunk.length
+        continue
+      }
+
+      const { data: completed, error: completeError } = await client.rpc('complete_batch_storage_cleanup', {
+        target_items: ids,
+      })
+      if (completeError) throw completeError
+      cleaned += Number(completed ?? 0)
+    }
+  }
+
+  const { data: remaining, error: remainingError } = await client.rpc('get_pending_batch_storage_cleanup_items')
+  if (remainingError) throw remainingError
+
+  return {
+    cleaned,
+    pending: ((remaining ?? []) as BatchStorageCleanupItem[]).length,
+  }
 }

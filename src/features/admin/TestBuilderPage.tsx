@@ -8,7 +8,7 @@ import { QuestionVisuals } from '../../components/QuestionVisuals'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import { listAllManagedSubjects, type ManagedSubject } from './contentAdminService'
 import { ASSESSMENT_EXPLANATION_MAX_LENGTH, listManagedQuestions, type ManagedQuestion, type AssessmentQuestionType } from './questionBankService'
-import { deleteManagedTest, listManagedTests, saveManagedTest, type AssessmentTestScope, type AssessmentTestStatus, type ManagedTest, type TestOnlyQuestion } from './testBuilderService'
+import { archiveManagedTest, deleteManagedTest, getManagedTestAttemptCount, listManagedTests, saveManagedTest, type AssessmentTestScope, type AssessmentTestStatus, type ManagedTest, type TestOnlyQuestion } from './testBuilderService'
 import { AssessmentPrintDocument, type AssessmentPrintMode } from './AssessmentPrintDocument'
 import '../../styles/assessment-print.css'
 
@@ -220,7 +220,55 @@ export function TestBuilderPage({teacherMode=false}:{teacherMode?:boolean}){
       await refresh(form.batchId);setForm(null);setNotice('Test structure saved.')
     }catch(e){setError(errorMessage(e))}finally{setSaving(false)}
   }
-  async function remove(test:ManagedTest){if(!canDelete||!window.confirm(`Delete “${test.title}”?`))return;setSaving(true);try{await deleteManagedTest(test.id);await refresh(test.batchId);setNotice('Test deleted.')}catch(e){setError(errorMessage(e))}finally{setSaving(false)}}
+  async function remove(test:ManagedTest){
+    if(!canDelete)return
+    setSaving(true);setError(null);setNotice(null)
+    try{
+      const attemptCount=await getManagedTestAttemptCount(test.id)
+      if(attemptCount>0){
+        if(test.status==='archived'){
+          setNotice(`“${test.title}” is already archived. Its ${attemptCount} student attempt(s) are preserved; attempt history is not automatically deleted when a course ends.`)
+          return
+        }
+        const archiveInstead=window.confirm(
+          `“${test.title}” has ${attemptCount} student attempt(s). Permanent deletion is blocked to protect student history. Archive this test instead? Archiving hides it from active student test lists and preserves its attempt records.`
+        )
+        if(!archiveInstead){setNotice('No changes made. The test and its student history are unchanged.');return}
+        await archiveManagedTest(test.id)
+        await refresh(test.batchId)
+        setNotice(`“${test.title}” has been archived. All ${attemptCount} student attempt(s) remain preserved.`)
+        return
+      }
+
+      const confirmDelete=window.confirm(
+        `“${test.title}” has no student attempts. Permanently delete this test and its linked schedules and sections?`
+      )
+      if(!confirmDelete)return
+      await deleteManagedTest(test.id)
+      await refresh(test.batchId)
+      setNotice('Test permanently deleted.')
+    }catch(e){
+      const message=errorMessage(e)
+      const isAttemptReferenceError=/assessment_attempts_schedule_id_fkey|still referenced from table [\"']?assessment_attempts|foreign key constraint.*assessment_attempts/i.test(message)
+      if(isAttemptReferenceError&&test.status!=='archived'){
+        const archiveInstead=window.confirm(
+          `A student attempt was created while this test was being deleted. The database protected its history. Archive “${test.title}” instead?`
+        )
+        if(archiveInstead){
+          try{
+            const attemptCount=await getManagedTestAttemptCount(test.id)
+            await archiveManagedTest(test.id)
+            await refresh(test.batchId)
+            setNotice(`“${test.title}” has been archived. Its ${attemptCount} student attempt(s) remain preserved.`)
+          }catch(archiveError){setError(errorMessage(archiveError))}
+        }else{
+          setNotice('No records were deleted. Student attempt history remains safe.')
+        }
+      }else{
+        setError(message)
+      }
+    }finally{setSaving(false)}
+  }
 
   const filteredTests=useMemo(()=>{const query=testQuery.trim().toLowerCase();return tests.filter((test)=>(testStatusFilter==='all'||test.status===testStatusFilter)&&(!query||[test.title,test.description??'',test.scope,test.status].some((value)=>value.toLowerCase().includes(query))))},[tests,testQuery,testStatusFilter])
   const testPager=useCollectionPagination(filteredTests,20,`${batchId}|${testQuery}|${testStatusFilter}`)

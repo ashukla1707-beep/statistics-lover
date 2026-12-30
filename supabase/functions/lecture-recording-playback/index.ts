@@ -59,8 +59,10 @@ function objectPathFromPlaylistUri(uri: string, playlistPath: string, objectPref
     throw new Error("The HLS playlist contains an unsupported URI.");
   }
   const base = new URL(`https://recording.invalid/${playlistPath}`);
-  const resolved = new URL(cleaned, base);
-  const path = decodeURIComponent(resolved.pathname.replace(/^\//, ""));
+  const resolvedPath = cleaned.startsWith(`${objectPrefix}/`)
+    ? cleaned
+    : new URL(cleaned, base).pathname.replace(/^\//, "");
+  const path = decodeURIComponent(resolvedPath);
   if (!path.startsWith(`${objectPrefix}/`) || path.includes("\\") || path.split("/").some((part) => part === "." || part === "..")) {
     throw new Error("The HLS playlist references an object outside its private recording folder.");
   }

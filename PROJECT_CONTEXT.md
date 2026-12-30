@@ -2758,3 +2758,17 @@ Development archive scheduler is active:
 - Vercel manual deployment API returned HTTP 402 `api-deployments-free-per-day` (daily limit, retry after 24 hours). The newest Vercel Preview currently available for this branch is older commit `4455f4e88636b039e4fb3c34fec43fd2aa0b52d3`, so it does not contain the latest deletion UI and should not be used for final browser acceptance.
 - GitHub's external Cloudflare Workers check on an earlier PR commit completed successfully and its detail URL identified the feature-branch preview path `production/previews/feature-batch-lifecycle-management`. This is a branch preview build, not an intentionally triggered Production release.
 - Do not merge PR #97 or make a Production deployment until the owner separately approves. Next task: generate/obtain a current Preview once Vercel deployment limits permit, test the Admin deletion preview UI without deleting the existing real sandbox batch, then seek review/release approval.
+
+
+### Development checkout test — free batch + no-gateway enrollment (2026-12-30)
+
+- Razorpay's warning email confirms the feature-branch \`workers.dev\` domain is not registered for this merchant account. Do not try another paid transaction from that preview domain until the merchant registers the appropriate domain in Razorpay.
+- The CORS allowlist for the Development Supabase \`razorpay-checkout\` Edge Function was updated and is active on version 24. JWT verification remains enabled. It permits the project's generated Vercel Preview hostnames and the project's \`*.hiddenlovewithstatistics.workers.dev\` hostnames; unknown origins receive no \`Access-Control-Allow-Origin\` response.
+- Added \`20261230161856_free_batch_order_auto_enrollment.sql\`: zero-total commerce orders are finalized server-side as manual/no-payment-required orders, with a zero-value verified ledger record, receipt and enrollment created atomically.
+- Updated the Store page to show **Enroll for free** and skip Razorpay for a zero-priced offer, even while paid checkout remains enabled. Student order history now labels the result as **Free enrollment**.
+- Development-only test batch \`Batch Deletion 1\` (batch ID \`e9db0855-3859-4836-91f0-4d8ab38a302f\`) has list price ₹1.00 and sale price ₹0.00. Razorpay's global Development gate remains enabled for other paid offers.
+- Two stale pending ₹1 Razorpay orders created during the failed browser attempts were cancelled; no corresponding \`commerce_payments\` rows existed. The synthetic DB test verified free-order fulfilment and then removed its test order, zero-value payment/receipt and enrollment. The student currently has no active enrollment for this batch, so the UI click-through test can be performed cleanly.
+- Latest Vercel Preview is READY for feature branch commit \`cc2effb4b36a13ebeb9a947ab0cf9b30efe09a80\`: https://statistics-lover-6prwep631-statistics-lover.vercel.app
+- The Quality workflow for the latest commit was still queued at handoff; do not call the latest CI green until that run completes.
+- \`Batch Deletion 1\` ends on 2026-12-30 and will auto-archive after the end of that date (00:00 Asia/Kolkata on 2026-12-31). Test before that cutoff.
+- PR #97 remains draft and unmerged. Production Supabase and Production deployment were not changed.

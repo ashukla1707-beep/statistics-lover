@@ -13,6 +13,7 @@ export type LiveClassroomState = {
   participantToken?: string
   participantName?: string
   canManageRecording?: boolean
+  recordingState?: 'starting' | 'recording' | 'processing' | null
   error?: string
 }
 

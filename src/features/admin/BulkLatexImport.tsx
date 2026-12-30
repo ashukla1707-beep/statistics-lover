@@ -4,7 +4,7 @@ import { saveManagedQuestion, type AssessmentQuestionType } from './questionBank
 import '../../styles/bulk-latex-import.css'
 
 type ImportType=AssessmentQuestionType|'true_false'
-type Parsed={number:number;prompt:string;options:string[];type:AssessmentQuestionType;answer:string|null;explanation:string;confidence:'review'|'ready';images:string[]}
+type Parsed={number:number;prompt:string;options:string[];type:AssessmentQuestionType;answer:string|null;explanation:string;confidence:'review'|'ready';images:string[];requiresMarkedAnswer?:boolean}
 type Command={args:string[];index:number}
 type Group={value:string;end:number}
 
@@ -50,9 +50,88 @@ function extractImages(text:string):{text:string;images:string[]}{
  const cleaned=text.replace(pattern,(_whole,url)=>{const safe=String(url).trim();if(/^https:\/\//i.test(safe)||/^data:image\/(?:png|jpeg|webp);base64,/i.test(safe))images.push(safe);return ''})
  return{text:cleaned.trim(),images}
 }
+function parseExamClassPaper(input:string,fallback:ImportType):Parsed[]{
+ const source=stripComments(input)
+ const questionPattern=/\\question\b(?:\s*\[[^\]]*\])?\s*/gi
+ const questionMatches:RegExpExecArray[]=[]
+ let questionMatch:RegExpExecArray|null
+ while((questionMatch=questionPattern.exec(source)))questionMatches.push(questionMatch)
+
+ return questionMatches.map((question,index)=>{
+  const bodyLimit=questionMatches[index+1]?.index??source.length
+  let promptStart=question.index+question[0].length
+  while(/\s/.test(source[promptStart]??''))promptStart++
+
+  const possibleChoices=source.indexOf('\\begin{choices}',promptStart)
+  const choicesStart=possibleChoices>=0&&possibleChoices<bodyLimit?possibleChoices:-1
+  let promptRaw=''
+  let afterPrompt=promptStart
+
+  if(source[promptStart]==='{'){
+   const group=readGroup(source,promptStart)
+   if(group){
+    promptRaw=group.value
+    afterPrompt=group.end
+   }else{
+    promptRaw=source.slice(promptStart,choicesStart>=0?choicesStart:bodyLimit)
+    afterPrompt=choicesStart>=0?choicesStart:bodyLimit
+   }
+  }else{
+   const promptEnd=choicesStart>=0?choicesStart:bodyLimit
+   promptRaw=source.slice(promptStart,promptEnd)
+    .replace(/\\end\{(?:questions|document)\}\s*$/i,'')
+   afterPrompt=promptEnd
+  }
+
+  let options:Array<{text:string;correct:boolean}>=[]
+  const opening=source.indexOf('\\begin{choices}',afterPrompt)
+  if(opening>=0&&opening<bodyLimit){
+   const blockStart=opening+'\\begin{choices}'.length
+   const blockEnd=source.indexOf('\\end{choices}',blockStart)
+   if(blockEnd>=0&&blockEnd<bodyLimit){
+    const block=source.slice(blockStart,blockEnd)
+    const choicePattern=/\\(correctchoice|choice)\b/gi
+    const choiceMatches=[...block.matchAll(choicePattern)]
+    options=choiceMatches.map((choice,choiceIndex)=>{
+     const valueStart=choice.index+choice[0].length
+     const valueEnd=choiceMatches[choiceIndex+1]?.index??block.length
+     const group=readGroup(block,valueStart)
+     const text=group&&group.end<=valueEnd
+      ? group.value.trim()
+      : block.slice(valueStart,valueEnd).trim()
+     return{text,correct:choice[1].toLowerCase()==='correctchoice'}
+    }).filter(option=>option.text.length>0)
+   }
+  }
+
+  const extracted=extractImages(promptRaw)
+  const correct=options.map((option,optionIndex)=>option.correct?String.fromCharCode(65+optionIndex):'').filter(Boolean)
+  const type:AssessmentQuestionType=options.length
+   ? correct.length>1?'multiple_choice':'single_choice'
+   : normalizeType(undefined,fallback)
+  const normalizedOptions=options.length
+   ? options.map(option=>option.text)
+   : fallback==='true_false'?['True','False']:[]
+  const prompt=extracted.text
+
+  return{
+   number:index+1,
+   prompt,
+   options:normalizedOptions,
+   type,
+   answer:correct.length?correct.join(','):null,
+   explanation:'',
+   images:extracted.images,
+   confidence:prompt.trim().length>10?'ready':'review',
+   requiresMarkedAnswer:options.length>0,
+  }
+ }).filter(question=>question.prompt.trim().length>0)
+}
+
 export function parsePaper(input:string,fallback:ImportType):Parsed[]{
  const source=stripComments(input)
  const questions=commands(source,'Question').filter(item=>item.args.length>=2)
+ if(!questions.length)return parseExamClassPaper(source,fallback)
  const answerMap=new Map<number,string>(),explanationMap=new Map<number,string>()
  for(const name of ['AnswerKey','Answer'])for(const item of commands(source,name)){
   if(item.args.length>=2&&/^\d+$/.test(item.args[0].trim()))answerMap.set(Number(item.args[0]),item.args[1].trim())
@@ -91,7 +170,7 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
  const [selectedType,setSelectedType]=useState<ImportType>('single_choice')
  const parsed=useMemo(()=>parsePaper(source,selectedType),[source,selectedType])
  const unsupported=useMemo(()=>unsupportedFeatures(source),[source])
- const invalid=parsed.filter(question=>(question.type==='single_choice'||question.type==='multiple_choice')&&(question.options.length<2||question.options.some(option=>!option.trim()))||(question.type==='numeric'&&question.answer!==null&&!Number.isFinite(Number(question.answer))))
+ const invalid=parsed.filter(question=>(question.type==='single_choice'||question.type==='multiple_choice')&&(question.options.length<2||question.options.some(option=>!option.trim()))||(question.type==='numeric'&&question.answer!==null&&!Number.isFinite(Number(question.answer)))||(question.requiresMarkedAnswer&&!question.answer))
  async function saveAll(){
   if(!parsed.length||invalid.length||busy)return
   setBusy(true);setMessage('')
@@ -116,7 +195,7 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
   finally{setBusy(false)}
  }
  return <section className="bulk-latex-import admin-panel">
-  <div className="admin-panel-heading"><div><span className="eyebrow">Question paper import</span><h2>Bulk LaTeX Import</h2><p>Import mixed question types, options, answer keys, explanations and linked graph images. Subject selection is optional.</p></div><button className="button button-small" type="button" onClick={()=>setOpen(value=>!value)}>{open?'Close':'Open importer'}</button></div>
+  <div className="admin-panel-heading"><div><span className="eyebrow">Question paper import</span><h2>Bulk LaTeX Import</h2><p>Import the numbered Statistics Lover format or standard exam-class questions, with options, answer keys, explanations and linked graph images. Subject selection is optional.</p></div><button className="button button-small" type="button" onClick={()=>setOpen(value=>!value)}>{open?'Close':'Open importer'}</button></div>
   {open&&<>
    <label className="form-field"><span>Default question type (used only when a question has no type marker)</span><select value={selectedType} onChange={event=>setSelectedType(event.target.value as ImportType)}><option value="single_choice">MCQ (single correct)</option><option value="multiple_choice">Multiple correct</option><option value="numeric">Numerical answer</option><option value="short_text">Descriptive</option><option value="true_false">True / False</option></select></label>
    <label className="form-field"><span>Complete LaTeX source</span><textarea rows={16} value={source} onChange={event=>setSource(event.target.value)} placeholder={'\\Question{1}{mcq}{Find $x^2$.}\n\\Option{A}{1}\n\\Option{B}{2}\n\\AnswerKey{1}{B}\n\\Explanation{1}{Because...}'} /></label>
@@ -124,12 +203,12 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
    {unsupported.length>0&&<div className="admin-alert admin-alert-error"><strong>Unsupported graph code detected:</strong> {unsupported.join(', ')}. Convert each graph to a PNG/JPG/WebP image and reference it with <code>\\QuestionImage&#123;https://...&#125;</code>. Raw TikZ/PGFPlots is not executed in the browser.</div>}
    {parsed.map(question=><article className="bulk-import-question" key={question.number}>
     <div className="question-tags"><span>Q{question.number}</span><span>{question.type.replaceAll('_',' ')}</span><span>{question.confidence==='review'?'Needs review':'Detected'}</span></div>
-    <MathContent content={question.prompt}/>
+    <MathContent content={question.prompt} fitDisplayMath/>
     {question.images.map((url,index)=><img className="bulk-import-image" key={index} src={url} alt={'Question '+question.number+' figure '+(index+1)} loading="lazy"/>)}
-    {question.options.map((option,index)=><p key={index}>{String.fromCharCode(65+index)}. <MathContent content={option}/></p>)}
-    {question.answer&&<small>Answer key: {question.answer}</small>}{question.explanation&&<small>Explanation: <MathContent content={question.explanation}/></small>}
+    {question.options.map((option,index)=><p key={index}>{String.fromCharCode(65+index)}. <MathContent content={option} fitDisplayMath/></p>)}
+    {question.answer&&<small>Answer key: {question.answer}</small>}{question.explanation&&<small>Explanation: <MathContent content={question.explanation} fitDisplayMath/></small>}
    </article>)}
-   {invalid.length>0&&<p role="alert">Choice questions need at least two non-empty options. Numerical answer keys must be numeric. Missing answer keys remain blank for review.</p>}
+   {invalid.length>0&&<p role="alert">Choice questions need at least two non-empty options. Standard exam-class questions need a correctchoice marker. Numerical answer keys must be numeric. Missing custom answer keys remain blank for review.</p>}
    <div className="admin-form-actions"><button className="button button-small" type="button" disabled={!parsed.length||invalid.length>0||unsupported.length>0||busy} onClick={()=>void saveAll()}>{busy?'Saving…':'Save '+parsed.length+' as drafts'}</button></div>
    {message&&<p role="status">{message}</p>}
   </>}

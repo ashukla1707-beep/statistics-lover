@@ -13,7 +13,7 @@
 .test-question-choice .math-content-text,
 .test-selected-questions .math-content-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .test-question-choice .math-content-inline,
-.test-selected-questions .math-content-inline{max-width:100%;overflow-x:auto;overflow-y:hidden}
+.test-selected-questions .math-content-inline{max-width:100%;overflow:clip}
 
 /* Give question previews the full editor width on desktop as well as mobile.
    Narrow side-by-side columns make inline formula-heavy questions unreadable. */
@@ -28,8 +28,13 @@
 .test-question-choice .math-content-display-fit,
 .test-selected-questions .math-content-display-fit{max-width:100%}
 .test-question-choice .math-content-inline,
-.test-selected-questions .math-content-inline{display:inline-block;max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:middle}
+.test-selected-questions .math-content-inline{display:inline-block;max-width:100%;overflow:clip;vertical-align:middle}
 @media(max-width:620px){
  .test-selected-questions article{grid-template-columns:minmax(0,1fr)}
  .test-selected-questions article>div:first-child{grid-column:1}
 }
+
+
+/* Inline KaTeX previews must not expose tiny horizontal scrollbars under every symbol. */
+.test-question-choice .math-content-inline,
+.test-selected-questions .math-content-inline{overflow:clip}

@@ -2437,3 +2437,22 @@ Use the latest READY Preview URL above (application code is from validated HEAD 
   - URL: https://statistics-lover-445jndy4h-statistics-lover.vercel.app
 - Manual Android/mobile browser verification is still required. Have the owner test on the exact Vercel URL above (not the old workers.dev address) and confirm whether both bank and selected-question cards now fit. Check an equation-heavy prompt and a long plain-text prompt.
 - PR #96 remains draft/open/unmerged. No change to `develop`, Production Vercel or Production Supabase.
+
+---
+
+## FOLLOW-UP — QUESTION PREVIEW READABILITY ON WIDE/DESKTOP LAYOUT (2026-12-30)
+
+### Owner feedback after first mobile overflow fix
+- Owner tested again and supplied a desktop-site screenshot plus a phone screenshot.
+- The first CSS fix prevented the long AQI question from extending beyond the phone card, but the desktop-site screenshot showed the question builder still used two narrow side-by-side columns. The question bank's formula-heavy cards were compressed and inline formulas visually crowded/overlapped. The selected-question prompt shared a row with marks/negative/remove controls, making its content area too narrow.
+- This is a Test Builder presentation issue, not a change to LaTeX import format or stored question text.
+
+### Second UI refinement
+- On `fix/phase-2-math-rendering-import`, `src/styles/test-builder.css` now:
+  - Uses one full-width column for the selected-questions and question-bank sections on desktop as well as mobile.
+  - Gives selected question prompt its own full-width row; marks, negative marks and remove controls are placed below the prompt instead of squeezing its content beside controls.
+  - Increases question-bank card padding and readable prompt line spacing/font size.
+  - Keeps long inline KaTeX formulas contained in their preview region.
+- No changes to app logic, question text/data, import format, database, or Production. Existing hardening branch changes remain untouched.
+- Fix commit: `f567a9a93fff6245fab5ef2bf47e873b833f8741`.
+- Next: verify GitHub Quality and Vercel Preview for this exact commit; owner must retest both desktop-site and mobile views using the new Preview URL. Do not merge PR #96 until the owner confirms.

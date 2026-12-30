@@ -64,6 +64,7 @@ export function LiveClassroomPage() {
   const [microphoneEnabled, setMicrophoneEnabled] = useState(true)
   const [cameraEnabled, setCameraEnabled] = useState(true)
   const [screenShareEnabled, setScreenShareEnabled] = useState(false)
+  const [featuredScreenShare, setFeaturedScreenShare] = useState<string | null>(null)
   const [recordingStatus, setRecordingStatus] = useState<RecordingRunState | null>(null)
   const [recordingMessage, setRecordingMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -122,6 +123,9 @@ export function LiveClassroomPage() {
   const updateParticipants = useCallback((activeRoom: Room) => {
     setParticipants([activeRoom.localParticipant, ...activeRoom.remoteParticipants.values()])
     setScreenShareEnabled(Boolean(activeRoom.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.track))
+    const activeShare = [activeRoom.localParticipant, ...activeRoom.remoteParticipants.values()]
+      .find((participant) => participant.getTrackPublication(Track.Source.ScreenShare)?.track)
+    setFeaturedScreenShare(activeShare?.identity ?? null)
   }, [])
 
   async function joinClassroom() {
@@ -158,6 +162,7 @@ export function LiveClassroomPage() {
         if (recordingStartTimerRef.current !== null) window.clearTimeout(recordingStartTimerRef.current)
         recordingStartTimerRef.current = null
         setScreenShareEnabled(false)
+        setFeaturedScreenShare(null)
       })
 
       await nextRoom.connect(access.serverUrl, access.participantToken)
@@ -168,6 +173,7 @@ export function LiveClassroomPage() {
       setMicrophoneEnabled(true)
       setCameraEnabled(true)
       setScreenShareEnabled(false)
+      setFeaturedScreenShare(null)
 
       if (access.canManageRecording && access.scheduledAt) {
         const startAt = Date.parse(access.scheduledAt)
@@ -234,6 +240,7 @@ export function LiveClassroomPage() {
     setRoom(null)
     setParticipants([])
     setScreenShareEnabled(false)
+    setFeaturedScreenShare(null)
   }
 
   useEffect(() => () => {
@@ -306,11 +313,36 @@ export function LiveClassroomPage() {
               </div>
               <p>Scheduled end: {formatTime(classState?.endsAt)}</p>
             </div>
-            <div className="live-classroom-grid">
+            {participants.some((participant) => participant.getTrackPublication(Track.Source.ScreenShare)?.track) && (
+              <div className="live-classroom-screen-picker" aria-label="Choose classroom view">
+                {participants.filter((participant) => participant.getTrackPublication(Track.Source.ScreenShare)?.track).map((participant) => (
+                  <button
+                    className={`button button-secondary live-classroom-screen-select${featuredScreenShare === participant.identity ? ' is-selected' : ''}`}
+                    type="button"
+                    key={participant.identity}
+                    onClick={() => setFeaturedScreenShare(participant.identity)}
+                    aria-pressed={featuredScreenShare === participant.identity}
+                  >
+                    View {participant.name || 'teacher'}’s shared screen
+                  </button>
+                ))}
+                <button className="button button-secondary live-classroom-screen-select" type="button" onClick={() => setFeaturedScreenShare(null)} aria-pressed={featuredScreenShare === null}>
+                  Show everyone
+                </button>
+              </div>
+            )}
+            <div className={`live-classroom-grid${featuredScreenShare ? ' has-featured-screen' : ''}`}>
               {participants.map((participant) => (
                 <Fragment key={participant.identity}>
-                  <VideoTile participant={participant} local={participant.identity === room.localParticipant.identity} />
-                  {participant.getTrackPublication(Track.Source.ScreenShare)?.track && (
+                  {participant.getTrackPublication(Track.Source.ScreenShare)?.track && featuredScreenShare === participant.identity && (
+                    <div className="live-classroom-featured-screen">
+                      <VideoTile participant={participant} local={participant.identity === room.localParticipant.identity} screenShare />
+                    </div>
+                  )}
+                  <div className={featuredScreenShare === participant.identity ? 'live-classroom-featured-presenter' : ''}>
+                    <VideoTile participant={participant} local={participant.identity === room.localParticipant.identity} />
+                  </div>
+                  {participant.getTrackPublication(Track.Source.ScreenShare)?.track && !featuredScreenShare && (
                     <VideoTile participant={participant} local={participant.identity === room.localParticipant.identity} screenShare />
                   )}
                 </Fragment>

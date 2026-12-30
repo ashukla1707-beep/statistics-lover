@@ -124,14 +124,14 @@ function validateTestInput(input:{
   if(input.durationMinutes!==null&&(!Number.isInteger(input.durationMinutes)||input.durationMinutes<1))throw new Error('Test duration must be a positive whole number.')
   if(!Number.isInteger(input.maxAttempts)||input.maxAttempts<1||input.maxAttempts>100)throw new Error('Maximum attempts must be between 1 and 100.')
   if(!input.sections.length&&input.status==='published')throw new Error('Published tests require at least one section.')
+  const usedQuestionIds=new Set<string>()
   input.sections.forEach((section,sectionIndex)=>{
     if(input.scope==='subject'&&!section.subjectId)throw new Error(`Choose a subject for section ${sectionIndex+1}.`)
     if(section.title.trim().length<1||section.title.trim().length>180)throw new Error(`Section ${sectionIndex+1} needs a valid title.`)
     if(section.durationMinutes!==null&&(!Number.isInteger(section.durationMinutes)||section.durationMinutes<1))throw new Error(`Section ${sectionIndex+1} duration must be a positive whole number.`)
-    const used=new Set<string>()
     section.questions.forEach((q,questionIndex)=>{
       if((q.questionId===null)===(q.testOnlyQuestion===null))throw new Error(`Question ${questionIndex+1} in section ${sectionIndex+1} must have exactly one source.`)
-      if(q.questionId){if(used.has(q.questionId))throw new Error('The same Question Bank question cannot be added twice to one section.');used.add(q.questionId)}
+      if(q.questionId){if(usedQuestionIds.has(q.questionId))throw new Error('The same Question Bank question can only be used once in an entire test.');usedQuestionIds.add(q.questionId)}
       if(!Number.isFinite(q.marks)||q.marks<=0||!Number.isFinite(q.negativeMarks)||q.negativeMarks<0||q.negativeMarks>q.marks)throw new Error(`Check marks and negative marks for question ${questionIndex+1} in section ${sectionIndex+1}.`)
       const extra=q.testOnlyQuestion
       if(!extra)return

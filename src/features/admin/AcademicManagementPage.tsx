@@ -3,7 +3,6 @@ import { useAuth } from '../auth'
 import {
   createManagedBatch,
   createManagedCourse,
-  deleteManagedBatch,
   deleteManagedCourse,
   listManagedBatches,
   listManagedCourses,
@@ -331,22 +330,6 @@ export function AcademicManagementPage() {
     }
   }
 
-  async function removeBatch(batch: ManagedBatch) {
-    if (!canDelete || !selectedCourse || !window.confirm(`Delete batch “${batch.title}”? This only works when no enrollment depends on it.`)) return
-
-    setSaving(true)
-    setPageError(null)
-    try {
-      await deleteManagedBatch(batch.id)
-      setBatches(await listManagedBatches(selectedCourse.id))
-      setBatchForm(null)
-      setNotice('Batch deleted.')
-    } catch (error) {
-      setPageError(errorMessage(error))
-    } finally {
-      setSaving(false)
-    }
-  }
 
   return (
     <section className="admin-page">
@@ -545,17 +528,10 @@ export function AcademicManagementPage() {
                     <div className="admin-form-actions">
                       <button className="button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save batch'}</button>
                       {batchForm.id && canDelete && (
-                        <button
-                          className="admin-danger-button"
-                          type="button"
-                          disabled={saving}
-                          onClick={() => {
-                            const batch = batches.find((item) => item.id === batchForm.id)
-                            if (batch) void removeBatch(batch)
-                          }}
-                        >
-                          Delete batch
-                        </button>
+                        <p className="admin-form-hint">
+                          Permanent batch deletion is temporarily unavailable while the dependency-safe
+                          archive and deletion workflow is being completed. Archived batches can be reviewed here.
+                        </p>
                       )}
                     </div>
                   </form>

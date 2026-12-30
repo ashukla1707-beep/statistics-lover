@@ -177,6 +177,7 @@ export function LiveClassroomPage() {
             })
             .finally(() => { recordingStartTimerRef.current = null })
         }, delay)
+      }
     } catch (cause) {
       roomRef.current?.disconnect()
       roomRef.current = null

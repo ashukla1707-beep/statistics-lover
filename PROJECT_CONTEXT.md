@@ -2719,7 +2719,7 @@ Owner's explicit desired lifecycle:
 
 ### Scope, branch and release boundary
 - Active feature branch: `feature/integrated-live-classroom-attendance`.
-- Latest recording-feature implementation head: `dd3ccb0b288639fb4d93ec154ac7e875e35cf25a` (includes the migration idempotency fix). Latest branch head after documentation updates: `7ecb11cd865f409c0aceeb77e1904288c8b8dfce`.
+- Recording-feature implementation baseline: `dd3ccb0b288639fb4d93ec154ac7e875e35cf25a` (includes the migration idempotency fix). Later commits update documentation/handoff only; check the live PR head for the current branch SHA.
 - PR #99: https://github.com/ashukla1707-beep/statistics-lover/pull/99
   - Title: `feat: integrated live classroom with scheduled automatic attendance`.
   - Base: `develop`; head: `feature/integrated-live-classroom-attendance`.

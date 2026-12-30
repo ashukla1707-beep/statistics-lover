@@ -405,6 +405,17 @@ Deno.serve(async (req: Request) => {
       if (recording.status !== "ready" || !recording.file_path) {
         return json({ error: "Only a completed MP4 can be deleted from temporary storage." }, 409);
       }
+      const { data: savedWatchSource, error: watchSourceError } = await admin
+        .from("lecture_delivery_sources")
+        .select("provider,provider_reference")
+        .eq("lecture_id", recording.lecture_id)
+        .eq("action_kind", "watch")
+        .maybeSingle();
+      if (watchSourceError) throw watchSourceError;
+      if (savedWatchSource?.provider !== "google_drive"
+        || !savedWatchSource.provider_reference.startsWith("https://drive.google.com/file/d/")) {
+        return json({ error: "Save the Google Drive recording link for this lecture before deleting its temporary MP4." }, 409);
+      }
       if (recording.temporary_deleted_at) {
         return json({ state: "deleted", recordingId: recording.id });
       }

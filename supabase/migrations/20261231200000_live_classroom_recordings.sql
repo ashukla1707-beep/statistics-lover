@@ -41,7 +41,6 @@ create table public.live_classroom_recordings (
   constraint live_classroom_recording_path_check
     check (
       playlist_path like object_prefix || '/%'
-      and playlist_path like 'lecture-recordings-placeholder' = false
     )
 );
 

@@ -435,7 +435,7 @@ export function LecturePlayerPage() {
     )
   }
 
-  if (requiresDesktopSite) {
+  if (requiresDesktopSite && state.action.provider === 'google_drive') {
     return (
       <main className="lecture-player-page">
         <div className="lecture-player-shell lecture-player-shell-error">

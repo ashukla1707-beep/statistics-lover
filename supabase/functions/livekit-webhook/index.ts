@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { HeadObjectCommand, S3Client } from "npm:@aws-sdk/client-s3@3";
 
 const encoder = new TextEncoder();
 
@@ -76,6 +77,12 @@ Deno.serve(async (req: Request) => {
         status?: string | number;
         details?: string;
         backupStorageUsed?: boolean;
+        fileResults?: Array<{
+          filename?: string;
+          duration?: string | number;
+          size?: string | number;
+          location?: string;
+        }>;
         segmentResults?: Array<{
           playlistName?: string;
           duration?: string | number;
@@ -97,6 +104,7 @@ Deno.serve(async (req: Request) => {
       if (!egress?.egressId || !egress.roomName) {
         return new Response("Malformed LiveKit egress event", { status: 400 });
       }
+      const fileResult = egress.fileResults?.[0];
       const segment = egress.segmentResults?.[0];
       const asNumber = (value: string | number | undefined) => {
         if (value === undefined || value === null) return null;
@@ -109,8 +117,8 @@ Deno.serve(async (req: Request) => {
         target_room_name: egress.roomName,
         target_egress_id: egress.egressId,
         target_egress_status: String(egress.status ?? ""),
-        target_duration_ns: asNumber(segment?.duration),
-        target_size_bytes: asNumber(segment?.size),
+        target_duration_ns: asNumber(fileResult?.duration ?? segment?.duration),
+        target_size_bytes: asNumber(fileResult?.size ?? segment?.size),
         target_segment_count: asNumber(segment?.segmentCount),
         target_details: egress.details ?? "",
         target_backup_storage_used: egress.backupStorageUsed === true,
@@ -123,7 +131,7 @@ Deno.serve(async (req: Request) => {
       if (event.event === "egress_ended" && ["EGRESS_COMPLETE", "3"].includes(String(egress.status)) && egress.backupStorageUsed !== true) {
         const { data: recording, error: lookupError } = await admin
           .from("live_classroom_recordings")
-          .select("id,bucket_id,object_prefix,playlist_path")
+          .select("id,file_path")
           .eq("egress_id", egress.egressId)
           .maybeSingle();
         if (lookupError) {
@@ -131,51 +139,47 @@ Deno.serve(async (req: Request) => {
           return new Response("Could not locate completed recording", { status: 500 });
         }
         if (recording) {
-          let playable = false;
-          let verificationMessage = "LiveKit finished but the HLS playlist or segment was not available in private Storage.";
-          for (let attempt = 0; attempt < 6 && !playable; attempt += 1) {
-            const { data: playlistBlob, error: playlistError } = await admin.storage
-              .from(recording.bucket_id)
-              .download(recording.playlist_path);
-            if (!playlistError && playlistBlob) {
-              const playlistText = await playlistBlob.text();
-              if (playlistText.startsWith("#EXTM3U")) {
-                const firstSegment = playlistText.split(/\r?\n/).map((line) => line.trim()).find((line) => line && !line.startsWith("#"));
-                if (firstSegment) {
-                  const segmentPath = firstSegment.startsWith(`${recording.object_prefix}/`)
-                    ? firstSegment
-                    : `${recording.object_prefix}/${firstSegment.replace(/^\.\//, "")}`;
-                  if (segmentPath.startsWith(`${recording.object_prefix}/`) && !segmentPath.includes("..")) {
-                    const { data: segmentBlob, error: segmentError } = await admin.storage
-                      .from(recording.bucket_id)
-                      .download(segmentPath);
-                    if (!segmentError && segmentBlob && segmentBlob.size > 0) playable = true;
-                    else verificationMessage = segmentError?.message ?? verificationMessage;
-                  }
-                } else {
-                  verificationMessage = "The completed HLS playlist contains no media segments.";
-                }
-              } else {
-                verificationMessage = "LiveKit uploaded an invalid HLS playlist.";
+          let available = false;
+          let verificationMessage = "LiveKit finished but the MP4 file was not found in temporary R2 storage.";
+          const endpoint = Deno.env.get("R2_ENDPOINT")?.trim().replace(/\/$/, "");
+          const accessKeyId = Deno.env.get("R2_ACCESS_KEY_ID")?.trim();
+          const secretAccessKey = Deno.env.get("R2_SECRET_ACCESS_KEY")?.trim();
+          const bucket = Deno.env.get("R2_BUCKET_NAME")?.trim();
+
+          if (!recording.file_path || !endpoint || !accessKeyId || !secretAccessKey || !bucket) {
+            verificationMessage = "The completed MP4 could not be verified because R2 storage configuration is incomplete.";
+          } else {
+            const r2 = new S3Client({
+              region: "auto",
+              endpoint,
+              forcePathStyle: true,
+              credentials: { accessKeyId, secretAccessKey },
+            });
+            for (let attempt = 0; attempt < 6 && !available; attempt += 1) {
+              try {
+                const head = await r2.send(new HeadObjectCommand({ Bucket: bucket, Key: recording.file_path }));
+                available = typeof head.ContentLength === "number" && head.ContentLength > 0;
+                if (!available) verificationMessage = "The MP4 object exists but is empty.";
+              } catch (cause) {
+                verificationMessage = cause instanceof Error ? cause.message : "R2 could not verify the completed MP4.";
               }
-            } else {
-              verificationMessage = playlistError?.message ?? verificationMessage;
+              if (!available && attempt < 5) await new Promise((resolve) => setTimeout(resolve, 1500));
             }
-            if (!playable && attempt < 5) await new Promise((resolve) => setTimeout(resolve, 1500));
           }
 
           const { error: verificationUpdateError } = await admin
             .from("live_classroom_recordings")
             .update({
-              status: playable ? "ready" : "failed",
-              failure_reason: playable ? null : verificationMessage.slice(0, 500),
+              status: available ? "ready" : "failed",
+              file_size_bytes: fileResult?.size ? asNumber(fileResult.size) : null,
+              failure_reason: available ? null : verificationMessage.slice(0, 500),
               updated_at: new Date().toISOString(),
             })
             .eq("id", recording.id)
             .eq("status", "processing");
           if (verificationUpdateError) {
             console.error("livekit-webhook recording finalization failed", verificationUpdateError.message);
-            return new Response("Could not finalize private recording", { status: 500 });
+            return new Response("Could not finalize MP4 recording", { status: 500 });
           }
         }
       }

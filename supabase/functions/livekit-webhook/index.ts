@@ -14,7 +14,10 @@ function toBase64(value: ArrayBuffer) {
 }
 
 async function verifyLiveKitWebhook(rawBody: string, authorization: string, apiKey: string, apiSecret: string): Promise<{ valid: boolean; reason: string }> {
-  const match = /^Bearer\s+([^.]+)\.([^.]+)\.([^.]+)$/i.exec(authorization);
+  // LiveKit sends the signed JWT directly in Authorization (no Bearer prefix).
+  // Accept an optional Bearer prefix for compatibility with manual probes.
+  const token = authorization.trim().replace(/^Bearer\s+/i, "");
+  const match = /^([^.]+)\.([^.]+)\.([^.]+)$/.exec(token);
   if (!match) return { valid: false, reason: "authorization_format" };
   const [, encodedHeader, encodedPayload, encodedSignature] = match;
   let header: Record<string, unknown>;
@@ -54,11 +57,10 @@ Deno.serve(async (req: Request) => {
 
     const rawBody = await req.text();
     const authorization = req.headers.get("authorization") ?? "";
-    const tokenPart = authorization.replace(/^Bearer\\s+/i, "");
-    const authorizationShape = { present: authorization.length > 0, scheme: authorization.split(/\\s+/, 1)[0] || "missing", tokenLength: tokenPart.length, dotCount: (tokenPart.match(/\\./g) ?? []).length, contentType: req.headers.get("content-type") ?? "missing" };
     const verification = await verifyLiveKitWebhook(rawBody, authorization, apiKey, apiSecret);
     if (!verification.valid) {
-      console.warn("livekit-webhook verification rejected", { reason: verification.reason, authorizationShape });
+      // Never log authorization headers, JWTs, or token fragments.
+      console.warn("livekit-webhook verification rejected", { reason: verification.reason });
       return new Response("Invalid LiveKit webhook signature", { status: 401 });
     }
 

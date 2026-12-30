@@ -196,10 +196,15 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
   }, [])
 
   useEffect(() => {
-    if (!selectedLecture || !['live', 'hybrid'].includes(selectedLecture.deliveryMode)) return
-    const timer = window.setInterval(() => { void refreshClassroomRecordings() }, 15_000)
+    const targetLectureId = selectedLecture?.id
+    if (!targetLectureId || !selectedLecture || !['live', 'hybrid'].includes(selectedLecture.deliveryMode)) return
+    const timer = window.setInterval(() => {
+      void listManagedLiveClassroomRecordings(targetLectureId)
+        .then(setClassroomRecordings)
+        .catch((cause) => setError(errorMessage(cause)))
+    }, 15_000)
     return () => window.clearInterval(timer)
-  }, [selectedLecture?.id])
+  }, [selectedLecture?.id, selectedLecture?.deliveryMode])
 
   async function saveSource(actionKind: DeliveryActionKind, form: SourceForm) {
     if (!selectedLecture) return

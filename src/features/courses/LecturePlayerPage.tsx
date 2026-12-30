@@ -486,9 +486,6 @@ export function LecturePlayerPage() {
                 ref={videoRef}
                 onLoadedMetadata={() => void startAutomaticAttendance()}
                 onPlay={() => void startAutomaticAttendance()}
-                onPause={() => void sendAttendanceHeartbeat(false)}
-                onSeeking={() => void sendAttendanceHeartbeat(false)}
-                onEnded={() => void sendAttendanceHeartbeat(true)}
                 src={state.action.actionUrl}
                 title={`${state.lecture.title} recording`}
                 controls

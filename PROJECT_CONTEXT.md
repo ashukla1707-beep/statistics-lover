@@ -2489,3 +2489,50 @@ Use the latest READY Preview URL above (application code is from validated HEAD 
 - Next decision: ask/await the owner's explicit merge approval separately. Until then, keep `develop`, Production Vercel and Production Supabase untouched.
 - Phase 2 manual Preview acceptance for the reported rendering, Test Builder layout, and explanation-limit issues is complete. Do not confuse this with full platform release readiness or mark unrelated roadmap phases complete.
 - Deletion of the six Development tests and their 22 attempts remains deferred, as previously requested.
+
+---
+
+## FOLLOW-UP — SECTION-SPECIFIC QUESTION FILTERS AND TEST-WIDE QUESTION UNIQUENESS (2026-12-30)
+
+### Owner request
+- While building a multi-section test, question-bank filters were global to the whole test builder. Owner requested independent filters for Section 1, Section 2, etc.
+- Owner also requested that once a Question Bank question is selected anywhere in the test, it must not be selectable/repeated in any other section.
+
+### Implemented on Phase 2 branch
+- Branch: `fix/phase-2-math-rendering-import`.
+- Current code commit: `86d272d554711cc8b8cbfda832a306c6bca44b2b`.
+- `SectionDraft` now owns its own UI-only filter state (not persisted as test data):
+  - Question course,
+  - Question batch,
+  - Question library/subject,
+  - Question module,
+  - Question lecture,
+  - Question type,
+  - Question source (all/original/PYQ),
+  - PYQ year when PYQ is selected.
+- Removed the old single, global set of question filters from the top of the builder. The same filter controls now render inside each section.
+- Filter options cascade independently within each section: course narrows batches, batch narrows subjects, subject narrows modules, module narrows lectures. Changing a parent filter resets dependent filters.
+- PYQ test mode defaults the first section to PYQ-only; additional sections inherit that source mode. Each section can change its own source/year afterward.
+- The section picker derives a set of all Question Bank IDs already selected in any section. These records are hidden from every section's Question Bank picker, including the section in which they are already selected.
+- `addQuestion` contains an additional state-level duplicate guard in case a stale click races with a section update.
+- `testBuilderService.validateTestInput` now tracks Question Bank IDs across the entire test, not just within a section, and rejects any duplicate across sections before the save RPC. Test-only questions remain separate entries and are not treated as Question Bank records.
+- If filters return no available questions, the section picker explains that questions already selected in another section are hidden.
+- Existing test sections loaded for editing receive default UI filters; filters are independent while editing, and are not persisted as part of the assessment data model.
+
+### Validation and preview
+- GitHub Quality run `52704777493`, run 926, completed **success**:
+  - Supabase migration-version check,
+  - TypeScript,
+  - SVG/Vitest test suite,
+  - ESLint,
+  - Production build.
+- READY Vercel Preview deployment: `dpl_CrLsSXWHNCcthPMZocoqPvQwSrdS`.
+- Exact source commit: `86d272d554711cc8b8cbfda832a306c6bca44b2b`.
+- Preview URL: https://statistics-lover-933rztlbz-statistics-lover.vercel.app.
+- Manual verification still required: set one filter in Section 1 and a different filter in Section 2; verify they do not affect each other; add one question in Section 1 and confirm it disappears from the pickers in all other sections; remove it and confirm it becomes available again; try editing/saving a test with a duplicate and confirm save validation rejects it.
+
+### Safety
+- No Supabase or production database changes were made for this Test Builder feature.
+- No Production Vercel deployment, `main` or `develop` update occurred.
+- Existing assessment hardening code remains inherited unchanged from the stable base.
+- PR #96 remains draft/open/unmerged pending owner testing and explicit merge approval.

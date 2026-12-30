@@ -279,6 +279,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
   }
 
   const canJoin = selectedLecture?.deliveryMode === 'live' || selectedLecture?.deliveryMode === 'hybrid'
+  const hasInternalLiveClassroom = canJoin && Boolean(selectedLecture?.scheduledAt && selectedLecture.durationMinutes && selectedLecture.durationMinutes >= 10)
   const canWatch = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid'
 
   const availabilityFields = (form: SourceForm, setForm: (value: SourceForm) => void) => (
@@ -342,7 +343,14 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
               <section className={`admin-panel delivery-source-card ${canJoin ? '' : 'is-disabled'}`}>
                 <div className="admin-panel-heading compact"><div><span>Live adapter</span><h2>Join live class</h2></div></div>
                 {!canJoin && <p className="admin-empty">Change this lecture to Live or Hybrid before attaching a live-class source.</p>}
-                {canJoin && (
+                {hasInternalLiveClassroom && (
+                  <div className="delivery-security-note">
+                    <strong>Statistics Lover Live Classroom is enabled.</strong>
+                    <p>This lecture has a scheduled start time and duration, so students join the built-in LiveKit classroom. No Google Meet or external join link is required.</p>
+                    {canDelete && joinForm.url && <button className="admin-danger-button" type="button" disabled={saving} onClick={() => void removeSource('join')}>Remove old external join link</button>}
+                  </div>
+                )}
+                {canJoin && !hasInternalLiveClassroom && (
                   <div className="admin-form delivery-source-form">
                     <label className="form-field"><span>Provider</span><select value={joinForm.provider} onChange={(event) => setJoinForm((current) => ({ ...current, provider: event.target.value as DeliveryProvider }))}><option value="google_meet">Google Meet</option><option value="external">External provider</option></select></label>
                     <label className="form-field"><span>Protected HTTPS link</span><input type="url" inputMode="url" placeholder="https://meet.google.com/..." value={joinForm.url} onChange={(event) => setJoinForm((current) => ({ ...current, url: event.target.value }))} /></label>

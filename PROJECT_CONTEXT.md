@@ -2456,3 +2456,19 @@ Use the latest READY Preview URL above (application code is from validated HEAD 
 - No changes to app logic, question text/data, import format, database, or Production. Existing hardening branch changes remain untouched.
 - Fix commit: `f567a9a93fff6245fab5ef2bf47e873b833f8741`.
 - Next: verify GitHub Quality and Vercel Preview for this exact commit; owner must retest both desktop-site and mobile views using the new Preview URL. Do not merge PR #96 until the owner confirms.
+
+---
+
+## FOLLOW-UP — REMOVE GREY INLINE-MATH SCROLLBAR ARTIFACTS (2026-12-30)
+
+- Owner supplied another screenshot after the full-width Test Builder layout refinement. The selected question and question-bank cards were now fitting, but small grey horizontal lines appeared beneath individual inline math fragments (for example, subscripts and fractions).
+- Root cause: the Test Builder override set `overflow-x: auto; overflow-y: hidden` on every `.math-content-inline`. Browser rendered a tiny horizontal scrollbar for each inline KaTeX fragment, which looked like a grey underline under mathematical symbols.
+- Fixed on `fix/phase-2-math-rendering-import` in `src/styles/test-builder.css`:
+  - Removed auto-scrollbar behavior from inline math elements.
+  - Set `overflow: clip` for inline KaTeX previews, preventing scrollbar artifacts while retaining the constrained card layout.
+  - Did not change display-math scrolling, Question Bank data, importer logic or assessment hardening.
+- Fix commit: `2f48b0bc64ad2b15b63c2e55f15b64a761e8e6c6`.
+- Latest preview is being generated from this exact commit: deployment `dpl_HuZWXZJWHV18vC7yqds6d1qS5BH2`; URL https://statistics-lover-3nld6iktg-statistics-lover.vercel.app. Verify it reaches READY before asking the owner to retest.
+- GitHub Quality run `52701768867` (run 919) was in progress at handoff.
+- Owner should retest inline symbols/fractions on both mobile and desktop using the latest Preview. Also confirm long expressions remain readable; overflow clipping may clip a single inline formula if it is wider than the card.
+- PR #96 remains draft/unmerged. No `develop`, Production Vercel, Production Supabase or shared database changes were made for this CSS-only fix.

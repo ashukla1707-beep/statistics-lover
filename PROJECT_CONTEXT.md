@@ -2320,12 +2320,12 @@ Target project is Statistics Lover Dev, Supabase project ID `wjsudutyvsssfhrdqvb
 - Active user-testing branch: `fix/phase-2-math-rendering-import`.
 - Base is the stable `develop` commit `c6e0d35006cf2610dd640459aa6c0cb016089395`; comparison confirms the branch is ahead of this base and not behind it.
 - Draft PR: [#96 — fix: complete Phase 2 math rendering and LaTeX import](https://github.com/ashukla1707-beep/statistics-lover/pull/96).
-- Phase 2 code-validation HEAD: `72e6d9d9172fedb508ce1176e4414a3f9c4c3e79` (all Quality checks passed). The subsequent project-context-only commit moved the current branch HEAD to `bc08c9bb5a8a93af6cabfa5c5e73d706471440ac`; no application code changed after the passing code-validation HEAD.
+- Phase 2 application-code validation HEAD: `72e6d9d9172fedb508ce1176e4414a3f9c4c3e79` (all Quality checks passed). Subsequent commits `bc08c9b` and `73950ee` only updated `PROJECT_CONTEXT.md`; no application code changed after the passing code-validation HEAD. `73950ee40f7068d5358c594af623fc75caaf5e2e` is the latest fully verified branch/Preview checkpoint before this context-only handoff update.
 - Latest completed code Quality run: `52684121510`, run 910, completed **success**. Typecheck, Vitest suite, lint and build all passed.
-- Documentation-only HEAD `bc08c9b` triggered Quality run `52686637797` (run 911); it was still in progress at handoff. No application code changed in that documentation-only commit.
-- Latest READY Vercel Preview deployment: `dpl_9eeBYPhiV5BLotFRxt7Y7Gj29PNF`, built from the exact latest branch HEAD above.
-  - URL for the code-validation HEAD: https://statistics-lover-oqn5p79qc-statistics-lover.vercel.app
-  - Latest exact-HEAD Preview after the documentation commit: deployment `dpl_5YXUPkqfmzFCafkoAm4HFeBhugi6`, READY, commit `bc08c9bb5a8a93af6cabfa5c5e73d706471440ac`, URL https://statistics-lover-ngw2tv9eo-statistics-lover.vercel.app.
+- Documentation-only HEAD `bc08c9b` triggered Quality run `52686637797` (run 911), which completed **success**. The next documentation-only sync commit `73950ee` triggered run `52686736321` (run 912); typecheck passed and the Vitest suite was running at the latest check. No application code changed in either documentation-only commit.
+- Latest READY Vercel Preview at this checkpoint: deployment `dpl_32sXtjxidXWSe2TYTCZWrM8fmPj3`, built from branch checkpoint `73950ee40f7068d5358c594af623fc75caaf5e2e`.
+  - URL: https://statistics-lover-qlm2tiga7-statistics-lover.vercel.app.
+  - Earlier exact-HEAD documentation checkpoint `bc08c9b` also had a READY Preview: `dpl_5YXUPkqfmzFCafkoAm4HFeBhugi6`, URL https://statistics-lover-ngw2tv9eo-statistics-lover.vercel.app.
   - This is a Preview deployment only. No Production deployment was made.
 - Keep PR #96 draft/unmerged until the owner finishes the manual tests and approves the merge. Do not merge into `develop` automatically.
 
@@ -2387,7 +2387,7 @@ Target project is Statistics Lover Dev, Supabase project ID `wjsudutyvsssfhrdqvb
 - Production database remains untouched.
 
 ### Owner's remaining manual testing checklist
-Use the exact Preview built from HEAD `72e6d9d` above. The owner has said the prior Phase 2 version behaved well; the current test branch additionally includes the 100,000-character limit and is the one to verify now.
+Use the latest READY Preview URL above (application code is from validated HEAD `72e6d9d`; later commits in this checkpoint were documentation-only). The owner has said the prior Phase 2 version behaved well; the current test branch additionally includes the 100,000-character limit and is the one to verify now.
 
 1. Bulk importer:
    - Import the existing Statistics Lover numbered format only.

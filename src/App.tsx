@@ -40,6 +40,7 @@ const StudentTestsPage=lazy(()=>import('./features/courses/StudentTestsPage').th
 const StudentPerformancePage=lazy(()=>import('./features/courses/StudentPerformancePage').then((module)=>({default:module.StudentPerformancePage})))
 const StudentTestAttemptPage=lazy(()=>import('./features/courses/StudentTestAttemptPage').then((module)=>({default:module.StudentTestAttemptPage})))
 const LecturePlayerPage=lazy(()=>import('./features/courses/LecturePlayerPage').then((module)=>({default:module.LecturePlayerPage})))
+const LiveClassroomPage=lazy(()=>import('./features/courses/LiveClassroomPage').then((module)=>({default:module.LiveClassroomPage})))
 const DashboardPage=lazy(()=>import('./features/dashboard/DashboardPage').then((module)=>({default:module.DashboardPage})))
 const StorePage=lazy(()=>import('./features/commerce/StorePage').then((module)=>({default:module.StorePage})))
 const MyOrdersPage=lazy(()=>import('./features/commerce/MyOrdersPage').then((module)=>({default:module.MyOrdersPage})))
@@ -248,6 +249,19 @@ export default function App() {
             suspendedFallback={<Navigate to="/account-suspended" replace />}
           >
             <LecturePlayerPage />
+          </RequireAuth>
+        }
+      />
+
+      <Route
+        path="learn/:batchId/live/:lectureId"
+        element={
+          <RequireAuth
+            loadingFallback={<div className="lecture-player-loading">Preparing live classroom…</div>}
+            anonymousFallback={<Navigate to="/login" replace />}
+            suspendedFallback={<Navigate to="/account-suspended" replace />}
+          >
+            <LiveClassroomPage />
           </RequireAuth>
         }
       />

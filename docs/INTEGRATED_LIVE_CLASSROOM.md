@@ -67,7 +67,7 @@ The relevant Supabase Development Edge Functions are:
 ## Screen sharing and automatic MP4 recording
 
 - Assigned teachers and administrators see the **Share screen** control in the in-app classroom. LiveKit room-composite recording captures the classroom layout, including camera and shared-screen content.
-- When an authorized teacher/admin joins, the browser schedules Egress to start at the lecture's scheduled start. If they join after the scheduled start, it starts immediately.
+- When an authorized teacher/admin joins, the browser schedules Egress to start at the lecture's scheduled start. If they join after the scheduled start, it starts immediately. The client retries the server-side start request if the request reaches the function slightly before the scheduled timestamp (for example, because of browser timer precision or clock skew), and keeps retrying while the authorized staff member remains connected and the lecture is still in progress.
 - LiveKit Egress creates one MP4 file, `class-recording.mp4`, in a private Cloudflare R2 bucket. R2 is temporary staging only; Statistics Lover does not automatically connect to Google Drive.
 - At the scheduled end, the classroom asks Egress to stop before disconnecting. Room-composite Egress is also tied to room lifecycle and stops when the room ends.
 - `egress_ended` moves the database row to `processing`. The webhook checks the expected R2 object with `HeadObject`; only a non-empty MP4 becomes `ready`.
@@ -94,7 +94,7 @@ LiveKit and the S3 SDK use the R2 region `auto`; do not create a public bucket o
 3. Create or edit a published/scheduled live lecture with a future start time and duration.
 4. Verify a row appears in `live_classroom_sessions` with `join_opens_at = scheduled_at - 15 minutes`.
 5. Join as an assigned teacher and student from separate browser sessions. Verify screen sharing, microphone audio and the visible recording notice.
-6. At the scheduled start, verify a `live_classroom_recordings` row and LiveKit Egress `egress_started` event. Confirm the single MP4 is created in the private R2 bucket.
+6. At the scheduled start, verify a `live_classroom_recordings` row and LiveKit Egress `egress_started` event. If the first request is answered with `waiting`, verify the client retries until the server accepts the start. Confirm the single MP4 is created in the private R2 bucket.
 7. At scheduled end, verify Egress stops; `egress_ended` arrives; R2 `HeadObject` confirms a non-empty MP4; the row becomes `ready` and remains a private draft.
 8. As assigned staff, download the MP4 through the signed link and verify the file plays. Upload it manually to Google Drive, paste the Drive link into **Watch recording**, save it, and verify the enrolled-student action appears only after lecture/enrollment release rules pass.
 9. Delete the temporary R2 object from the staff panel and verify the database deletion timestamp is set while the Google Drive delivery link remains available to eligible students.

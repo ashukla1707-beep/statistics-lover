@@ -25,15 +25,17 @@ function VideoTile({ participant, local, screenShare = false }: { participant: P
     : participant.getTrackPublication(Track.Source.Microphone)?.track
 
   useEffect(() => {
-    if (!video || !videoRef.current) return
-    video.attach(videoRef.current)
-    return () => { video.detach(videoRef.current!) }
+    const element = videoRef.current
+    if (!video || !element) return
+    video.attach(element)
+    return () => { video.detach(element) }
   }, [video])
 
   useEffect(() => {
-    if (!audio || !audioRef.current) return
-    audio.attach(audioRef.current)
-    return () => { audio.detach(audioRef.current!) }
+    const element = audioRef.current
+    if (!audio || !element) return
+    audio.attach(element)
+    return () => { audio.detach(element) }
   }, [audio])
 
   return (

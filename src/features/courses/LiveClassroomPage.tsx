@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import {
   Participant,
@@ -8,6 +8,7 @@ import {
 } from 'livekit-client'
 import { BackLink } from '../../components/ui/BackLink'
 import { getLiveClassroomState, type LiveClassroomState } from './liveClassroomService'
+import { startLiveClassroomRecording, type RecordingRunState } from './liveClassroomRecordingService'
 import '../../styles/live-classroom.css'
 
 function formatTime(value?: string) {
@@ -15,11 +16,11 @@ function formatTime(value?: string) {
   return new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-function VideoTile({ participant, local }: { participant: Participant; local: boolean }) {
+function VideoTile({ participant, local, screenShare = false }: { participant: Participant; local: boolean; screenShare?: boolean }) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
-  const video = participant.getTrackPublication(Track.Source.Camera)?.track
-  const audio = participant.getTrackPublication(Track.Source.Microphone)?.track
+  const video = participant.getTrackPublication(screenShare ? Track.Source.ScreenShare : Track.Source.Camera)?.track
+  const audio = screenShare ? undefined : participant.getTrackPublication(Track.Source.Microphone)?.track
 
   useEffect(() => {
     if (!video || !videoRef.current) return
@@ -34,17 +35,17 @@ function VideoTile({ participant, local }: { participant: Participant; local: bo
   }, [audio])
 
   return (
-    <article className="live-classroom-tile">
+    <article className={`live-classroom-tile${screenShare ? ' live-classroom-tile-screen' : ''}`}>
       <div className="live-classroom-video">
         {video ? (
-          <video ref={videoRef} autoPlay playsInline muted={local} />
+          <video ref={videoRef} autoPlay playsInline muted={local || screenShare} />
         ) : (
           <div className="live-classroom-avatar">{(participant.name || participant.identity).slice(0, 1).toUpperCase()}</div>
         )}
         <audio ref={audioRef} autoPlay />
       </div>
       <div className="live-classroom-participant-name">
-        {participant.name || (local ? 'You' : 'Participant')}{local ? ' · You' : ''}
+        {screenShare ? 'Screen shared by ' : ''}{participant.name || (local ? 'You' : 'Participant')}{local ? ' · You' : ''}
       </div>
     </article>
   )
@@ -58,8 +59,12 @@ export function LiveClassroomPage() {
   const [busy, setBusy] = useState(false)
   const [microphoneEnabled, setMicrophoneEnabled] = useState(true)
   const [cameraEnabled, setCameraEnabled] = useState(true)
+  const [screenShareEnabled, setScreenShareEnabled] = useState(false)
+  const [recordingStatus, setRecordingStatus] = useState<RecordingRunState | null>(null)
+  const [recordingMessage, setRecordingMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const roomRef = useRef<Room | null>(null)
+  const recordingStartTimerRef = useRef<number | null>(null)
 
   const refreshState = useCallback(async () => {
     if (!lectureId) return
@@ -130,12 +135,16 @@ export function LiveClassroomPage() {
       nextRoom.on(RoomEvent.TrackUnsubscribed, () => updateParticipants(nextRoom))
       nextRoom.on(RoomEvent.LocalTrackPublished, () => updateParticipants(nextRoom))
       nextRoom.on(RoomEvent.LocalTrackUnpublished, () => updateParticipants(nextRoom))
+      nextRoom.on(RoomEvent.TrackPublished, () => updateParticipants(nextRoom))
       nextRoom.on(RoomEvent.TrackMuted, () => updateParticipants(nextRoom))
       nextRoom.on(RoomEvent.TrackUnmuted, () => updateParticipants(nextRoom))
       nextRoom.on(RoomEvent.Disconnected, () => {
         setRoom(null)
         roomRef.current = null
         setParticipants([])
+        if (recordingStartTimerRef.current !== null) window.clearTimeout(recordingStartTimerRef.current)
+        recordingStartTimerRef.current = null
+        setScreenShareEnabled(false)
       })
 
       await nextRoom.connect(access.serverUrl, access.participantToken)
@@ -145,6 +154,29 @@ export function LiveClassroomPage() {
       updateParticipants(nextRoom)
       setMicrophoneEnabled(true)
       setCameraEnabled(true)
+      setScreenShareEnabled(false)
+
+      if (access.canManageRecording && access.scheduledAt) {
+        const startAt = Date.parse(access.scheduledAt)
+        const delay = Math.max(0, startAt - Date.now())
+        setRecordingStatus(delay > 0 ? 'waiting' : 'starting')
+        setRecordingMessage(delay > 0
+          ? 'Class recording will start automatically at the scheduled lecture time.'
+          : 'Starting private class recording…')
+        recordingStartTimerRef.current = window.setTimeout(() => {
+          void startLiveClassroomRecording(lectureId)
+            .then((result) => {
+              setRecordingStatus(result.state)
+              setRecordingMessage(result.message ?? (result.state === 'recording'
+                ? 'Class recording is running. It will remain private until you publish it.'
+                : null))
+            })
+            .catch((cause) => {
+              setRecordingStatus('failed')
+              setRecordingMessage(cause instanceof Error ? cause.message : 'The class recording could not be started.')
+            })
+            .finally(() => { recordingStartTimerRef.current = null })
+        }, delay)
     } catch (cause) {
       roomRef.current?.disconnect()
       roomRef.current = null
@@ -169,14 +201,29 @@ export function LiveClassroomPage() {
     setCameraEnabled(next)
   }
 
+  async function toggleScreenShare() {
+    if (!room) return
+    try {
+      const next = !screenShareEnabled
+      await room.localParticipant.setScreenShareEnabled(next)
+      setScreenShareEnabled(next)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Screen sharing could not be started.')
+    }
+  }
+
   function leaveClassroom() {
+    if (recordingStartTimerRef.current !== null) window.clearTimeout(recordingStartTimerRef.current)
+    recordingStartTimerRef.current = null
     roomRef.current?.disconnect()
     roomRef.current = null
     setRoom(null)
     setParticipants([])
+    setScreenShareEnabled(false)
   }
 
   useEffect(() => () => {
+    if (recordingStartTimerRef.current !== null) window.clearTimeout(recordingStartTimerRef.current)
     roomRef.current?.disconnect()
     roomRef.current = null
   }, [])
@@ -191,7 +238,7 @@ export function LiveClassroomPage() {
         <header className="live-classroom-heading">
           <span className="eyebrow">Statistics Lover Live Classroom</span>
           <h1>{classState?.lectureTitle || 'Live class'}</h1>
-          <p>Class access follows the published lecture timetable. Attendance is recorded automatically when you connect.</p>
+          <p>Class access follows the published lecture timetable. Attendance is recorded automatically when you connect. Assigned teachers can share their screen; class recordings stay private until reviewed and published.</p>
         </header>
 
         {!room && (
@@ -234,12 +281,19 @@ export function LiveClassroomPage() {
         {room && (
           <section className="live-classroom-call">
             <div className="live-classroom-call-top">
-              <div><span className="live-classroom-status live-classroom-status-open">Live</span><p>Participants: {participants.length}</p></div>
+              <div><span className="live-classroom-status live-classroom-status-open">Live</span><p>Participants: {participants.length}</p>
+                {recordingStatus && <p className={`live-classroom-recording-status is-${recordingStatus}`}>{recordingStatus === 'recording' ? '● Recording · private draft' : recordingMessage || recordingStatus}</p>}
+              </div>
               <p>Scheduled end: {formatTime(classState?.endsAt)}</p>
             </div>
             <div className="live-classroom-grid">
               {participants.map((participant) => (
-                <VideoTile key={participant.identity} participant={participant} local={participant.identity === room.localParticipant.identity} />
+                <Fragment key={participant.identity}>
+                  <VideoTile participant={participant} local={participant.identity === room.localParticipant.identity} />
+                  {participant.getTrackPublication(Track.Source.ScreenShare)?.track && (
+                    <VideoTile participant={participant} local={participant.identity === room.localParticipant.identity} screenShare />
+                  )}
+                </Fragment>
               ))}
             </div>
             <div className="live-classroom-controls">
@@ -248,6 +302,9 @@ export function LiveClassroomPage() {
               </button>
               <button className="button button-secondary" type="button" onClick={() => void toggleCamera()}>
                 {cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+              </button>
+              <button className="button button-secondary" type="button" onClick={() => void toggleScreenShare()}>
+                {screenShareEnabled ? 'Stop sharing screen' : 'Share screen'}
               </button>
               <button className="button live-classroom-leave" type="button" onClick={leaveClassroom}>Leave classroom</button>
             </div>

@@ -2556,3 +2556,46 @@ Use the latest READY Preview URL above (application code is from validated HEAD 
 - PR #96 remains draft/open/unmerged. Owner acceptance of the Preview is not merge approval; wait for a separate explicit instruction before merging.
 - No change to `develop`, Production Vercel, Production Supabase, or Development database contents for this feature.
 - Previously deferred deletion of six Development tests and associated 22 student attempts remains deferred.
+
+---
+
+## FOLLOW-UP — SAFE TEST DELETE / ARCHIVE FLOW AND RETENTION FINDINGS (2026-12-30)
+
+### Owner request and UI behavior
+- Owner reported that clicking Delete on tests with student attempts returned a foreign-key error for `assessment_attempts.schedule_id` referencing `assessment_test_schedules`.
+- Owner approved an improved Delete flow that explains why permanent deletion is blocked and offers Archive instead.
+- Implemented on `fix/phase-2-math-rendering-import`:
+  - `getManagedTestAttemptCount(testId)` loads that test's schedule IDs and counts all attempts across them, regardless of attempt status/type.
+  - If attempts exist and the test is not archived, Delete now asks the owner whether to archive instead; accepting sets `assessment_tests.status='archived'`, refreshes the test list and reports that attempt history remains preserved.
+  - If the test is already archived and still has attempts, Delete explains that the test is already archived and that student history remains retained.
+  - If there are no attempts, Delete asks for confirmation before permanently removing the test and its linked schedules/sections.
+  - If a new attempt appears between the preflight count and deletion, the database FK error is caught and the Archive fallback is offered.
+  - Archive does not delete schedules, attempts, answer rows or historical question snapshots. Existing schedules no longer surface as available student tests because the student schedule discovery query requires the test status to be published.
+- Code commits: `919729f3692ef0c3dd1952812a95bca53c9dbf92` (attempt-count/archive service) and `cc80949b9e3d16afca6af49ab21f7d00ed1d5bef` (Delete UI); lint correction: `b6cdcc63eeaf95a9e2ee6849c8370c4e696a65b9`.
+- Current implementation branch head at handoff: `b6cdcc63eeaf95a9e2ee6849c8370c4e696a65b9`.
+- Vercel Preview deployment for that code: `dpl_HRPjbprv1eWCk7qo7bVQWAjKZuwY`, URL https://statistics-lover-c9lprkrmk-statistics-lover.vercel.app (verify READY before owner testing).
+- Latest GitHub Quality run `52710533145` (run 931) was in progress after the regex lint correction. First run `52710316579` passed typecheck and all tests, but lint caught one unnecessary escape in the new error matcher; that regex has been corrected and the latest CI rerun is authoritative.
+- PR #96 remains draft/open/unmerged; no merge approval has been given.
+
+### Current Development database evidence
+- Project: `wjsudutyvsssfhrdqvbr` (Statistics Lover Dev), queried 2026-12-30:
+  - 7 assessment tests,
+  - 6 schedules,
+  - 24 attempts total (11 practice attempts, 13 scheduled/original attempts).
+- Existing Development test `Pr` is already archived and still has 6 attempts. This demonstrates that archive status preserves student history rather than deleting it.
+- Foreign-key behavior verified from the live catalog:
+  - `assessment_tests` -> `assessment_test_schedules`: schedule `test_id` cascades on test deletion.
+  - `assessment_test_schedules` -> `assessment_attempts`: attempt `schedule_id` is `ON DELETE RESTRICT`; a schedule cannot be deleted while any attempt references it.
+  - Schedule enrollment links cascade from schedule deletion.
+  - Attempt question snapshots cascade from attempt deletion, so deleting attempts would also erase dependent snapshots/answers.
+- Supabase database search found no `cron.job` table/`pg_cron` installation and no assessment/test/schedule/course-completion cleanup function. No application cleanup/scheduled-job file was present in the current repository tree.
+
+### Existing retention behavior — important distinction
+- **Course completion does not automatically delete tests, schedules or ordinary scheduled attempts.** There is no current post-course-completion purge or fixed retention countdown. Archived tests remain stored until a separately authorised/manual cleanup occurs.
+- Closed/past schedules also remain stored; their close time governs availability, not record deletion.
+- Existing practice-attempt policy is a narrow exception:
+  - Trigger `assessment_attempts_keep_latest_two_practice` runs only on insertion of a new `is_practice=true` attempt and retains the two newest practice attempts for each student/schedule.
+  - It does not remove `is_practice=false` scheduled/original attempts.
+  - Migration `0046_prune_old_practice_attempts.sql` was a one-time cleanup of older practice attempts; it is not a course-completion cleanup job.
+- Do not configure automatic removal merely from course completion without an explicit retention interval and data-retention approval. Any future policy should also exclude in-progress attempts and preserve results/history for the agreed period.
+- No Supabase schema/data update was made for this UI change. Production Supabase and Production Vercel remain untouched.

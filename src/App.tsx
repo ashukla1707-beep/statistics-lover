@@ -41,6 +41,7 @@ const StudentPerformancePage=lazy(()=>import('./features/courses/StudentPerforma
 const StudentTestAttemptPage=lazy(()=>import('./features/courses/StudentTestAttemptPage').then((module)=>({default:module.StudentTestAttemptPage})))
 const LecturePlayerPage=lazy(()=>import('./features/courses/LecturePlayerPage').then((module)=>({default:module.LecturePlayerPage})))
 const LiveClassroomPage=lazy(()=>import('./features/courses/LiveClassroomPage').then((module)=>({default:module.LiveClassroomPage})))
+const RecordingPlayerPage=lazy(()=>import('./features/courses/RecordingPlayerPage').then((module)=>({default:module.RecordingPlayerPage})))
 const DashboardPage=lazy(()=>import('./features/dashboard/DashboardPage').then((module)=>({default:module.DashboardPage})))
 const StorePage=lazy(()=>import('./features/commerce/StorePage').then((module)=>({default:module.StorePage})))
 const MyOrdersPage=lazy(()=>import('./features/commerce/MyOrdersPage').then((module)=>({default:module.MyOrdersPage})))
@@ -262,6 +263,18 @@ export default function App() {
             suspendedFallback={<Navigate to="/account-suspended" replace />}
           >
             <LiveClassroomPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="recording/:recordingId"
+        element={
+          <RequireAuth
+            loadingFallback={<div className="lecture-player-loading">Loading class recording…</div>}
+            anonymousFallback={<Navigate to="/login" replace />}
+            suspendedFallback={<Navigate to="/account-suspended" replace />}
+          >
+            <RecordingPlayerPage />
           </RequireAuth>
         }
       />

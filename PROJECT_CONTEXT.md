@@ -2772,3 +2772,39 @@ Development archive scheduler is active:
 - The Quality workflow for the latest commit was still queued at handoff; do not call the latest CI green until that run completes.
 - \`Batch Deletion 1\` ends on 2026-12-30 and will auto-archive after the end of that date (00:00 Asia/Kolkata on 2026-12-31). Test before that cutoff.
 - PR #97 remains draft and unmerged. Production Supabase and Production deployment were not changed.
+
+
+### Pre-archive free-enrollment browser acceptance — 2026-12-30 (latest handoff)
+
+- The owner reports completing the student-side browser flow on the latest Vercel Preview: opened the test batch as a student, enrolled for free, uploaded the batch content, and opened the enrolled batch/content. Archive behavior is intentionally left for the midnight check.
+- Independently verified in Development Supabase:
+  - Test batch: **Batch Deletion 1**, ID \`e9db0855-3859-4836-91f0-4d8ab38a302f\`.
+  - Batch remains \`active\` as of the latest pre-midnight query; \`ends_on = 2026-12-30\`.
+  - Offer retains \`list_price_minor = 100\` (₹1.00) and has \`sale_price_minor = 0\` (₹0.00); offer remains active until batch archive.
+  - Student free order \`SL-202612-0000053\` is \`paid\` at \`total_minor = 0\`, provider \`manual\` (no gateway).
+  - Zero-value ledger entry is \`verified\`, event \`free-enrollment:<order-id>\`, amount ₹0.
+  - Zero-value receipt \`SLR-202612-0000013\` exists, total ₹0.
+  - Active enrollment exists for the student in this batch. The owner reports content was uploaded and opened successfully.
+- Two earlier pending ₹1 Razorpay orders created during the failed paid-checkout attempts are cancelled. No corresponding captured Razorpay payment rows exist; do not retry paid checkout from the unregistered Preview origin.
+- Razorpay's warning email explicitly says the feature-branch Cloudflare \`workers.dev\` domain is not registered with this merchant account. The CORS correction (Development Edge Function \`razorpay-checkout\` v24) remains in place, but that only fixes browser-origin handling; it does **not** register the merchant domain with Razorpay. Paid checkout from Preview remains blocked until the appropriate domain is registered/configured in Razorpay.
+- Zero-value order support is in Development: migration \`20261230161856_free_batch_order_auto_enrollment\` makes zero-total orders finalize server-side in one transaction, creating the verified zero-value ledger row, receipt and enrollment; Store page shows **Enroll for free** and never launches Razorpay for a zero-priced offer. Student order history labels it **Free enrollment**.
+- Current Vercel Preview for the current branch head \`8305fb436523f4add5ce6d90fe5e4c4dc6190631\` is READY:
+  \`https://statistics-lover-5rn9e1duo-statistics-lover.vercel.app\`.
+  The free-enrollment UI code is included; the deploy has been fetched and the StorePage JavaScript bundle was confirmed to contain **Enroll for free**, **Free enrollment**, and **No payment required**.
+- GitHub Quality run \`52790929974\` for branch head \`8305fb4...\` was still queued at the time of this handoff. Do not mark the latest branch CI green until a completed successful run is confirmed. Earlier lifecycle implementation CI run \`52731485925\` passed on commit \`41db72a...\`.
+- PR #97 remains **draft/open/unmerged**. Current head at handoff: \`8305fb436523f4add5ce6d90fe5e4c4dc6190631\`. Do not merge or deploy to Production without separate explicit approval.
+- Production Supabase and Production deployment remain untouched.
+
+#### Midnight archive acceptance — next task (not yet performed)
+
+- Batch \`Batch Deletion 1\` is active through the full date \`2026-12-30\`. Automatic archive should run at **00:00 Asia/Kolkata on 2026-12-31** (cron \`30 18 * * *\` UTC) because the predicate is \`ends_on < (now() at time zone 'Asia/Kolkata')::date\`.
+- After midnight, verify in Development:
+  1. Cron job \`statistics-lover-archive-expired-batches\` ran successfully and batch status is archived.
+  2. Batch disappears from student discovery/store/course lists.
+  3. Student access to batch pages, uploaded content, lectures/resources and tests is denied, including direct links and new test/practice attempt creation.
+  4. Admin can still see the archived batch and its historical records/content.
+  5. The student's free enrollment/order/receipt/history remains stored as history, but archived-batch authorization blocks learning access.
+  6. Reusable Question Bank questions, options, answer keys, explanations, visuals and origin metadata remain unaffected.
+- Do not delete the batch during this check. Do not alter Production.
+- Timing note to verify: the student's enrollment \`access_ends_at\` was stored as \`2026-12-31 00:00:00+00\` (05:30 IST), later than the 00:00 IST archive run. The archived-batch access guard must take precedence from midnight; explicitly test this. If any endpoint still grants student access between midnight and 05:30 IST, fix the timestamp calculation/authorization before closing the lifecycle feature.
+- Once archive acceptance is complete, record the results here and then move to the next feature. Do not mark archive behavior accepted before the checks above pass.

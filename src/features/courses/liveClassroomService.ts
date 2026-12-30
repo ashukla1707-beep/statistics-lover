@@ -12,6 +12,7 @@ export type LiveClassroomState = {
   serverUrl?: string
   participantToken?: string
   participantName?: string
+  canManageRecording?: boolean
   error?: string
 }
 

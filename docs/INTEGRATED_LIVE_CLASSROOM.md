@@ -1,6 +1,6 @@
 # Integrated Live Classroom
 
-Statistics Lover owns the lecture schedule, student authorization, classroom entry and attendance calculation. LiveKit supplies realtime audio/video transport. Google Meet, Google Drive automation and Apps Script are not part of this classroom path.
+Statistics Lover owns the lecture schedule, student authorization, classroom entry and attendance calculation. LiveKit supplies realtime audio/video transport and MP4 recording. LiveKit recordings are downloaded by staff from temporary Cloudflare R2 storage and then manually uploaded to Google Drive; there is no Google OAuth or automatic Drive transfer.
 
 ## Automatic session lifecycle
 
@@ -62,31 +62,30 @@ The relevant Supabase Development Edge Functions are:
 - `livekit-token` — validates a Supabase user bearer token, verifies enrollment/staff authorization and issues a scoped room token. It also exposes whether a recording is in progress so all room participants can see the recording notice.
 - `livekit-webhook` — validates LiveKit's signed webhook JWT and payload checksum. It handles both participant attendance events and Egress lifecycle events.
 - `livekit-recording` — teacher/admin-only Egress start/stop and draft publish/unpublish controls. The function authenticates the user itself; gateway JWT verification is disabled only because the function performs that check.
-- `lecture-recording-playback` — validates the user, enrollment and publication state, then rewrites the HLS playlist with short-lived signed URLs for private segments.
+- `lecture-recording-playback` — legacy playback for any earlier HLS-format classroom recordings. New classroom recordings use the manual MP4-to-Drive workflow below.
 
-## Screen sharing and automatic recording
+## Screen sharing and automatic MP4 recording
 
-- Assigned teachers and administrators see the **Share screen** control in the in-app classroom. It uses LiveKit screen-share video and optional screen-share audio tracks. Students can see the shared screen alongside participant video.
-- When an authorized teacher/admin joins the class, the browser schedules Egress to start at the lecture's scheduled start. If the teacher joins after the scheduled start, it starts immediately.
-- LiveKit Egress uses a room-composite `grid` template and HLS output with six-second segments. The default LiveKit recording view includes camera and screen-share tracks.
-- Recordings are stored in the private `lecture-recordings` bucket. The S3 access keys are used only server-side by `livekit-recording`; never expose them in the browser, Vercel frontend variables or Git.
-- When the class reaches its scheduled end, the classroom asks Egress to stop before disconnecting. Room-composite Egress is also tied to the room lifecycle and stops when the room ends.
-- `egress_ended` moves the row to `processing`. The webhook verifies that the HLS playlist and at least one media segment are readable in private Storage before the row becomes `ready`; otherwise it is marked `failed`.
-- Every new recording starts as a **private draft**. A teacher/admin can preview it in **Live & Recorded Access** under the selected lecture, then publish it for enrolled students. It can be unpublished later.
-- The student learning page shows **Watch class recording** only after a recording is ready and published. Playback checks enrollment and batch/content status and signs each HLS object temporarily; raw bucket paths are never public.
+- Assigned teachers and administrators see the **Share screen** control in the in-app classroom. LiveKit room-composite recording captures the classroom layout, including camera and shared-screen content.
+- When an authorized teacher/admin joins, the browser schedules Egress to start at the lecture's scheduled start. If they join after the scheduled start, it starts immediately.
+- LiveKit Egress creates one MP4 file, `class-recording.mp4`, in a private Cloudflare R2 bucket. R2 is temporary staging only; Statistics Lover does not automatically connect to Google Drive.
+- At the scheduled end, the classroom asks Egress to stop before disconnecting. Room-composite Egress is also tied to room lifecycle and stops when the room ends.
+- `egress_ended` moves the database row to `processing`. The webhook checks the expected R2 object with `HeadObject`; only a non-empty MP4 becomes `ready`.
+- In **Live & Recorded Access**, assigned staff can download the MP4 through a short-lived signed URL. They upload it to Google Drive manually, paste the HTTPS Drive link into the existing **Watch recording** field, and choose **Save recording access**. Live-only lectures can use this recording-link field too.
+- Saving the Drive link uses the existing protected lecture-delivery flow. Students see the Watch recording action only after enrollment, lecture publication/release and availability checks pass. Google Drive's own sharing permissions must also permit the intended students to view the file.
+- After verifying that the Drive copy works and the link is saved in Statistics Lover, staff can explicitly delete the temporary R2 object. The database retains the recording metadata and deletion timestamp.
+- All R2 keys stay server-side. Never put them in Git, browser code or Vercel frontend variables.
 
-## Private recording storage setup — still required
+## Temporary R2 setup — still required
 
-The private bucket and database schema are provisioned in Development, but Egress cannot write recordings until the Supabase Storage S3 credentials have been generated and added to Development Edge Function Secrets.
+Create a private Cloudflare R2 bucket for temporary class recordings (for example, `statistics-lover-recordings-temp`). Create an R2 API token scoped to that bucket with object read/write permissions. Set these four secrets in Supabase **Development** → **Edge Functions** → **Secrets**:
 
-In Supabase Dashboard → **Storage → S3 Configuration**, generate an S3 access key pair and copy the endpoint and region shown there. Then add these four secrets under **Edge Functions → Secrets** in the Development project:
+- `R2_ENDPOINT` — `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` (use your actual Cloudflare account ID).
+- `R2_BUCKET_NAME` — the exact bucket name.
+- `R2_ACCESS_KEY_ID` — the R2 S3 access key ID.
+- `R2_SECRET_ACCESS_KEY` — the corresponding secret access key.
 
-- `SUPABASE_S3_ACCESS_KEY_ID`
-- `SUPABASE_S3_SECRET_ACCESS_KEY`
-- `SUPABASE_S3_ENDPOINT` — copy the exact Storage S3 endpoint from the dashboard.
-- `SUPABASE_S3_REGION` — copy the exact Storage S3 region from the dashboard.
-
-Do not send the access key or secret key in chat, commit them, or put them in browser/Vercel frontend configuration. Supabase S3 access keys are server credentials with broad bucket access and bypass Storage RLS.
+LiveKit and the S3 SDK use the R2 region `auto`; do not create a public bucket or use a public custom domain. Keep the API token private and do not paste it into chat or Git. A bucket lifecycle rule that expires temporary objects after a limited retention period (for example, 14 days) is recommended as a backstop for recordings that are never manually deleted.
 
 ## Test checklist
 
@@ -95,12 +94,12 @@ Do not send the access key or secret key in chat, commit them, or put them in br
 3. Create or edit a published/scheduled live lecture with a future start time and duration.
 4. Verify a row appears in `live_classroom_sessions` with `join_opens_at = scheduled_at - 15 minutes`.
 5. Join as an assigned teacher and student from separate browser sessions. Verify screen sharing, microphone audio and the visible recording notice.
-6. At the scheduled start, verify a `live_classroom_recordings` row and LiveKit Egress `egress_started` event. Confirm HLS segments are uploaded to the private bucket.
-7. At scheduled end, verify Egress stops; `egress_ended` arrives; the playlist and a media segment are verified; the row becomes `ready` and remains `draft`.
-8. As teacher/admin, preview the draft in **Live & Recorded Access**, then publish it. Verify an enrolled student sees **Watch class recording** and playback works; an un-enrolled student and an unpublished draft must be denied.
-9. Unpublish the recording and verify student access is denied again.
+6. At the scheduled start, verify a `live_classroom_recordings` row and LiveKit Egress `egress_started` event. Confirm the single MP4 is created in the private R2 bucket.
+7. At scheduled end, verify Egress stops; `egress_ended` arrives; R2 `HeadObject` confirms a non-empty MP4; the row becomes `ready` and remains a private draft.
+8. As assigned staff, download the MP4 through the signed link and verify the file plays. Upload it manually to Google Drive, paste the Drive link into **Watch recording**, save it, and verify the enrolled-student action appears only after lecture/enrollment release rules pass.
+9. Delete the temporary R2 object from the staff panel and verify the database deletion timestamp is set while the Google Drive delivery link remains available to eligible students.
 10. Separately verify automatic attendance finalization at the threshold and that manual overrides remain unchanged.
 
 ## Current rollout boundary
 
-The integrated classroom, recording database schema, private bucket, and four relevant Edge Functions are deployed to Supabase Development. The existing LiveKit Cloud project secrets and webhook are configured. **Supabase Storage S3 credentials are still required** before recording can start; the recording endpoint returns a setup-required response until those secrets exist. End-to-end Egress upload/playback has not yet been tested. Production is unchanged.
+The integrated classroom and recording schema are deployed to Supabase Development. The R2 MP4 migration has been applied; `livekit-recording` v2 and `livekit-webhook` v9 are deployed. **R2 bucket and four R2 Edge Function Secrets are still required** before the MP4 flow can start. No end-to-end R2 recording/download/Drive-link test has been completed. Production is unchanged.

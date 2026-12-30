@@ -2536,3 +2536,23 @@ Use the latest READY Preview URL above (application code is from validated HEAD 
 - No Production Vercel deployment, `main` or `develop` update occurred.
 - Existing assessment hardening code remains inherited unchanged from the stable base.
 - PR #96 remains draft/open/unmerged pending owner testing and explicit merge approval.
+
+---
+
+## OWNER ACCEPTANCE — SECTION-SPECIFIC TEST BUILDER FILTERS VERIFIED (2026-12-30)
+
+- Owner tested the latest Phase 2 Preview after the section-specific Question Bank filter and duplicate-prevention changes and confirmed: "Everything is working great."
+- Treat the following Test Builder behavior as owner-accepted in the Preview:
+  - Every section owns independent Question Bank filters for course, batch, question library/subject, module, lecture, question type, source and PYQ year.
+  - Changing one section's filters does not alter another section's filter selection.
+  - Selecting a Question Bank question in any section hides that question from every section's available picker.
+  - Removing a selected question makes it available in the pickers again.
+  - Save validation rejects duplicate Question Bank question IDs across different sections in the same test.
+  - Test-only questions remain supported separately.
+- Application code validated by GitHub Quality run `52704777493` (run 926), conclusion success: typecheck, tests, lint and build passed.
+- Code-validation commit: `86d272d554711cc8b8cbfda832a306c6bca44b2b`.
+- READY Preview for that application commit: https://statistics-lover-933rztlbz-statistics-lover.vercel.app.
+- Current branch later received documentation-only commits; no application code changed after the validated/accepted commit.
+- PR #96 remains draft/open/unmerged. Owner acceptance of the Preview is not merge approval; wait for a separate explicit instruction before merging.
+- No change to `develop`, Production Vercel, Production Supabase, or Development database contents for this feature.
+- Previously deferred deletion of six Development tests and associated 22 student attempts remains deferred.

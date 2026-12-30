@@ -127,6 +127,7 @@ Deno.serve(async (req: Request) => {
       joinOpensAt: session.join_opens_at,
       endsAt: session.ends_at,
       roomName: session.room_name,
+      canManageRecording: staffAllowed,
     };
     const now = Date.now();
     if (now < opensAt) {

@@ -287,6 +287,59 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (body.action === "stop") {
+      if (typeof body.lectureId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.lectureId)) {
+        return json({ error: "A valid lectureId is required." }, 400);
+      }
+      const { data: session, error: sessionError } = await admin
+        .from("live_classroom_sessions")
+        .select("id,lecture_id,room_name,scheduled_at")
+        .eq("lecture_id", body.lectureId)
+        .maybeSingle();
+      if (sessionError) throw sessionError;
+      if (!session) return json({ state: "ended", message: "No classroom session was found." });
+
+      const { moduleRow, subject } = await loadLectureScope(admin, session.lecture_id);
+      const allowed = await canManageLecture(admin, user.id, subject.batch_id, moduleRow.subject_id, session.scheduled_at);
+      if (!allowed) return json({ error: "Only the assigned teacher or an administrator can stop the recording." }, 403);
+
+      const { data: activeRecording, error: activeError } = await admin
+        .from("live_classroom_recordings")
+        .select("id,egress_id,status")
+        .eq("session_id", session.id)
+        .in("status", ["starting", "recording"])
+        .maybeSingle();
+      if (activeError) throw activeError;
+      if (!activeRecording?.egress_id) {
+        return json({ state: activeRecording?.status ?? "ended", recordingId: activeRecording?.id, message: "There is no active egress to stop." });
+      }
+
+      const livekitUrl = Deno.env.get("LIVEKIT_URL")?.trim();
+      const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY")?.trim();
+      const livekitApiSecret = Deno.env.get("LIVEKIT_API_SECRET")?.trim();
+      if (!livekitUrl || !livekitApiKey || !livekitApiSecret) {
+        throw new Error("LiveKit recording is not configured in this Development environment.");
+      }
+      const serverUrl = livekitUrl.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:").replace(/\/$/, "");
+      const authToken = await signServerToken(livekitApiKey, livekitApiSecret);
+      const stopResponse = await fetch(`${serverUrl}/twirp/livekit.Egress/StopEgress`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ egress_id: activeRecording.egress_id }),
+      });
+      const stopData = await stopResponse.json().catch(() => null) as { status?: string; egress_id?: string; msg?: string } | null;
+      if (!stopResponse.ok) {
+        const message = stopData?.msg || `LiveKit Egress stop returned HTTP ${stopResponse.status}.`;
+        return json({ error: message }, 502);
+      }
+      return json({
+        state: "processing",
+        recordingId: activeRecording.id,
+        egressId: activeRecording.egress_id,
+        message: "Recording is stopping. The private HLS upload will be verified before it can be published.",
+      });
+    }
+
     if (typeof body.recordingId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.recordingId)) {
       return json({ error: "A valid recordingId is required." }, 400);
     }

@@ -43,9 +43,12 @@ Deno.serve(async (req: Request) => {
     const bearer = /^Bearer\s+(\S+)$/i.exec(authorization);
     if (!bearer) return json({ error: "Authentication required" }, 401);
 
-    const verifier = createClient(supabaseUrl, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
-    const { data: authData, error: authError } = await verifier.auth.getUser(bearer[1]);
-    if (authError || !authData.user) return json({ error: "Your login session could not be verified. Sign in again." }, 401);
+    const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data: authData, error: authError } = await admin.auth.getUser(bearer[1]);
+    if (authError || !authData.user) {
+      console.error("livekit-token authentication failed", authError?.message ?? "No authenticated user");
+      return json({ error: "Your login session could not be verified. Sign in again." }, 401);
+    }
     const user = authData.user;
 
     const body = await req.json().catch(() => null) as { lectureId?: unknown; issueToken?: unknown } | null;
@@ -53,7 +56,6 @@ Deno.serve(async (req: Request) => {
       return json({ error: "A valid lectureId is required." }, 400);
     }
 
-    const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: session, error: sessionError } = await admin.from("live_classroom_sessions")
       .select("id,lecture_id,room_name,scheduled_at,duration_minutes,join_opens_at,ends_at,status")
       .eq("lecture_id", body.lectureId).maybeSingle();

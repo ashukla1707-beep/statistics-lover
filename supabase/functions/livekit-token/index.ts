@@ -14,12 +14,6 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
 }
 
-function requiredEnv(name: string) {
-  const value = Deno.env.get(name)?.trim();
-  if (!value) throw new Error(`${name} is not configured`);
-  return value;
-}
-
 function base64Url(value: Uint8Array) {
   let binary = "";
   for (const byte of value) binary += String.fromCharCode(byte);
@@ -40,12 +34,10 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
-    const supabaseUrl = requiredEnv("SUPABASE_URL");
-    const anonKey = requiredEnv("SUPABASE_ANON_KEY");
-    const serviceRoleKey = requiredEnv("SUPABASE_SERVICE_ROLE_KEY");
-    const livekitUrl = requiredEnv("LIVEKIT_URL");
-    const livekitApiKey = requiredEnv("LIVEKIT_API_KEY");
-    const livekitApiSecret = requiredEnv("LIVEKIT_API_SECRET");
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")?.trim();
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY")?.trim();
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim();
+    if (!supabaseUrl || !anonKey || !serviceRoleKey) throw new Error("Supabase function environment is incomplete");
 
     const authorization = req.headers.get("authorization")?.trim() ?? "";
     const bearer = /^Bearer\s+(\S+)$/i.exec(authorization);
@@ -56,7 +48,7 @@ Deno.serve(async (req: Request) => {
     if (authError || !authData.user) return json({ error: "Your login session could not be verified. Sign in again." }, 401);
     const user = authData.user;
 
-    const body = await req.json().catch(() => null) as { lectureId?: unknown } | null;
+    const body = await req.json().catch(() => null) as { lectureId?: unknown; issueToken?: unknown } | null;
     if (!body || typeof body.lectureId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.lectureId)) {
       return json({ error: "A valid lectureId is required." }, 400);
     }
@@ -66,41 +58,28 @@ Deno.serve(async (req: Request) => {
       .select("id,lecture_id,room_name,scheduled_at,duration_minutes,join_opens_at,ends_at,status")
       .eq("lecture_id", body.lectureId).maybeSingle();
     if (sessionError) throw sessionError;
-    if (!session || session.status === "cancelled") return json({ error: "This lecture has no scheduled live classroom.", code: "not_scheduled" }, 404);
-
-    const now = Date.now();
-    const opensAt = Date.parse(session.join_opens_at);
-    const endsAt = Date.parse(session.ends_at);
-    const scheduledAt = Date.parse(session.scheduled_at);
-    if (now < opensAt) {
-      return json({
-        state: "scheduled",
-        lectureId: session.lecture_id,
-        joinOpensAt: session.join_opens_at,
-        scheduledAt: session.scheduled_at,
-        endsAt: session.ends_at,
-        minutesUntilOpen: Math.max(0, Math.ceil((opensAt - now) / 60000)),
-      });
-    }
-    if (now >= endsAt || session.status === "ended") {
-      return json({ state: "ended", lectureId: session.lecture_id, scheduledAt: session.scheduled_at, endsAt: session.ends_at }, 410);
+    if (!session || session.status === "cancelled") {
+      return json({ state: "unavailable", lectureId: body.lectureId, error: "This lecture has no scheduled live classroom." });
     }
 
     const { data: lecture, error: lectureError } = await admin.from("lectures")
       .select("id,module_id,title,delivery_mode,status").eq("id", session.lecture_id).maybeSingle();
     if (lectureError) throw lectureError;
     if (!lecture || !["live", "hybrid"].includes(lecture.delivery_mode) || !["scheduled", "live", "published"].includes(lecture.status)) {
-      return json({ error: "This live classroom is not available.", code: "unavailable" }, 403);
+      return json({ state: "unavailable", lectureId: session.lecture_id, error: "This live classroom is not available." });
     }
     const { data: moduleRow, error: moduleError } = await admin.from("modules")
       .select("subject_id").eq("id", lecture.module_id).maybeSingle();
     if (moduleError) throw moduleError;
-    if (!moduleRow) return json({ error: "Lecture scope could not be verified." }, 403);
+    if (!moduleRow) return json({ state: "unavailable", lectureId: session.lecture_id, error: "Lecture scope could not be verified." });
     const { data: subject, error: subjectError } = await admin.from("subjects")
       .select("batch_id").eq("id", moduleRow.subject_id).maybeSingle();
     if (subjectError) throw subjectError;
-    if (!subject?.batch_id) return json({ error: "Lecture batch could not be verified." }, 403);
+    if (!subject?.batch_id) return json({ state: "unavailable", lectureId: session.lecture_id, error: "Lecture batch could not be verified." });
 
+    const scheduledAt = Date.parse(session.scheduled_at);
+    const endsAt = Date.parse(session.ends_at);
+    const opensAt = Date.parse(session.join_opens_at);
     const { data: enrollments, error: enrollmentError } = await admin.from("enrollments")
       .select("id,status,access_starts_at,access_ends_at")
       .eq("student_id", user.id).eq("batch_id", subject.batch_id).in("status", ["active", "completed"]);
@@ -117,26 +96,55 @@ Deno.serve(async (req: Request) => {
     let staffAllowed = roleNames.includes("admin") || roleNames.includes("owner");
     if (!staffAllowed && roleNames.includes("teacher")) {
       const { data: assignments, error: assignmentError } = await admin.from("teacher_assignments")
-        .select("id,starts_at,ends_at").eq("teacher_id", user.id).eq("batch_id", subject.batch_id).eq("is_active", true);
+        .select("id,subject_id,starts_at,ends_at")
+        .eq("teacher_id", user.id).eq("batch_id", subject.batch_id).eq("is_active", true);
       if (assignmentError) throw assignmentError;
       staffAllowed = (assignments ?? []).some((item) =>
+        (!item.subject_id || item.subject_id === moduleRow.subject_id) &&
         (!item.starts_at || Date.parse(item.starts_at) <= scheduledAt) &&
         (!item.ends_at || Date.parse(item.ends_at) > scheduledAt)
       );
     }
-    if (!enrolled && !staffAllowed) return json({ error: "You are not enrolled or assigned to this lecture.", code: "not_authorized" }, 403);
+    if (!enrolled && !staffAllowed) {
+      return json({ state: "unavailable", lectureId: session.lecture_id, error: "You are not enrolled or assigned to this lecture." }, 403);
+    }
+
+    const common = {
+      lectureId: session.lecture_id,
+      lectureTitle: lecture.title,
+      scheduledAt: session.scheduled_at,
+      joinOpensAt: session.join_opens_at,
+      endsAt: session.ends_at,
+      roomName: session.room_name,
+    };
+    const now = Date.now();
+    if (now < opensAt) {
+      return json({
+        ...common,
+        state: "scheduled",
+        minutesUntilOpen: Math.max(0, Math.ceil((opensAt - now) / 60000)),
+      });
+    }
+    if (now >= endsAt || session.status === "ended") return json({ ...common, state: "ended" });
+
+    if (body.issueToken !== true) return json({ ...common, state: "open" });
+
+    const livekitUrl = Deno.env.get("LIVEKIT_URL")?.trim();
+    const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY")?.trim();
+    const livekitApiSecret = Deno.env.get("LIVEKIT_API_SECRET")?.trim();
+    if (!livekitUrl || !livekitApiKey || !livekitApiSecret) {
+      return json({ ...common, state: "open", error: "LiveKit is not configured for this Development environment yet." });
+    }
 
     const { data: profile, error: profileError } = await admin.from("profiles")
       .select("full_name").eq("id", user.id).maybeSingle();
     if (profileError) throw profileError;
-
     const expiry = Math.floor(Math.min(endsAt, now + 60 * 60 * 1000) / 1000);
-    const issuedAt = Math.floor(now / 1000);
     const claims: Record<string, unknown> = {
       iss: livekitApiKey,
       sub: user.id,
       name: profile?.full_name || (staffAllowed ? "Teacher" : "Student"),
-      nbf: issuedAt - 5,
+      nbf: Math.floor(now / 1000) - 5,
       exp: expiry,
       video: {
         room: session.room_name,
@@ -149,19 +157,14 @@ Deno.serve(async (req: Request) => {
     };
     const participantToken = await signToken(livekitApiKey, livekitApiSecret, claims);
     return json({
+      ...common,
       state: "open",
       serverUrl: livekitUrl,
       participantToken,
-      roomName: session.room_name,
-      lectureTitle: lecture.title,
-      scheduledAt: session.scheduled_at,
-      endsAt: session.ends_at,
       participantName: profile?.full_name || "Participant",
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unexpected live classroom error";
-    if (message.includes("LIVEKIT_")) return json({ error: "LiveKit is not configured for this Development environment yet.", code: "provider_not_configured" }, 503);
-    console.error("livekit-token failed", message);
+    console.error("livekit-token failed", error instanceof Error ? error.message : error);
     return json({ error: "We could not prepare the live classroom. Please retry." }, 500);
   }
 });

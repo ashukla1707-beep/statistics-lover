@@ -10,6 +10,7 @@ import {
   loadBatchLearningContent,
   loadBatchLearningResources,
   loadBatchLectureVideoIds,
+  loadBatchLiveClassroomRecordingIds,
   type LectureDeliveryAction,
   type StudentLearningResource,
   type StudentSubject,
@@ -22,6 +23,7 @@ type LearningState = {
   resources: StudentLearningResource[]
   attendance: StudentAttendanceRecord[]
   videoLectureIds: string[]
+  classroomRecordings: Array<{ lectureId: string; recordingId: string }>
   error: string | null
   loaded: boolean
 }
@@ -51,7 +53,7 @@ function ResourceLinks({ resources, title = 'Study material' }: { resources: Stu
 export function LearningPage() {
   const { batchId = '' } = useParams()
   const { identity } = useAuth()
-  const [state, setState] = useState<LearningState>({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], error: null, loaded: false })
+  const [state, setState] = useState<LearningState>({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomRecordings: [], error: null, loaded: false })
 
   useEffect(() => {
     if (!identity?.userId || !batchId) return
@@ -60,20 +62,21 @@ export function LearningPage() {
       .then(async (enrollments) => {
         const enrollment = enrollments.find((item) => item.batch.id === batchId) ?? null
         if (!enrollment) {
-          if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], error: 'This batch is not assigned to your account.', loaded: true })
+          if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomRecordings: [], error: 'This batch is not assigned to your account.', loaded: true })
           return
         }
-        const [subjects, deliveryActions, resources, attendance, videoLectureIds] = await Promise.all([
+        const [subjects, deliveryActions, resources, attendance, videoLectureIds, classroomRecordings] = await Promise.all([
           loadBatchLearningContent(batchId),
           loadBatchDeliveryActions(batchId),
           loadBatchLearningResources(batchId),
           loadMyBatchAttendance(batchId),
           loadBatchLectureVideoIds(batchId).catch(() => []),
+          loadBatchLiveClassroomRecordingIds(batchId).catch(() => []),
         ])
-        if (active) setState({ enrollment, subjects, deliveryActions, resources, attendance, videoLectureIds, error: null, loaded: true })
+        if (active) setState({ enrollment, subjects, deliveryActions, resources, attendance, videoLectureIds, classroomRecordings, error: null, loaded: true })
       })
       .catch(() => {
-        if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], error: 'We could not load this learning space right now.', loaded: true })
+        if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomRecordings: [], error: 'We could not load this learning space right now.', loaded: true })
       })
     return () => { active = false }
   }, [batchId, identity?.userId])
@@ -171,6 +174,7 @@ export function LearningPage() {
                         <div className="learning-lecture-list">{module.lectures.map((lecture) => {
                           const deliveryActions = actionsByLecture.get(lecture.id) ?? []
                           const lectureResources = resourcesByScope.get(`lecture:${lecture.id}`) ?? []
+                          const classroomRecording = state.classroomRecordings.find((recording) => recording.lectureId === lecture.id)
                           const hasInternalLiveClassroom = (lecture.deliveryMode === 'live' || lecture.deliveryMode === 'hybrid') && Boolean(lecture.scheduledAt && lecture.durationMinutes)
                           return <article className="learning-lecture" key={lecture.id}>
                             <div className="learning-lecture-index">{lecture.position + 1}</div>
@@ -182,6 +186,7 @@ export function LearningPage() {
                               {(deliveryActions.length > 0 || state.videoLectureIds.includes(lecture.id) || hasInternalLiveClassroom) && <div className="learning-delivery-actions">
                                 {state.videoLectureIds.includes(lecture.id) && <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`}>Watch private video</Link>}
                                 {hasInternalLiveClassroom && <Link className="button button-small" to={`/learn/${batchId}/live/${lecture.id}`}>Join live classroom</Link>}
+                                {classroomRecording && <Link className="button button-small button-secondary" to={`/recording/${classroomRecording.recordingId}`}>Watch class recording</Link>}
                                 {deliveryActions.filter((action) => !(hasInternalLiveClassroom && action.actionKind === 'join')).map((action) => action.provider === 'google_drive' && action.actionKind === 'watch' ? (
                                   <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} key={`${action.lectureId}-${action.actionKind}`}>{action.label}</Link>
                                 ) : (

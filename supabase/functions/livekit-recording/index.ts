@@ -132,7 +132,7 @@ Deno.serve(async (req: Request) => {
       lectureId?: unknown;
       recordingId?: unknown;
     } | null;
-    if (!body || !["start", "publish", "unpublish"].includes(String(body.action))) {
+    if (!body || !["start", "stop", "publish", "unpublish"].includes(String(body.action))) {
       return json({ error: "A valid recording action is required." }, 400);
     }
 

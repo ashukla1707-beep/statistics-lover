@@ -2573,8 +2573,8 @@ Use the latest READY Preview URL above (application code is from validated HEAD 
   - Archive does not delete schedules, attempts, answer rows or historical question snapshots. Existing schedules no longer surface as available student tests because the student schedule discovery query requires the test status to be published.
 - Code commits: `919729f3692ef0c3dd1952812a95bca53c9dbf92` (attempt-count/archive service) and `cc80949b9e3d16afca6af49ab21f7d00ed1d5bef` (Delete UI); lint correction: `b6cdcc63eeaf95a9e2ee6849c8370c4e696a65b9`.
 - Current implementation branch head at handoff: `b6cdcc63eeaf95a9e2ee6849c8370c4e696a65b9`.
-- Vercel Preview deployment for that code: `dpl_HRPjbprv1eWCk7qo7bVQWAjKZuwY`, URL https://statistics-lover-c9lprkrmk-statistics-lover.vercel.app (verify READY before owner testing).
-- Latest GitHub Quality run `52710533145` (run 931) was in progress after the regex lint correction. First run `52710316579` passed typecheck and all tests, but lint caught one unnecessary escape in the new error matcher; that regex has been corrected and the latest CI rerun is authoritative.
+- Vercel Preview deployment for that code: `dpl_HRPjbprv1eWCk7qo7bVQWAjKZuwY`, **READY**, URL https://statistics-lover-c9lprkrmk-statistics-lover.vercel.app.
+- Latest GitHub Quality run `52710533145` (run 931) completed **success** after the regex lint correction: migration check, TypeScript, test suite, ESLint and build all passed. First run `52710316579` caught one unnecessary escape in the new error matcher; the matcher was corrected and run 931 is the authoritative result.
 - PR #96 remains draft/open/unmerged; no merge approval has been given.
 
 ### Current Development database evidence

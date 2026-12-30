@@ -1,0 +1,338 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const BUCKET = "lecture-recordings";
+const encoder = new TextEncoder();
+const corsHeaders = {
+  "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
+  "access-control-allow-methods": "POST, OPTIONS",
+  "access-control-allow-origin": "*",
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store",
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: corsHeaders });
+}
+
+function base64Url(value: Uint8Array) {
+  let binary = "";
+  for (const byte of value) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+async function signServerToken(apiKey: string, apiSecret: string) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64Url(encoder.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
+  const claims = {
+    iss: apiKey,
+    sub: "statistics-lover-recording-service",
+    nbf: now - 5,
+    exp: now + 5 * 60,
+    video: { roomRecord: true },
+  };
+  const payload = base64Url(encoder.encode(JSON.stringify(claims)));
+  const input = `${header}.${payload}`;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(apiSecret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(input)));
+  return `${input}.${base64Url(signature)}`;
+}
+
+async function authenticate(req: Request, supabaseUrl: string, publishableKey: string) {
+  const authorization = req.headers.get("authorization")?.trim() ?? "";
+  if (!/^Bearer\s+\S+$/i.test(authorization)) return null;
+  const response = await fetch(`${supabaseUrl}/auth/v1/user`, {
+    headers: { apikey: publishableKey, Authorization: authorization, accept: "application/json" },
+  });
+  if (!response.ok) return null;
+  const user = await response.json() as { id?: string };
+  return user.id ? { id: user.id, authorization } : null;
+}
+
+async function loadLectureScope(admin: ReturnType<typeof createClient>, lectureId: string) {
+  const { data: lecture, error: lectureError } = await admin
+    .from("lectures")
+    .select("id,module_id,title,status,delivery_mode")
+    .eq("id", lectureId)
+    .maybeSingle();
+  if (lectureError) throw lectureError;
+  if (!lecture) throw new Error("Lecture not found.");
+
+  const { data: moduleRow, error: moduleError } = await admin
+    .from("modules").select("id,subject_id").eq("id", lecture.module_id).maybeSingle();
+  if (moduleError) throw moduleError;
+  if (!moduleRow) throw new Error("Lecture scope could not be verified.");
+
+  const { data: subject, error: subjectError } = await admin
+    .from("subjects").select("id,batch_id").eq("id", moduleRow.subject_id).maybeSingle();
+  if (subjectError) throw subjectError;
+  if (!subject?.batch_id) throw new Error("Lecture batch could not be verified.");
+
+  return { lecture, moduleRow, subject };
+}
+
+async function canManageLecture(
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+  batchId: string,
+  subjectId: string,
+  scheduledAt: string,
+) {
+  const { data: roles, error: roleError } = await admin
+    .from("user_roles").select("role").eq("user_id", userId);
+  if (roleError) throw roleError;
+  const roleNames = (roles ?? []).map((item) => item.role as string);
+  if (roleNames.some((role) => ["content_manager", "admin", "owner"].includes(role))) return true;
+  if (!roleNames.includes("teacher")) return false;
+
+  const { data: assignments, error: assignmentError } = await admin
+    .from("teacher_assignments")
+    .select("id,subject_id,starts_at,ends_at")
+    .eq("teacher_id", userId)
+    .eq("batch_id", batchId)
+    .eq("is_active", true);
+  if (assignmentError) throw assignmentError;
+  const scheduled = Date.parse(scheduledAt);
+  return (assignments ?? []).some((item) =>
+    (!item.subject_id || item.subject_id === subjectId)
+    && (!item.starts_at || Date.parse(item.starts_at) <= scheduled)
+    && (!item.ends_at || Date.parse(item.ends_at) > scheduled)
+  );
+}
+
+function errorText(value: unknown) {
+  if (value instanceof Error) return value.message;
+  if (typeof value === "object" && value && "message" in value && typeof value.message === "string") return value.message;
+  return "The recording request could not be completed.";
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+  try {
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")?.trim();
+    const publishableKey = Deno.env.get("SUPABASE_ANON_KEY")?.trim();
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim();
+    if (!supabaseUrl || !publishableKey || !serviceRoleKey) {
+      throw new Error("Supabase function environment is incomplete.");
+    }
+
+    const user = await authenticate(req, supabaseUrl, publishableKey);
+    if (!user) return json({ error: "Your login session could not be verified. Sign in again." }, 401);
+
+    const body = await req.json().catch(() => null) as {
+      action?: unknown;
+      lectureId?: unknown;
+      recordingId?: unknown;
+    } | null;
+    if (!body || !["start", "publish", "unpublish"].includes(String(body.action))) {
+      return json({ error: "A valid recording action is required." }, 400);
+    }
+
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    if (body.action === "start") {
+      if (typeof body.lectureId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.lectureId)) {
+        return json({ error: "A valid lectureId is required." }, 400);
+      }
+
+      const { data: session, error: sessionError } = await admin
+        .from("live_classroom_sessions")
+        .select("id,lecture_id,room_name,scheduled_at,ends_at,status")
+        .eq("lecture_id", body.lectureId)
+        .maybeSingle();
+      if (sessionError) throw sessionError;
+      if (!session || session.status === "cancelled" || session.status === "ended") {
+        return json({ error: "This classroom session is not available for recording." }, 409);
+      }
+
+      const { lecture, moduleRow, subject } = await loadLectureScope(admin, session.lecture_id);
+      if (!["live", "hybrid"].includes(lecture.delivery_mode)) {
+        return json({ error: "Only live and hybrid lectures can be recorded." }, 409);
+      }
+      const allowed = await canManageLecture(admin, user.id, subject.batch_id, moduleRow.subject_id, session.scheduled_at);
+      if (!allowed) return json({ error: "Only the assigned teacher or an administrator can start a classroom recording." }, 403);
+
+      const now = Date.now();
+      const scheduledAt = Date.parse(session.scheduled_at);
+      const endsAt = Date.parse(session.ends_at);
+      if (now < scheduledAt) return json({ state: "waiting", message: "Recording starts automatically at the scheduled lecture time." });
+      if (now >= endsAt) return json({ error: "The scheduled lecture has ended." }, 409);
+
+      const { data: activeRecording, error: activeError } = await admin
+        .from("live_classroom_recordings")
+        .select("id,status,egress_id,started_at")
+        .eq("session_id", session.id)
+        .in("status", ["starting", "recording", "processing"])
+        .maybeSingle();
+      if (activeError) throw activeError;
+      if (activeRecording) {
+        return json({
+          state: activeRecording.status,
+          recordingId: activeRecording.id,
+          egressId: activeRecording.egress_id,
+          message: "The classroom recording is already active.",
+        });
+      }
+
+      const livekitUrl = Deno.env.get("LIVEKIT_URL")?.trim();
+      const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY")?.trim();
+      const livekitApiSecret = Deno.env.get("LIVEKIT_API_SECRET")?.trim();
+      const s3AccessKey = Deno.env.get("SUPABASE_S3_ACCESS_KEY_ID")?.trim();
+      const s3Secret = Deno.env.get("SUPABASE_S3_SECRET_ACCESS_KEY")?.trim();
+      const s3Endpoint = Deno.env.get("SUPABASE_S3_ENDPOINT")?.trim();
+      const s3Region = Deno.env.get("SUPABASE_S3_REGION")?.trim();
+      if (!livekitUrl || !livekitApiKey || !livekitApiSecret) {
+        return json({ error: "LiveKit recording is not configured in this Development environment." }, 503);
+      }
+      if (!s3AccessKey || !s3Secret || !s3Endpoint || !s3Region) {
+        return json({
+          error: "Private recording storage is not configured yet. An administrator must add the Supabase Storage S3 endpoint, region and access keys to Development Edge Function Secrets.",
+        }, 503);
+      }
+
+      const recordingId = crypto.randomUUID();
+      const objectPrefix = `${session.lecture_id}/${session.id}/${recordingId}`;
+      const playlistPath = `${objectPrefix}/index.m3u8`;
+      const { data: created, error: createError } = await admin
+        .from("live_classroom_recordings")
+        .insert({
+          id: recordingId,
+          session_id: session.id,
+          lecture_id: session.lecture_id,
+          bucket_id: BUCKET,
+          object_prefix: objectPrefix,
+          playlist_path: playlistPath,
+          status: "starting",
+          visibility: "draft",
+          started_by: user.id,
+        })
+        .select("id")
+        .single();
+
+      if (createError) {
+        if (createError.code === "23505") {
+          const { data: existing } = await admin
+            .from("live_classroom_recordings")
+            .select("id,status,egress_id")
+            .eq("session_id", session.id)
+            .in("status", ["starting", "recording", "processing"])
+            .maybeSingle();
+          if (existing) return json({ state: existing.status, recordingId: existing.id, egressId: existing.egress_id });
+        }
+        throw createError;
+      }
+
+      const serverUrl = livekitUrl.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:").replace(/\/$/, "");
+      const authToken = await signServerToken(livekitApiKey, livekitApiSecret);
+      const egressResponse = await fetch(`${serverUrl}/twirp/livekit.Egress/StartEgress`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          room_name: session.room_name,
+          template: { layout: "grid" },
+          outputs: [{
+            segments: {
+              protocol: "HLS_PROTOCOL",
+              filename_prefix: `${objectPrefix}/segment`,
+              playlist_name: playlistPath,
+              segment_duration: 6,
+            },
+          }],
+          storage: {
+            s3: {
+              access_key: s3AccessKey,
+              secret: s3Secret,
+              endpoint: s3Endpoint,
+              region: s3Region,
+              bucket: BUCKET,
+              force_path_style: true,
+            },
+          },
+        }),
+      });
+
+      const egressData = await egressResponse.json().catch(() => null) as { egress_id?: string; egressId?: string; error?: string; msg?: string } | null;
+      const egressId = egressData?.egress_id ?? egressData?.egressId;
+      if (!egressResponse.ok || !egressId) {
+        const message = egressData?.msg || egressData?.error || `LiveKit Egress returned HTTP ${egressResponse.status}.`;
+        await admin.from("live_classroom_recordings")
+          .update({ status: "failed", provider_status: "EGRESS_START_FAILED", failure_reason: message.slice(0, 500), ended_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+          .eq("id", created.id);
+        return json({ error: message }, 502);
+      }
+
+      const { error: updateError } = await admin.from("live_classroom_recordings")
+        .update({ egress_id: egressId, status: "recording", provider_status: "EGRESS_STARTING", updated_at: new Date().toISOString() })
+        .eq("id", created.id);
+      if (updateError) throw updateError;
+
+      return json({
+        state: "recording",
+        recordingId: created.id,
+        egressId,
+        message: "Recording has started. It will be saved privately when the classroom ends.",
+      });
+    }
+
+    if (typeof body.recordingId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.recordingId)) {
+      return json({ error: "A valid recordingId is required." }, 400);
+    }
+    const { data: recording, error: recordingError } = await admin
+      .from("live_classroom_recordings")
+      .select("id,lecture_id,session_id,status,visibility")
+      .eq("id", body.recordingId)
+      .maybeSingle();
+    if (recordingError) throw recordingError;
+    if (!recording) return json({ error: "Recording not found." }, 404);
+
+    const { data: session, error: sessionError } = await admin
+      .from("live_classroom_sessions")
+      .select("scheduled_at")
+      .eq("id", recording.session_id)
+      .maybeSingle();
+    if (sessionError) throw sessionError;
+    if (!session) return json({ error: "The associated classroom session was not found." }, 404);
+
+    const { lecture, moduleRow, subject } = await loadLectureScope(admin, recording.lecture_id);
+    const allowed = await canManageLecture(admin, user.id, subject.batch_id, moduleRow.subject_id, session.scheduled_at);
+    if (!allowed) return json({ error: "You are not assigned to manage this lecture." }, 403);
+
+    if (body.action === "publish") {
+      if (recording.status !== "ready") return json({ error: "Only fully processed recordings can be published." }, 409);
+      if (lecture.status !== "published") return json({ error: "Publish the lecture before publishing its recording." }, 409);
+      const { error } = await admin.from("live_classroom_recordings").update({
+        visibility: "published",
+        published_by: user.id,
+        published_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }).eq("id", recording.id);
+      if (error) throw error;
+      return json({ state: "published", recordingId: recording.id });
+    }
+
+    const { error } = await admin.from("live_classroom_recordings").update({
+      visibility: "draft",
+      published_by: null,
+      published_at: null,
+      updated_at: new Date().toISOString(),
+    }).eq("id", recording.id);
+    if (error) throw error;
+    return json({ state: "draft", recordingId: recording.id });
+  } catch (error) {
+    console.error("livekit-recording failed", error instanceof Error ? error.message : error);
+    return json({ error: errorText(error) }, 500);
+  }
+});

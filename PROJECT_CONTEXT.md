@@ -2599,3 +2599,62 @@ Use the latest READY Preview URL above (application code is from validated HEAD 
   - Migration `0046_prune_old_practice_attempts.sql` was a one-time cleanup of older practice attempts; it is not a course-completion cleanup job.
 - Do not configure automatic removal merely from course completion without an explicit retention interval and data-retention approval. Any future policy should also exclude in-progress attempts and preserve results/history for the agreed period.
 - No Supabase schema/data update was made for this UI change. Production Supabase and Production Vercel remain untouched.
+
+---
+
+## OWNER-DEFINED BATCH LIFECYCLE POLICY — AUTO-ARCHIVE ON END DATE; ADMIN-CONTROLLED PURGE (2026-12-30)
+
+### Owner's explicit requirement
+1. When a batch reaches the end of its configured duration, it must automatically move to **Archived**.
+2. Archiving is a preservation/visibility state, not deletion. The admin decides what to do with an archived batch: keep it archived, restore/reopen it where permitted, or permanently delete it.
+3. When an admin permanently deletes a batch, all data owned by that batch must be deleted, including its tests/schedules and dependent student attempt/answer/snapshot records, enrollments, batch teaching content, assignments/submissions, attendance, announcements, learning resources, teacher assignments, offers and other batch-scoped records.
+4. **Reusable Question Bank questions are independent of batches and must never be deleted, cascaded away, or otherwise lost** because a batch expires, is archived, or is deleted. Their prompts, explanations, options, protected answer keys, visuals/images and question records must remain. Any link to a deleted batch's subject/module/lecture may be detached; the question itself remains available in the reusable bank.
+5. Deleting a batch must not delete the parent course or student profile/accounts. Only the batch-specific enrollment and activity records are in scope.
+
+### Intended lifecycle
+- Use the existing `batches.ends_on` date as the duration boundary.
+- After the end date has fully elapsed, automatically set `batches.status='archived'` (business-date interpretation: at the start of the following day in `Asia/Kolkata`, so the batch remains active through its stated end date).
+- An archived batch and all its batch-scoped learning/test/delivery content must disappear from active student discovery and must reject new access, enrollment, schedule starts and new assessment attempts. Admins retain access to review the archived records and decide the next action.
+- Archiving must preserve student attempt history, answer records, snapshots, assignment submissions, attendance and batch payment/order history. It is not a retention timer and must not silently purge data.
+- Permanent deletion is a separate, explicitly confirmed admin action. The confirmation must clearly enumerate the dependent records that will be irreversibly removed, especially student attempts/answers/snapshots and commerce/payment/receipt history.
+- Any purge must be transactional/atomic and dependency ordered; if any unexpected reference prevents deletion, roll back the entire purge rather than leave partial cleanup.
+- Question Bank independence is a hard invariant and should be protected by database constraints/RPC logic and regression tests—not merely by UI behavior.
+
+### Verified current implementation gaps (Development checked 2026-12-30)
+- `batches` already has `starts_on`, `ends_on` and statuses `draft, scheduled, active, completed, archived`.
+- `AcademicManagementPage.tsx` allows manual status selection and currently calls a direct `deleteManagedBatch`; its confirmation says deletion only works when no enrollment depends on the batch.
+- `academicAdminService.deleteManagedBatch` directly deletes the batch row; there is no dependency-aware batch purge workflow yet.
+- No automatic batch-end archive is currently configured:
+  - no `pg_cron` extension / `cron.job` table was found in Development,
+  - no current batch/test/course-completion cleanup function or database trigger was found,
+  - `vercel.json` has no cron job,
+  - no scheduled Edge Function invocation for batch lifecycle was found in the repository tree.
+- Current student access helper `private.has_batch_access` validates account/enrollment/access window but does not itself reject an archived batch. The student schedule discovery query also needs an explicit archived-batch gate. Therefore, simply changing the batch status to archived is not sufficient; all student-facing discovery and server-side access/attempt-start paths must enforce the archived state.
+- Current batch FK behavior:
+  - announcements, assessment tests, assignments, batch offers, learning resources and teacher assignments cascade from batch deletion;
+  - `subjects.batch_id` is `ON DELETE SET NULL`;
+  - enrollments and commerce orders are `ON DELETE RESTRICT`.
+- Current dependent-history FK behavior:
+  - assessments tests own schedules/sections via cascade;
+  - `assessment_attempts.schedule_id` is `ON DELETE RESTRICT`;
+  - `assessment_attempts.enrollment_id` is `ON DELETE RESTRICT`;
+  - deleting attempt rows cascades to their attempt-question snapshots and dependent answer/option records according to their child FKs;
+  - commerce payments and receipts restrict deletion of their referenced orders.
+- Current Question Bank protection:
+  - Live Development foreign keys for `assessment_questions.subject_id`, `module_id` and `lecture_id` are `ON DELETE SET NULL` (module/lecture links can be detached while preserving the question row).
+  - A protective `prevent_subject_delete_with_questions` trigger rejects deleting any subject that still owns reusable Question Bank questions.
+  - Batch deletion currently sets `subjects.batch_id` to null rather than deleting subject rows. Preserve this principle (or use an equally safe reclassification) so reusable questions and their subject taxonomy survive.
+  - Never apply a broad cascade from batch/subject/module/lecture deletion to `assessment_questions`, `assessment_question_options`, `assessment_question_keys` or question visual storage.
+- Commerce is a destructive edge that needs explicit handling: current Dev has batch-linked commerce orders, and payments/receipts reference orders with RESTRICT. Owner's "everything related to the batch" policy includes batch-linked orders, payment and receipt rows for purge, but preserve this as a clearly itemized irreversible warning in the Admin confirmation. Do not accidentally delete student profiles or the parent course.
+- Development was only inspected for this policy; no batch/test/enrollment/order/question data was changed as part of this policy definition.
+
+### Implementation plan — pending, not yet implemented
+1. Add a trusted scheduled lifecycle worker (choose and document a supported scheduler; current Vercel and Dev Supabase have no configured cron). It should archive batches whose `ends_on` is before the current Asia/Kolkata business date, idempotently.
+2. Centralize batch archive gating in database authorization/helpers and all student-facing list/start/submit/content paths; stop new access after archive while keeping admin read access to the retained data.
+3. Replace direct batch deletion with an admin-only, server-side transactional purge RPC. Preflight/report per-batch dependency counts, then delete in dependency order (attempts/history, schedule links/schedules, tests, enrollment activity/enrollments, submissions/attendance, teaching content, commerce orders/payments/receipts, remaining batch-owned rows). Preserve independent Question Bank rows and parent course/profile records; detach or retain subject taxonomy needed by questions.
+4. Add integration/regression tests proving: batch expiry auto-archives; archived batch is inaccessible to students but visible to admins; archived data remains stored; purge removes all batch-owned records atomically; Question Bank questions/options/keys/visuals survive; unrelated batches, course, and profiles remain.
+5. Test all behavior in a fresh Development Preview scenario first. No Production schema/data or deployment changes without a separate explicit release approval.
+
+### Current state
+- This section records the owner's lifecycle requirement and verified gaps only. No automatic archive job, batch cascade/purge RPC, migration, or database change has been implemented yet.
+- Keep Phase 2 PR #96 open as-is for the Test Builder work; batch lifecycle is a separate follow-up feature and should be implemented in a focused branch/PR after Phase 2 is merged or explicitly scoped.

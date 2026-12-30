@@ -344,7 +344,7 @@ export function AcademicManagementPage() {
         `Enrollments: ${counts.enrollments}`,
         `Tests / schedules / attempts: ${counts.tests} / ${counts.schedules} / ${counts.attempts}`,
         `Assignments / submissions: ${counts.assignments} / ${counts.assignmentSubmissions}`,
-        `Announcements / learning resources: ${counts.announcements} / ${counts.learningResources}`,
+        `Announcements / inbox notifications / learning resources: ${counts.announcements} / ${counts.inAppNotifications} / ${counts.learningResources}`,
         `Subjects / modules / lectures: ${counts.subjects} / ${counts.modules} / ${counts.lectures}`,
         `Orders / payments / receipts: ${counts.commerceOrders} / ${counts.commercePayments} / ${counts.commerceReceipts}`,
         `Private lecture video files to remove: ${counts.lectureVideoAssets}`,

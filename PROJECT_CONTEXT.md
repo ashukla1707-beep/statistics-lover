@@ -2658,3 +2658,43 @@ Use the latest READY Preview URL above (application code is from validated HEAD 
 ### Current state
 - This section records the owner's lifecycle requirement and verified gaps only. No automatic archive job, batch cascade/purge RPC, migration, or database change has been implemented yet.
 - Keep Phase 2 PR #96 open as-is for the Test Builder work; batch lifecycle is a separate follow-up feature and should be implemented in a focused branch/PR after Phase 2 is merged or explicitly scoped.
+
+---
+
+## LATEST HANDOFF — PHASE 2 MERGED INTO DEVELOP; BATCH LIFECYCLE NEXT (2026-12-30)
+
+### PR #96 successfully merged
+- Owner explicitly approved merging PR #96 after manually accepting all Preview behavior.
+- PR: https://github.com/ashukla1707-beep/statistics-lover/pull/96
+- Merge commit: `4d3d8648ada440edc651f41c75ce4a5d73e4dac2`.
+- Current `develop` head at merge verification: `4d3d8648ada440edc651f41c75ce4a5d73e4dac2`.
+- PR #96 is closed/merged (not draft).
+- Merge method: GitHub merge commit; parent commits are pre-merge `develop` `c6e0d35006cf2610dd640459aa6c0cb016089395` and feature head `1c06479c20da71b2c24d7aaa74a78b6b5a0bb142`.
+- Post-merge GitHub Quality run: `52712681651` (run 935) was triggered for merge commit and in progress at handoff. Check its final conclusion before starting another code change.
+- The merged code includes Phase 2 math rendering, 100,000-character explanation validation (Development DB already had the check constraint; no migration was added), Test Builder mobile/desktop layout and inline scrollbar fix, per-section Question Bank filters, test-wide duplicate prevention, and safe test Delete/Archive fallback.
+- Standard exam-class import remains intentionally unsupported. Keep the existing Statistics Lover numbered format only.
+- Owner manually confirmed Phase 2 rendering/layout/filters/duplicate behavior worked in the Preview. The test Delete/Archive fallback was not separately browser-tested yet; it should be checked after deployment.
+- No Supabase schema/data mutation was part of PR #96 merge.
+
+### Production and deployment boundary
+- This was a `develop` merge only.
+- `main`, Production Vercel and Production Supabase were not changed by the merge operation.
+- Do not treat Vercel automatic Preview deployment as a Production deployment. Verify exact deployment branch/target before describing deployment status.
+
+### Next feature — Batch Lifecycle Management (policy agreed, implementation pending)
+Owner's explicit desired lifecycle:
+1. Batch reaches configured `ends_on` date; at the start of the following Asia/Kolkata business date it must automatically become `archived`. Keep it active through the full end date.
+2. Archived batch stops student access/discovery and new enrollment/test attempts; admins can still review it and decide whether to keep/restore/delete it.
+3. Permanent batch deletion removes all records owned by that batch, including tests/schedules/attempts/answer snapshots, enrollments, assignments/submissions, attendance, announcements, teaching content, offers and batch-linked commerce/payment/receipt history. This is a deliberate irreversible Admin action with dependency counts and a transactional all-or-nothing purge.
+4. **Reusable Question Bank is independent of batches and must never be deleted** when a batch auto-archives, is archived, or is permanently deleted. Preserve question text, explanations, choices/options, answer keys, diagrams/images and reusable question records. Detach batch-linked subject/module/lecture associations as safe; preserve taxonomy where needed.
+5. Do not delete parent courses or student profiles/accounts as part of batch deletion.
+- Development catalog checks on 2026-12-30 confirmed `batches.ends_on` exists and statuses already include `draft, scheduled, active, completed, archived`.
+- Current FK issues/behavior are detailed in the preceding “OWNER-DEFINED BATCH LIFECYCLE POLICY” section. Especially important:
+  - `commerce_orders.batch_id` and `enrollments.batch_id` are RESTRICT references.
+  - `assessment_attempts.schedule_id` and `assessment_attempts.enrollment_id` are RESTRICT.
+  - Batch tests/sections/schedules cascade, but attempts must be removed before their schedule/enrollment dependencies as part of an explicitly approved batch purge.
+  - `assessment_questions.subject_id/module_id/lecture_id` use SET NULL for the latter taxonomy references; the subject-delete protection trigger currently blocks deleting a subject containing reusable bank questions.
+- No auto-archive scheduler or batch purge RPC currently exists; Development has no pg_cron. Current student access helpers need explicit archived-batch checks.
+- First audit whole ownership graph and choose a reliable scheduled worker supported by current deployment. Implement in a dedicated branch/PR based on the newly updated `develop`. Test in Development with synthetic batch data and prove the reusable Question Bank survives archive and purge.
+- The owner has not specified a delay for retaining archived batches before manual deletion; do not create auto-purge. Auto-archive is required; permanent deletion remains Admin-driven.
+- Do not touch Production Supabase or deploy Production without separate release approval.

@@ -73,20 +73,23 @@ export function LiveClassroomPage() {
   }, [lectureId])
 
   useEffect(() => {
-    void refreshState()
+    const initial = window.setTimeout(() => { void refreshState() }, 0)
     const poll = window.setInterval(() => {
       if (!roomRef.current) void refreshState()
     }, 15_000)
-    return () => window.clearInterval(poll)
+    return () => {
+      window.clearTimeout(initial)
+      window.clearInterval(poll)
+    }
   }, [refreshState])
 
   useEffect(() => {
     if (!classState?.endsAt || !roomRef.current) return
     const remaining = Date.parse(classState.endsAt) - Date.now()
     if (remaining <= 0) {
-      roomRef.current.disconnect()
-      setRoom(null)
+      const activeRoom = roomRef.current
       roomRef.current = null
+      void activeRoom.disconnect()
       return
     }
     const timer = window.setTimeout(() => {

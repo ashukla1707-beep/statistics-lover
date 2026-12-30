@@ -172,7 +172,7 @@ begin
   update public.live_classroom_recordings
   set egress_id = coalesce(egress_id, target_egress_id),
       status = case
-        when target_egress_status = 'EGRESS_COMPLETE' and coalesce(target_backup_storage_used, false) = false then 'processing'
+        when target_egress_status in ('EGRESS_COMPLETE', '3') and coalesce(target_backup_storage_used, false) = false then 'processing'
         else 'failed'
       end,
       provider_status = coalesce(target_egress_status, 'UNKNOWN'),
@@ -185,7 +185,7 @@ begin
       file_size_bytes = case when target_size_bytes is not null and target_size_bytes >= 0 then target_size_bytes else file_size_bytes end,
       segment_count = case when target_segment_count is not null and target_segment_count >= 0 then target_segment_count else segment_count end,
       failure_reason = case
-        when target_egress_status = 'EGRESS_COMPLETE' and coalesce(target_backup_storage_used, false) = false then null
+        when target_egress_status in ('EGRESS_COMPLETE', '3') and coalesce(target_backup_storage_used, false) = false then null
         when coalesce(target_backup_storage_used, false) then 'LiveKit used backup storage after the configured Storage upload failed. This recording is not available for student publishing.'
         else left(coalesce(nullif(target_details, ''), 'LiveKit recording did not complete.'), 500)
       end,

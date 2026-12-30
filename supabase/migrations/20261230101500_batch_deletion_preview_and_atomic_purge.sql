@@ -96,57 +96,51 @@ begin
      or q.module_id = any(module_ids)
      or q.lecture_id = any(lecture_ids);
 
-  select
-    (select count(*) from public.assessment_tests where batch_id = target_batch),
-    (select count(*) from public.assessment_test_schedules where test_id = any(test_ids)),
-    (select count(*) from public.assessment_test_sections where test_id = any(test_ids)),
-    (select count(*) from public.assessment_test_questions tq
-      join public.assessment_test_sections ts on ts.id = tq.section_id
-      where ts.test_id = any(test_ids)),
-    (select count(*) from public.assessment_attempts where schedule_id = any(schedule_ids)),
-    (select count(*) from public.assessment_attempt_questions aq
-      join public.assessment_attempts a on a.id = aq.attempt_id
-      where a.schedule_id = any(schedule_ids)),
-    (select count(*) from public.assessment_attempt_answers aa
+  select jsonb_build_object(
+    'tests', (select count(*) from public.assessment_tests where batch_id = target_batch),
+    'schedules', (select count(*) from public.assessment_test_schedules where test_id = any(test_ids)),
+    'testSections', (select count(*) from public.assessment_test_sections where test_id = any(test_ids)),
+    'testQuestionPlacements', (select count(*) from public.assessment_test_questions tq
+      join public.assessment_test_sections ts on ts.id = tq.section_id where ts.test_id = any(test_ids)),
+    'attempts', (select count(*) from public.assessment_attempts where schedule_id = any(schedule_ids)),
+    'attemptQuestionSnapshots', (select count(*) from public.assessment_attempt_questions aq
+      join public.assessment_attempts a on a.id = aq.attempt_id where a.schedule_id = any(schedule_ids)),
+    'attemptAnswers', (select count(*) from public.assessment_attempt_answers aa
       join public.assessment_attempt_questions aq on aq.id = aa.attempt_question_id
-      join public.assessment_attempts a on a.id = aq.attempt_id
-      where a.schedule_id = any(schedule_ids)),
-    (select count(*) from public.assessment_attempt_options ao
+      join public.assessment_attempts a on a.id = aq.attempt_id where a.schedule_id = any(schedule_ids)),
+    'attemptOptions', (select count(*) from public.assessment_attempt_options ao
       join public.assessment_attempt_questions aq on aq.id = ao.attempt_question_id
-      join public.assessment_attempts a on a.id = aq.attempt_id
-      where a.schedule_id = any(schedule_ids)),
-    (select count(*) from public.enrollments where batch_id = target_batch),
-    (select count(*) from public.assignments where batch_id = target_batch),
-    (select count(distinct s.id) from public.assignment_submissions s
+      join public.assessment_attempts a on a.id = aq.attempt_id where a.schedule_id = any(schedule_ids)),
+    'enrollments', (select count(*) from public.enrollments where batch_id = target_batch),
+    'assignments', (select count(*) from public.assignments where batch_id = target_batch),
+    'assignmentSubmissions', (select count(distinct s.id) from public.assignment_submissions s
       left join public.assignments a on a.id = s.assignment_id
       where a.batch_id = target_batch or s.enrollment_id = any(enrollment_ids)),
-    (select count(*) from public.announcements
+    'announcements', (select count(*) from public.announcements
       where batch_id = target_batch or subject_id = any(subject_ids)),
-    (select count(*) from public.notification_outbox
+    'notificationOutbox', (select count(*) from public.notification_outbox
       where announcement_id = any(announcement_ids)),
-    (select count(*) from public.learning_resources where batch_id = target_batch),
-    (select count(*) from public.learning_resource_sources s
-      join public.learning_resources r on r.id = s.resource_id
-      where r.batch_id = target_batch),
-    (select count(*) from public.teacher_assignments
+    'learningResources', (select count(*) from public.learning_resources where batch_id = target_batch),
+    'learningResourceSources', (select count(*) from public.learning_resource_sources s
+      join public.learning_resources r on r.id = s.resource_id where r.batch_id = target_batch),
+    'teacherAssignments', (select count(*) from public.teacher_assignments
       where batch_id = target_batch or subject_id = any(subject_ids)),
-    (select count(*) from public.batch_offers where batch_id = target_batch),
-    (select count(*) from public.commerce_orders where batch_id = target_batch),
-    (select count(*) from public.commerce_payments p
+    'batchOffers', (select count(*) from public.batch_offers where batch_id = target_batch),
+    'commerceOrders', (select count(*) from public.commerce_orders where batch_id = target_batch),
+    'commercePayments', (select count(*) from public.commerce_payments p
       join public.commerce_orders o on o.id = p.order_id where o.batch_id = target_batch),
-    (select count(*) from public.commerce_receipts r
+    'commerceReceipts', (select count(*) from public.commerce_receipts r
       join public.commerce_orders o on o.id = r.order_id where o.batch_id = target_batch),
-    (select count(*) from public.lecture_attendance a
-      where a.enrollment_id = any(enrollment_ids) or a.lecture_id = any(lecture_ids)),
-    (select count(*) from public.lecture_delivery_sources where lecture_id = any(lecture_ids)),
-    (select count(*) from public.lecture_video_assets where lecture_id = any(lecture_ids)),
-    (select count(*) from public.lectures where id = any(lecture_ids)),
-    (select count(*) from public.modules where id = any(module_ids)),
-    (select count(*) from public.subjects where id = any(subject_ids)),
-    v_students,
-    v_question_bank
-  into
-    v_counts;
+    'lectureAttendance', (select count(*) from public.lecture_attendance
+      where enrollment_id = any(enrollment_ids) or lecture_id = any(lecture_ids)),
+    'lectureDeliverySources', (select count(*) from public.lecture_delivery_sources where lecture_id = any(lecture_ids)),
+    'lectureVideoAssets', (select count(*) from public.lecture_video_assets where lecture_id = any(lecture_ids)),
+    'lectures', (select count(*) from public.lectures where id = any(lecture_ids)),
+    'modules', (select count(*) from public.modules where id = any(module_ids)),
+    'subjects', (select count(*) from public.subjects where id = any(subject_ids)),
+    'studentsAffected', v_students,
+    'questionBankQuestionsPreserved', v_question_bank
+  ) into v_counts;
 
   select
     (select count(*) from public.assessment_tests t
@@ -182,36 +176,7 @@ begin
     'questionBankLinksWillBeDetached', v_question_bank,
     'crossBatchReferencesWillBeDetached', v_cross_batch_refs,
     'externalOrdersBlockingDeletion', v_external_offer_orders,
-    'counts', jsonb_build_object(
-      'tests', v_counts[1],
-      'schedules', v_counts[2],
-      'testSections', v_counts[3],
-      'testQuestionPlacements', v_counts[4],
-      'attempts', v_counts[5],
-      'attemptQuestionSnapshots', v_counts[6],
-      'attemptAnswers', v_counts[7],
-      'attemptOptions', v_counts[8],
-      'enrollments', v_counts[9],
-      'assignments', v_counts[10],
-      'assignmentSubmissions', v_counts[11],
-      'announcements', v_counts[12],
-      'notificationOutbox', v_counts[13],
-      'learningResources', v_counts[14],
-      'learningResourceSources', v_counts[15],
-      'teacherAssignments', v_counts[16],
-      'batchOffers', v_counts[17],
-      'commerceOrders', v_counts[18],
-      'commercePayments', v_counts[19],
-      'commerceReceipts', v_counts[20],
-      'lectureAttendance', v_counts[21],
-      'lectureDeliverySources', v_counts[22],
-      'lectureVideoAssets', v_counts[23],
-      'lectures', v_counts[24],
-      'modules', v_counts[25],
-      'subjects', v_counts[26],
-      'studentsAffected', v_counts[27],
-      'questionBankQuestionsPreserved', v_counts[28]
-    )
+    'counts', v_counts
   );
 end;
 $function$;

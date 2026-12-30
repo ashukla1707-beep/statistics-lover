@@ -13,3 +13,13 @@
 .delivery-recording-list .delivery-video-asset>div:first-child{min-width:min(100%,260px);flex:1}
 .delivery-recording-list .admin-form-actions{justify-content:flex-end}
 @media(max-width:600px){.delivery-recording-list .admin-form-actions{width:100%;display:grid;grid-template-columns:1fr}.delivery-recording-list .admin-form-actions .button{width:100%}}
+
+.live-classroom-screen-picker{display:flex;flex-wrap:wrap;gap:.55rem;margin:0 0 .85rem}
+.live-classroom-screen-select{font-size:.85rem}
+.live-classroom-screen-select.is-selected{border-color:var(--primary,#2563eb);box-shadow:inset 0 0 0 1px var(--primary,#2563eb)}
+.live-classroom-grid.has-featured-screen{grid-template-columns:minmax(0,1fr) minmax(180px,260px);align-items:start}
+.live-classroom-featured-screen{grid-column:1;grid-row:1 / span 8;min-width:0}
+.live-classroom-featured-screen .live-classroom-tile-screen .live-classroom-video{aspect-ratio:16/9}
+.live-classroom-featured-presenter{grid-column:2;min-width:0}
+.live-classroom-grid.has-featured-screen .live-classroom-featured-presenter .live-classroom-video{aspect-ratio:16/9}
+@media(max-width:700px){.live-classroom-grid.has-featured-screen{grid-template-columns:1fr}.live-classroom-featured-screen,.live-classroom-featured-presenter{grid-column:1;grid-row:auto}}

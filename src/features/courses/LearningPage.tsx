@@ -171,6 +171,7 @@ export function LearningPage() {
                         <div className="learning-lecture-list">{module.lectures.map((lecture) => {
                           const deliveryActions = actionsByLecture.get(lecture.id) ?? []
                           const lectureResources = resourcesByScope.get(`lecture:${lecture.id}`) ?? []
+                          const hasInternalLiveClassroom = (lecture.deliveryMode === 'live' || lecture.deliveryMode === 'hybrid') && Boolean(lecture.scheduledAt && lecture.durationMinutes)
                           return <article className="learning-lecture" key={lecture.id}>
                             <div className="learning-lecture-index">{lecture.position + 1}</div>
                             <div className="learning-lecture-copy">
@@ -178,16 +179,17 @@ export function LearningPage() {
                               <span>{humanize(lecture.deliveryMode)}{lecture.durationMinutes ? ` · ${lecture.durationMinutes} min` : ''}</span>
                               {lecture.scheduledAt && <small>{new Date(lecture.scheduledAt).toLocaleString()}</small>}
                               {lecture.description && <div className="learning-lecture-rich-description"><RichContent content={lecture.description}/></div>}
-                              {(deliveryActions.length > 0 || state.videoLectureIds.includes(lecture.id)) && <div className="learning-delivery-actions">
+                              {(deliveryActions.length > 0 || state.videoLectureIds.includes(lecture.id) || hasInternalLiveClassroom) && <div className="learning-delivery-actions">
                                 {state.videoLectureIds.includes(lecture.id) && <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`}>Watch private video</Link>}
-                                {deliveryActions.map((action) => action.provider === 'google_drive' && action.actionKind === 'watch' ? (
+                                {hasInternalLiveClassroom && <Link className="button button-small" to={`/learn/${batchId}/live/${lecture.id}`}>Join live classroom</Link>}
+                                {deliveryActions.filter((action) => !(hasInternalLiveClassroom && action.actionKind === 'join')).map((action) => action.provider === 'google_drive' && action.actionKind === 'watch' ? (
                                   <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} key={`${action.lectureId}-${action.actionKind}`}>{action.label}</Link>
                                 ) : (
                                   <a className="button button-small" href={action.actionUrl} target="_blank" rel="noreferrer" key={`${action.lectureId}-${action.actionKind}`}>{action.label}</a>
                                 ))}
                               </div>}
                               <ResourceLinks resources={lectureResources} title="Lecture resources" />
-                              {(deliveryActions.length > 0 || state.videoLectureIds.includes(lecture.id)) && <small className="learning-provider-note">Access checked for your enrollment · private video links expire after 60 minutes</small>}
+                              {(deliveryActions.length > 0 || state.videoLectureIds.includes(lecture.id) || hasInternalLiveClassroom) && <small className="learning-provider-note">{hasInternalLiveClassroom ? "Live classroom opens automatically 15 minutes before class · attendance is automatic" : "Access checked for your enrollment · private video links expire after 60 minutes"}</small>}
                             </div>
                           </article>
                         })}</div>

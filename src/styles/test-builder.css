@@ -14,3 +14,22 @@
 .test-selected-questions .math-content-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .test-question-choice .math-content-inline,
 .test-selected-questions .math-content-inline{max-width:100%;overflow-x:auto;overflow-y:hidden}
+
+/* Give question previews the full editor width on desktop as well as mobile.
+   Narrow side-by-side columns make inline formula-heavy questions unreadable. */
+.test-question-layout{grid-template-columns:minmax(0,1fr)}
+.test-selected-questions article{grid-template-columns:minmax(0,1fr) minmax(110px,140px) minmax(110px,140px) auto;align-items:end}
+.test-selected-questions article>div:first-child{grid-column:1/-1;min-width:0;width:100%}
+.test-selected-questions article>div:first-child>strong{display:block;width:100%;min-width:0;max-width:100%;font-weight:650;line-height:1.6}
+.test-selected-questions article>label{min-width:0}
+.test-question-bank{max-height:640px}
+.test-question-choice{padding:14px 16px}
+.test-question-choice>strong{font-size:.9rem;line-height:1.65;font-weight:650}
+.test-question-choice .math-content-display-fit,
+.test-selected-questions .math-content-display-fit{max-width:100%}
+.test-question-choice .math-content-inline,
+.test-selected-questions .math-content-inline{display:inline-block;max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:middle}
+@media(max-width:620px){
+ .test-selected-questions article{grid-template-columns:minmax(0,1fr)}
+ .test-selected-questions article>div:first-child{grid-column:1}
+}

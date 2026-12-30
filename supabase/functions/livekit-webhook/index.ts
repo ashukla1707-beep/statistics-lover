@@ -120,7 +120,7 @@ Deno.serve(async (req: Request) => {
         return new Response("Could not persist LiveKit egress event", { status: 500 });
       }
 
-      if (event.event === "egress_ended" && String(egress.status) === "EGRESS_COMPLETE" && egress.backupStorageUsed !== true) {
+      if (event.event === "egress_ended" && ["EGRESS_COMPLETE", "3"].includes(String(egress.status)) && egress.backupStorageUsed !== true) {
         const { data: recording, error: lookupError } = await admin
           .from("live_classroom_recordings")
           .select("id,bucket_id,object_prefix,playlist_path")

@@ -3,6 +3,7 @@ import { useAuth } from '../auth'
 import {
   createManagedBatch,
   createManagedCourse,
+  deleteManagedBatch,
   deleteManagedCourse,
   getManagedBatchDeletePreview,
   processPendingBatchStorageCleanup,
@@ -353,12 +354,12 @@ export function AcademicManagementPage() {
         'The parent course and all student accounts will remain.',
         '',
         'This action is permanent and cannot be undone.',
-      ].join('\\n')
+      ].join('\n')
 
       if (!window.confirm(summary)) return
 
       const typedTitle = window.prompt(
-        `To confirm permanent deletion, type the exact batch name:\\n${batch.title}`,
+        `To confirm permanent deletion, type the exact batch name:\n${batch.title}`,
       )
       if (typedTitle !== batch.title) {
         if (typedTitle !== null) setNotice('Batch deletion cancelled because the batch name did not match.')

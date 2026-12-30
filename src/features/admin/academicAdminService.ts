@@ -53,6 +53,7 @@ export interface ManagedBatchDeletePreview {
     assignmentSubmissions: number
     announcements: number
     notificationOutbox: number
+    inAppNotifications: number
     learningResources: number
     learningResourceSources: number
     teacherAssignments: number

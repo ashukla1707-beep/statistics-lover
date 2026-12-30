@@ -11,6 +11,10 @@ export interface AttendanceRosterRow{
   status:AttendanceStatus|null
   note:string
   markedAt:string|null
+  source:'manual'|'recorded_video'|'google_meet'|null
+  watchedSeconds:number|null
+  watchDurationSeconds:number|null
+  completionPercent:number|null
 }
 
 export interface StudentAttendanceRecord{
@@ -27,6 +31,8 @@ export interface StudentAttendanceRecord{
 type RosterRow={
   enrollment_id:string;student_id:string;full_name:string|null;email:string|null;attendance_id:string|null
   attendance_status:AttendanceStatus|null;note:string|null;marked_at:string|null
+  attendance_source:'manual'|'recorded_video'|'google_meet'|null;watched_seconds:number|null
+  watch_duration_seconds:number|null;completion_percent:number|null
 }
 type StudentRow={
   lecture_id:string;lecture_title:string;subject_title:string;module_title:string;scheduled_at:string|null
@@ -39,6 +45,8 @@ export async function loadAttendanceRoster(lectureId:string):Promise<AttendanceR
   return ((data??[]) as RosterRow[]).map((row)=>({
     enrollmentId:row.enrollment_id,studentId:row.student_id,fullName:row.full_name,email:row.email,
     attendanceId:row.attendance_id,status:row.attendance_status,note:row.note??'',markedAt:row.marked_at,
+    source:row.attendance_source,watchedSeconds:row.watched_seconds,watchDurationSeconds:row.watch_duration_seconds,
+    completionPercent:row.completion_percent===null?null:Number(row.completion_percent),
   }))
 }
 
@@ -50,6 +58,7 @@ export async function saveLectureAttendance(
   const {error}=await requireSupabase().from('lecture_attendance').upsert(
     rows.map((row)=>({
       lecture_id:lectureId,enrollment_id:row.enrollmentId,status:row.status,note:row.note.trim()||null,
+      attendance_source:'manual',auto_marked_at:null,
     })),
     {onConflict:'lecture_id,enrollment_id'},
   )

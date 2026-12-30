@@ -1,0 +1,262 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import {
+  Participant,
+  Room,
+  RoomEvent,
+  Track,
+  type Track as LiveKitTrack,
+} from 'livekit-client'
+import { BackLink } from '../../components/ui/BackLink'
+import { getLiveClassroomState, type LiveClassroomState } from './liveClassroomService'
+import '../../styles/live-classroom.css'
+
+function formatTime(value?: string) {
+  if (!value) return '—'
+  return new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+function VideoTile({ participant, local }: { participant: Participant; local: boolean }) {
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const video = participant.getTrackPublication(Track.Source.Camera)?.track
+  const audio = participant.getTrackPublication(Track.Source.Microphone)?.track
+
+  useEffect(() => {
+    if (!video || !videoRef.current) return
+    video.attach(videoRef.current)
+    return () => { video.detach(videoRef.current!) }
+  }, [video])
+
+  useEffect(() => {
+    if (!audio || !audioRef.current) return
+    audio.attach(audioRef.current)
+    return () => { audio.detach(audioRef.current!) }
+  }, [audio])
+
+  return (
+    <article className="live-classroom-tile">
+      <div className="live-classroom-video">
+        {video ? (
+          <video ref={videoRef} autoPlay playsInline muted={local} />
+        ) : (
+          <div className="live-classroom-avatar">{(participant.name || participant.identity).slice(0, 1).toUpperCase()}</div>
+        )}
+        <audio ref={audioRef} autoPlay />
+      </div>
+      <div className="live-classroom-participant-name">
+        {participant.name || (local ? 'You' : 'Participant')}{local ? ' · You' : ''}
+      </div>
+    </article>
+  )
+}
+
+export function LiveClassroomPage() {
+  const { batchId = '', lectureId = '' } = useParams()
+  const [classState, setClassState] = useState<LiveClassroomState | null>(null)
+  const [participants, setParticipants] = useState<Participant[]>([])
+  const [room, setRoom] = useState<Room | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [microphoneEnabled, setMicrophoneEnabled] = useState(true)
+  const [cameraEnabled, setCameraEnabled] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const roomRef = useRef<Room | null>(null)
+
+  const refreshState = useCallback(async () => {
+    if (!lectureId) return
+    try {
+      const next = await getLiveClassroomState(lectureId, false)
+      setClassState(next)
+      setError(next.error ?? null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not check the classroom schedule.')
+    }
+  }, [lectureId])
+
+  useEffect(() => {
+    void refreshState()
+    const poll = window.setInterval(() => {
+      if (!roomRef.current) void refreshState()
+    }, 15_000)
+    return () => window.clearInterval(poll)
+  }, [refreshState])
+
+  useEffect(() => {
+    if (!classState?.endsAt || !roomRef.current) return
+    const remaining = Date.parse(classState.endsAt) - Date.now()
+    if (remaining <= 0) {
+      roomRef.current.disconnect()
+      setRoom(null)
+      roomRef.current = null
+      return
+    }
+    const timer = window.setTimeout(() => {
+      roomRef.current?.disconnect()
+      roomRef.current = null
+      setRoom(null)
+      setError('The scheduled class has ended.')
+      setClassState((current) => current ? { ...current, state: 'ended' } : current)
+    }, remaining)
+    return () => window.clearTimeout(timer)
+  }, [classState?.endsAt, room])
+
+  const updateParticipants = useCallback((activeRoom: Room) => {
+    setParticipants([activeRoom.localParticipant, ...activeRoom.remoteParticipants.values()])
+  }, [])
+
+  async function joinClassroom() {
+    if (!lectureId || busy || roomRef.current) return
+    setBusy(true)
+    setError(null)
+    try {
+      const access = await getLiveClassroomState(lectureId, true)
+      setClassState(access)
+      if (access.state !== 'open' || !access.serverUrl || !access.participantToken) {
+        setError(access.state === 'scheduled'
+          ? 'The classroom has not opened yet.'
+          : access.state === 'ended'
+            ? 'The scheduled class has ended.'
+            : access.error || 'The classroom is not available.')
+        return
+      }
+
+      const nextRoom = new Room({ adaptiveStream: true, dynacast: true })
+      roomRef.current = nextRoom
+      nextRoom.on(RoomEvent.ParticipantConnected, () => updateParticipants(nextRoom))
+      nextRoom.on(RoomEvent.ParticipantDisconnected, () => updateParticipants(nextRoom))
+      nextRoom.on(RoomEvent.TrackSubscribed, () => updateParticipants(nextRoom))
+      nextRoom.on(RoomEvent.TrackUnsubscribed, () => updateParticipants(nextRoom))
+      nextRoom.on(RoomEvent.LocalTrackPublished, () => updateParticipants(nextRoom))
+      nextRoom.on(RoomEvent.LocalTrackUnpublished, () => updateParticipants(nextRoom))
+      nextRoom.on(RoomEvent.TrackMuted, () => updateParticipants(nextRoom))
+      nextRoom.on(RoomEvent.TrackUnmuted, () => updateParticipants(nextRoom))
+      nextRoom.on(RoomEvent.Disconnected, () => {
+        setRoom(null)
+        roomRef.current = null
+        setParticipants([])
+      })
+
+      await nextRoom.connect(access.serverUrl, access.participantToken)
+      await nextRoom.localParticipant.setMicrophoneEnabled(true)
+      await nextRoom.localParticipant.setCameraEnabled(true)
+      setRoom(nextRoom)
+      updateParticipants(nextRoom)
+      setMicrophoneEnabled(true)
+      setCameraEnabled(true)
+    } catch (cause) {
+      roomRef.current?.disconnect()
+      roomRef.current = null
+      setRoom(null)
+      setError(cause instanceof Error ? cause.message : 'Could not join the classroom.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function toggleMicrophone() {
+    if (!room) return
+    const next = !microphoneEnabled
+    await room.localParticipant.setMicrophoneEnabled(next)
+    setMicrophoneEnabled(next)
+  }
+
+  async function toggleCamera() {
+    if (!room) return
+    const next = !cameraEnabled
+    await room.localParticipant.setCameraEnabled(next)
+    setCameraEnabled(next)
+  }
+
+  function leaveClassroom() {
+    roomRef.current?.disconnect()
+    roomRef.current = null
+    setRoom(null)
+    setParticipants([])
+  }
+
+  useEffect(() => () => {
+    roomRef.current?.disconnect()
+    roomRef.current = null
+  }, [])
+
+  const isOpen = classState?.state === 'open'
+  const isScheduled = classState?.state === 'scheduled'
+
+  return (
+    <section className="live-classroom-page">
+      <div className="container live-classroom-shell">
+        <BackLink to={`/learn/${batchId}`}>Back to learning space</BackLink>
+        <header className="live-classroom-heading">
+          <span className="eyebrow">Statistics Lover Live Classroom</span>
+          <h1>{classState?.lectureTitle || 'Live class'}</h1>
+          <p>Class access follows the published lecture timetable. Attendance is recorded automatically when you connect.</p>
+        </header>
+
+        {!room && (
+          <section className="live-classroom-status-card">
+            {isScheduled ? (
+              <>
+                <span className="live-classroom-status">Scheduled</span>
+                <h2>Classroom opens automatically</h2>
+                <p>Early joining opens 15 minutes before the scheduled start. No teacher or admin needs to start attendance.</p>
+                <dl>
+                  <div><dt>Scheduled start</dt><dd>{formatTime(classState?.scheduledAt)}</dd></div>
+                  <div><dt>Join opens</dt><dd>{formatTime(classState?.joinOpensAt)}</dd></div>
+                </dl>
+                <p className="live-classroom-countdown">
+                  {classState?.minutesUntilOpen === 0 ? 'Opening now…' : `Opens in about ${classState?.minutesUntilOpen ?? '—'} minutes`}
+                </p>
+              </>
+            ) : classState?.state === 'ended' ? (
+              <>
+                <span className="live-classroom-status">Ended</span>
+                <h2>This class has ended</h2>
+                <p>Attendance has been finalized automatically from the recorded participant connection times.</p>
+                <p>Scheduled end: {formatTime(classState.endsAt)}</p>
+              </>
+            ) : (
+              <>
+                <span className="live-classroom-status">Checking schedule</span>
+                <h2>Preparing your classroom</h2>
+                <p>The classroom will become available automatically 15 minutes before its scheduled start.</p>
+              </>
+            )}
+            {isOpen && (
+              <button className="button live-classroom-join" type="button" onClick={() => void joinClassroom()} disabled={busy}>
+                {busy ? 'Connecting…' : 'Join live classroom'}
+              </button>
+            )}
+          </section>
+        )}
+
+        {room && (
+          <section className="live-classroom-call">
+            <div className="live-classroom-call-top">
+              <div><span className="live-classroom-status live-classroom-status-open">Live</span><p>Participants: {participants.length}</p></div>
+              <p>Scheduled end: {formatTime(classState?.endsAt)}</p>
+            </div>
+            <div className="live-classroom-grid">
+              {participants.map((participant) => (
+                <VideoTile key={participant.identity} participant={participant} local={participant.identity === room.localParticipant.identity} />
+              ))}
+            </div>
+            <div className="live-classroom-controls">
+              <button className="button button-secondary" type="button" onClick={() => void toggleMicrophone()}>
+                {microphoneEnabled ? 'Mute microphone' : 'Unmute microphone'}
+              </button>
+              <button className="button button-secondary" type="button" onClick={() => void toggleCamera()}>
+                {cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+              </button>
+              <button className="button live-classroom-leave" type="button" onClick={leaveClassroom}>Leave classroom</button>
+            </div>
+          </section>
+        )}
+
+        {error && <p className="live-classroom-error" role="alert">{error}</p>}
+        {!room && !isOpen && classState?.state !== 'ended' && (
+          <p className="live-classroom-refresh">This page checks the schedule automatically every 15 seconds.</p>
+        )}
+      </div>
+    </section>
+  )
+}

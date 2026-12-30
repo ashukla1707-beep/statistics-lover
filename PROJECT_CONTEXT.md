@@ -2311,3 +2311,350 @@ Target project is Statistics Lover Dev, Supabase project ID `wjsudutyvsssfhrdqvb
 - Database/RPC simulation has passed, but it is not a substitute for the owner's physical-browser test. Do not mark the full end-to-end acceptance plan complete until the user confirms the live UI.
 - After Vercel's quota resets, create/verify a Preview built from the exact then-current `develop` HEAD and check GitHub Quality on the same SHA.
 - Keep `main`, Production Vercel deployment and Production Supabase untouched until a separate, explicit release approval.
+
+---
+
+## LATEST HANDOFF — PHASE 2 TEST BRANCH READY; 100K EXPLANATIONS; DEV QUESTION BANK CLEARED (2026-12-30)
+
+### Current test branch and PR
+- Active user-testing branch: `fix/phase-2-math-rendering-import`.
+- Base is the stable `develop` commit `c6e0d35006cf2610dd640459aa6c0cb016089395`; comparison confirms the branch is ahead of this base and not behind it.
+- Draft PR: [#96 — fix: complete Phase 2 math rendering and LaTeX import](https://github.com/ashukla1707-beep/statistics-lover/pull/96).
+- Phase 2 application-code validation HEAD: `72e6d9d9172fedb508ce1176e4414a3f9c4c3e79` (all Quality checks passed). Subsequent commits `bc08c9b` and `73950ee` only updated `PROJECT_CONTEXT.md`; no application code changed after the passing code-validation HEAD. `73950ee40f7068d5358c594af623fc75caaf5e2e` is the latest fully verified branch/Preview checkpoint before this context-only handoff update.
+- Latest completed code Quality run: `52684121510`, run 910, completed **success**. Typecheck, Vitest suite, lint and build all passed.
+- Documentation-only HEAD `bc08c9b` triggered Quality run `52686637797` (run 911), which completed **success**. The next documentation-only sync commit `73950ee` triggered run `52686736321` (run 912); typecheck passed and the Vitest suite was running at the latest check. No application code changed in either documentation-only commit.
+- Latest READY Vercel Preview at this checkpoint: deployment `dpl_32sXtjxidXWSe2TYTCZWrM8fmPj3`, built from branch checkpoint `73950ee40f7068d5358c594af623fc75caaf5e2e`.
+  - URL: https://statistics-lover-qlm2tiga7-statistics-lover.vercel.app.
+  - Earlier exact-HEAD documentation checkpoint `bc08c9b` also had a READY Preview: `dpl_5YXUPkqfmzFCafkoAm4HFeBhugi6`, URL https://statistics-lover-ngw2tv9eo-statistics-lover.vercel.app.
+  - This is a Preview deployment only. No Production deployment was made.
+- Keep PR #96 draft/unmerged until the owner finishes the manual tests and approves the merge. Do not merge into `develop` automatically.
+
+### Phase 2 scope on the test branch
+- Keep the existing Statistics Lover numbered LaTeX importer format only:
+  - `\\Question{...}`, `\\Option{...}`, `\\AnswerKey{...}`, `\\Explanation{...}`, `\\QuestionImage{...}`.
+- The user explicitly said standard exam-class import is not needed. Support for `\\question`, `\\choice`, `\\correctchoice` and `\\CorrectChoice` was removed from the branch. Do not re-add it unless the user asks.
+- Shared `MathContent` rendering is applied to:
+  - Bulk importer preview,
+  - Test Builder selected-question and question-bank previews plus test-only question preview,
+  - Student live attempt options (student question prompts and result review already use MathContent),
+  - Printed/PDF question prompts, options, answer text, choice answers and explanations.
+- Added regression coverage for multiline `cases` display math and prose following the display delimiter.
+- The importer checks all parsed explanations before starting the save loop. If any explanation exceeds the configured limit, it blocks the entire batch before any question is saved; this prevents partial imports from an overlong explanation.
+- Preserve QuestionVisuals, SVG diagrams, linked images, existing custom import parsing and answer-key handling.
+
+### Explanation maximum raised to 100,000 characters
+- User requested an explanation limit of one lakh (100,000) characters.
+- Frontend/service now use the shared `ASSESSMENT_EXPLANATION_MAX_LENGTH = 100000` constant in:
+  - Bulk LaTeX importer preflight validation and error display,
+  - Question Bank explanation textarea,
+  - Test Builder test-only explanation textarea,
+  - Question Bank save validation,
+  - Test Builder save validation.
+- Added a parser regression test with an exactly 100,000-character explanation.
+- Development Supabase project: `wjsudutyvsssfhrdqvbr` (Statistics Lover Dev).
+- Dev migration ledger already contains `20261228103251_increase_assessment_explanation_length_limit`.
+- Live Dev constraint was freshly queried and confirmed:
+  `assessment_questions_explanation_length CHECK (explanation IS NULL OR char_length(explanation) <= 100000)`.
+- No new migration was required and no Supabase schema write was performed for the 100,000-character request. Production constraint was not inspected or changed as part of this work.
+- Do not add another duplicate explanation-limit migration; the Dev DB already has the 100,000 check.
+
+### Dev Question Bank data cleanup — completed and reverified
+- The owner explicitly authorized deleting all 195 Question Bank questions from Dev.
+- Deleted 195 rows from `public.assessment_questions`.
+- Removed 82 linked `public.assessment_test_questions` placements referencing Question Bank records first, then deleted the question rows.
+- Final fresh verification on Dev:
+  - Question Bank questions: **0**
+  - Question Bank linked placements: **0**
+  - Test-only question placements: **0**
+- Historical attempt snapshots were not deleted. Fresh verification shows:
+  - `assessment_attempt_questions`: 263
+  - `assessment_attempt_answers`: 239
+  - `assessment_attempt_options`: 1,052
+- Note: a prior intermediate aggregate query appeared to return the former 195 question rows, but a fresh final count immediately before this handoff reconfirmed zero questions and zero linked placements. Use the latest verified counts above as authoritative.
+
+### Existing tests and attempt history — deletion explicitly deferred
+- The user asked to delete all tests, then explicitly said to do that later. **No test, schedule or attempt history deletion was performed.**
+- Current fresh Dev counts:
+  - Assessment tests: **6**
+  - Assessment schedules: **5** (count includes soft-deleted schedules)
+  - Schedule-enrollment assignment rows: **0**
+  - Student attempts: **22**
+  - Historical attempt question snapshots: **263**
+  - Historical attempt answers: **239**
+  - Attempt option snapshots: **1,052**
+- Foreign-key review showed test sections and schedules cascade from tests, but attempts reference schedules with RESTRICT. Therefore, deleting tests/schedules outright would require an explicit decision about associated attempts and their answer/snapshot history.
+- Do not delete tests, schedules, attempts, answers or attempt snapshots until the owner returns to this cleanup and explicitly confirms the desired history treatment. The likely cleanup action needs a deliberate full-scope transaction and a pre-delete count/backup plan.
+- Production database remains untouched.
+
+### Owner's remaining manual testing checklist
+Use the latest READY Preview URL above (application code is from validated HEAD `72e6d9d`; later commits in this checkpoint were documentation-only). The owner has said the prior Phase 2 version behaved well; the current test branch additionally includes the 100,000-character limit and is the one to verify now.
+
+1. Bulk importer:
+   - Import the existing Statistics Lover numbered format only.
+   - Import the full 30-question paper, including the long explanation that previously failed.
+   - Check parser output for fractions, matrices, summations, multiline `cases`, diagrams and linked images.
+   - Confirm all questions pass preflight and save; reopen them from Question Bank.
+2. 100,000-character boundary:
+   - Verify a question with exactly 100,000 explanation characters can be saved and reopened.
+   - Verify an explanation exceeding 100,000 is identified and blocks the entire batch before any save begins.
+3. Question Bank:
+   - Edit and reopen questions, verify long explanation content and math preview, image and SVG preservation.
+4. Test Builder:
+   - Add reusable questions and create test-only questions; verify previews, save/reopen and long test-only explanations.
+5. Student runner and results:
+   - Verify mathematical options, submission, released result view, expected answers and long explanations.
+6. Print/PDF:
+   - Generate question paper, answer key and solutions; check equations, spacing and long explanations.
+
+- Do not delete the six existing tests or their 22 attempts as part of this testing. That cleanup is a separate deferred task.
+- Do not mark Phase 2 complete or merge PR #96 until owner reports browser testing results.
+- Production Vercel, Production Supabase, `main` and `develop` remain untouched by this Phase 2 branch work. The hardening changes merged into `develop` are retained as the base and must not be reverted or overwritten.
+
+---
+
+## FOLLOW-UP — TEST BUILDER MOBILE QUESTION CARDS OVERFLOW FIXED (2026-12-30)
+
+### User-reported issue
+- Owner supplied two mobile screenshots from Test Builder while creating a test.
+- Both Question Bank preview cards and already-selected question cards extended past the right side of the phone viewport. Plain question text and inline/display math were cut off horizontally.
+- Screenshot browser address showed a `workers.dev` host, not the current Vercel branch Preview. For testing this branch, use the Vercel Preview URL recorded below so the tested app source is known.
+
+### Root cause and code fix
+- Test Builder's CSS grid tracks and nested card contents retained intrinsic minimum widths. Long KaTeX/math content could force the card/grid wider than the mobile viewport.
+- Updated `src/styles/test-builder.css` on `fix/phase-2-math-rendering-import` only:
+  - Constrain Test Builder question layout and nested grids to `minmax(0, 1fr)` on narrow viewports.
+  - Set selected-question and question-bank card widths/max-widths to 100%, with `min-width: 0` and border-box sizing.
+  - Allow question text and card children to wrap within the viewport.
+  - Contain long inline KaTeX formulas inside their own horizontal-scroll region instead of expanding the page/card.
+  - Apply one-column mobile layout to selected-question cards and bank cards.
+- No TypeScript/business logic, question data, Question Bank logic, hardening functionality, or Supabase schema was changed for this fix.
+
+### Validation and exact test Preview
+- Fix commit: `f50b8763b5e99653a72f015fa5059f3ae0af3b08`, followed by selected-question mobile grid refinement commit `e4d336c543a5461d405f4d42f98db40c11d0f81a`.
+- GitHub Quality run `52690664262`, run 915, for `e4d336c` completed **success**:
+  - migration version check, TypeScript, SVG/Vitest tests, lint and build all passed.
+- Vercel Preview deployment `dpl_3wK9VSmFvWBmWiqJTJPVge8Lv2Ri` is **READY** and built from exact commit `e4d336c543a5461d405f4d42f98db40c11d0f81a`.
+  - URL: https://statistics-lover-445jndy4h-statistics-lover.vercel.app
+- Manual Android/mobile browser verification is still required. Have the owner test on the exact Vercel URL above (not the old workers.dev address) and confirm whether both bank and selected-question cards now fit. Check an equation-heavy prompt and a long plain-text prompt.
+- PR #96 remains draft/open/unmerged. No change to `develop`, Production Vercel or Production Supabase.
+
+---
+
+## FOLLOW-UP — QUESTION PREVIEW READABILITY ON WIDE/DESKTOP LAYOUT (2026-12-30)
+
+### Owner feedback after first mobile overflow fix
+- Owner tested again and supplied a desktop-site screenshot plus a phone screenshot.
+- The first CSS fix prevented the long AQI question from extending beyond the phone card, but the desktop-site screenshot showed the question builder still used two narrow side-by-side columns. The question bank's formula-heavy cards were compressed and inline formulas visually crowded/overlapped. The selected-question prompt shared a row with marks/negative/remove controls, making its content area too narrow.
+- This is a Test Builder presentation issue, not a change to LaTeX import format or stored question text.
+
+### Second UI refinement
+- On `fix/phase-2-math-rendering-import`, `src/styles/test-builder.css` now:
+  - Uses one full-width column for the selected-questions and question-bank sections on desktop as well as mobile.
+  - Gives selected question prompt its own full-width row; marks, negative marks and remove controls are placed below the prompt instead of squeezing its content beside controls.
+  - Increases question-bank card padding and readable prompt line spacing/font size.
+  - Keeps long inline KaTeX formulas contained in their preview region.
+- No changes to app logic, question text/data, import format, database, or Production. Existing hardening branch changes remain untouched.
+- Fix commit: `f567a9a93fff6245fab5ef2bf47e873b833f8741`.
+- Next: verify GitHub Quality and Vercel Preview for this exact commit; owner must retest both desktop-site and mobile views using the new Preview URL. Do not merge PR #96 until the owner confirms.
+
+---
+
+## FOLLOW-UP — REMOVE GREY INLINE-MATH SCROLLBAR ARTIFACTS (2026-12-30)
+
+- Owner supplied another screenshot after the full-width Test Builder layout refinement. The selected question and question-bank cards were now fitting, but small grey horizontal lines appeared beneath individual inline math fragments (for example, subscripts and fractions).
+- Root cause: the Test Builder override set `overflow-x: auto; overflow-y: hidden` on every `.math-content-inline`. Browser rendered a tiny horizontal scrollbar for each inline KaTeX fragment, which looked like a grey underline under mathematical symbols.
+- Fixed on `fix/phase-2-math-rendering-import` in `src/styles/test-builder.css`:
+  - Removed auto-scrollbar behavior from inline math elements.
+  - Set `overflow: clip` for inline KaTeX previews, preventing scrollbar artifacts while retaining the constrained card layout.
+  - Did not change display-math scrolling, Question Bank data, importer logic or assessment hardening.
+- Fix commit: `2f48b0bc64ad2b15b63c2e55f15b64a761e8e6c6`.
+- Latest preview is being generated from this exact commit: deployment `dpl_HuZWXZJWHV18vC7yqds6d1qS5BH2`; URL https://statistics-lover-3nld6iktg-statistics-lover.vercel.app. Verify it reaches READY before asking the owner to retest.
+- GitHub Quality run `52701768867` (run 919) for CSS fix commit `2f48b0b` completed **success**: migration version check, TypeScript, SVG/Vitest tests, lint and build all passed.
+- Owner should retest inline symbols/fractions on both mobile and desktop using the latest Preview. Also confirm long expressions remain readable; overflow clipping may clip a single inline formula if it is wider than the card.
+- PR #96 remains draft/unmerged. No `develop`, Production Vercel, Production Supabase or shared database changes were made for this CSS-only fix.
+
+---
+
+## OWNER ACCEPTANCE — PHASE 2 PREVIEW TESTING CONFIRMED WORKING (2026-12-30)
+
+- Owner tested the latest Phase 2 Vercel Preview on desktop/mobile after the Test Builder question-card layout and inline-math scrollbar fixes, and confirmed: "Now everything is working good."
+- Treat the owner-reported manual acceptance for the issues addressed in PR #96 as **passed**:
+  - Question text and mathematical expressions are no longer cut off in Test Builder question cards.
+  - Selected-question and Question Bank previews use the improved full-width layout.
+  - Grey scrollbar artifacts beneath inline mathematical symbols/fractions are gone.
+  - The existing Statistics Lover LaTeX import flow and 100,000-character explanation limit remain in the tested branch.
+- The latest code-validation commit for the grey-line fix is `2f48b0bc64ad2b15b63c2e55f15b64a761e8e6c6`; GitHub Quality run `52701768867` completed successfully, and Vercel Preview deployment `dpl_HuZWXZJWHV18vC7yqds6d1qS5BH2` was READY for that exact commit.
+- Subsequent commits only updated `PROJECT_CONTEXT.md`; no application code changed after this validated fix.
+- PR [#96](https://github.com/ashukla1707-beep/statistics-lover/pull/96) remains draft/open/unmerged. The user's confirmation is acceptance of the Preview behavior, **not an instruction to merge**.
+- Next decision: ask/await the owner's explicit merge approval separately. Until then, keep `develop`, Production Vercel and Production Supabase untouched.
+- Phase 2 manual Preview acceptance for the reported rendering, Test Builder layout, and explanation-limit issues is complete. Do not confuse this with full platform release readiness or mark unrelated roadmap phases complete.
+- Deletion of the six Development tests and their 22 attempts remains deferred, as previously requested.
+
+---
+
+## FOLLOW-UP — SECTION-SPECIFIC QUESTION FILTERS AND TEST-WIDE QUESTION UNIQUENESS (2026-12-30)
+
+### Owner request
+- While building a multi-section test, question-bank filters were global to the whole test builder. Owner requested independent filters for Section 1, Section 2, etc.
+- Owner also requested that once a Question Bank question is selected anywhere in the test, it must not be selectable/repeated in any other section.
+
+### Implemented on Phase 2 branch
+- Branch: `fix/phase-2-math-rendering-import`.
+- Current code commit: `86d272d554711cc8b8cbfda832a306c6bca44b2b`.
+- `SectionDraft` now owns its own UI-only filter state (not persisted as test data):
+  - Question course,
+  - Question batch,
+  - Question library/subject,
+  - Question module,
+  - Question lecture,
+  - Question type,
+  - Question source (all/original/PYQ),
+  - PYQ year when PYQ is selected.
+- Removed the old single, global set of question filters from the top of the builder. The same filter controls now render inside each section.
+- Filter options cascade independently within each section: course narrows batches, batch narrows subjects, subject narrows modules, module narrows lectures. Changing a parent filter resets dependent filters.
+- PYQ test mode defaults the first section to PYQ-only; additional sections inherit that source mode. Each section can change its own source/year afterward.
+- The section picker derives a set of all Question Bank IDs already selected in any section. These records are hidden from every section's Question Bank picker, including the section in which they are already selected.
+- `addQuestion` contains an additional state-level duplicate guard in case a stale click races with a section update.
+- `testBuilderService.validateTestInput` now tracks Question Bank IDs across the entire test, not just within a section, and rejects any duplicate across sections before the save RPC. Test-only questions remain separate entries and are not treated as Question Bank records.
+- If filters return no available questions, the section picker explains that questions already selected in another section are hidden.
+- Existing test sections loaded for editing receive default UI filters; filters are independent while editing, and are not persisted as part of the assessment data model.
+
+### Validation and preview
+- GitHub Quality run `52704777493`, run 926, completed **success**:
+  - Supabase migration-version check,
+  - TypeScript,
+  - SVG/Vitest test suite,
+  - ESLint,
+  - Production build.
+- READY Vercel Preview deployment: `dpl_CrLsSXWHNCcthPMZocoqPvQwSrdS`.
+- Exact source commit: `86d272d554711cc8b8cbfda832a306c6bca44b2b`.
+- Preview URL: https://statistics-lover-933rztlbz-statistics-lover.vercel.app.
+- Manual verification still required: set one filter in Section 1 and a different filter in Section 2; verify they do not affect each other; add one question in Section 1 and confirm it disappears from the pickers in all other sections; remove it and confirm it becomes available again; try editing/saving a test with a duplicate and confirm save validation rejects it.
+
+### Safety
+- No Supabase or production database changes were made for this Test Builder feature.
+- No Production Vercel deployment, `main` or `develop` update occurred.
+- Existing assessment hardening code remains inherited unchanged from the stable base.
+- PR #96 remains draft/open/unmerged pending owner testing and explicit merge approval.
+
+---
+
+## OWNER ACCEPTANCE — SECTION-SPECIFIC TEST BUILDER FILTERS VERIFIED (2026-12-30)
+
+- Owner tested the latest Phase 2 Preview after the section-specific Question Bank filter and duplicate-prevention changes and confirmed: "Everything is working great."
+- Treat the following Test Builder behavior as owner-accepted in the Preview:
+  - Every section owns independent Question Bank filters for course, batch, question library/subject, module, lecture, question type, source and PYQ year.
+  - Changing one section's filters does not alter another section's filter selection.
+  - Selecting a Question Bank question in any section hides that question from every section's available picker.
+  - Removing a selected question makes it available in the pickers again.
+  - Save validation rejects duplicate Question Bank question IDs across different sections in the same test.
+  - Test-only questions remain supported separately.
+- Application code validated by GitHub Quality run `52704777493` (run 926), conclusion success: typecheck, tests, lint and build passed.
+- Code-validation commit: `86d272d554711cc8b8cbfda832a306c6bca44b2b`.
+- READY Preview for that application commit: https://statistics-lover-933rztlbz-statistics-lover.vercel.app.
+- Current branch later received documentation-only commits; no application code changed after the validated/accepted commit.
+- PR #96 remains draft/open/unmerged. Owner acceptance of the Preview is not merge approval; wait for a separate explicit instruction before merging.
+- No change to `develop`, Production Vercel, Production Supabase, or Development database contents for this feature.
+- Previously deferred deletion of six Development tests and associated 22 student attempts remains deferred.
+
+---
+
+## FOLLOW-UP — SAFE TEST DELETE / ARCHIVE FLOW AND RETENTION FINDINGS (2026-12-30)
+
+### Owner request and UI behavior
+- Owner reported that clicking Delete on tests with student attempts returned a foreign-key error for `assessment_attempts.schedule_id` referencing `assessment_test_schedules`.
+- Owner approved an improved Delete flow that explains why permanent deletion is blocked and offers Archive instead.
+- Implemented on `fix/phase-2-math-rendering-import`:
+  - `getManagedTestAttemptCount(testId)` loads that test's schedule IDs and counts all attempts across them, regardless of attempt status/type.
+  - If attempts exist and the test is not archived, Delete now asks the owner whether to archive instead; accepting sets `assessment_tests.status='archived'`, refreshes the test list and reports that attempt history remains preserved.
+  - If the test is already archived and still has attempts, Delete explains that the test is already archived and that student history remains retained.
+  - If there are no attempts, Delete asks for confirmation before permanently removing the test and its linked schedules/sections.
+  - If a new attempt appears between the preflight count and deletion, the database FK error is caught and the Archive fallback is offered.
+  - Archive does not delete schedules, attempts, answer rows or historical question snapshots. Existing schedules no longer surface as available student tests because the student schedule discovery query requires the test status to be published.
+- Code commits: `919729f3692ef0c3dd1952812a95bca53c9dbf92` (attempt-count/archive service) and `cc80949b9e3d16afca6af49ab21f7d00ed1d5bef` (Delete UI); lint correction: `b6cdcc63eeaf95a9e2ee6849c8370c4e696a65b9`.
+- Current implementation branch head at handoff: `b6cdcc63eeaf95a9e2ee6849c8370c4e696a65b9`.
+- Vercel Preview deployment for that code: `dpl_HRPjbprv1eWCk7qo7bVQWAjKZuwY`, **READY**, URL https://statistics-lover-c9lprkrmk-statistics-lover.vercel.app.
+- Latest GitHub Quality run `52710533145` (run 931) completed **success** after the regex lint correction: migration check, TypeScript, test suite, ESLint and build all passed. First run `52710316579` caught one unnecessary escape in the new error matcher; the matcher was corrected and run 931 is the authoritative result.
+- PR #96 remains draft/open/unmerged; no merge approval has been given.
+
+### Current Development database evidence
+- Project: `wjsudutyvsssfhrdqvbr` (Statistics Lover Dev), queried 2026-12-30:
+  - 7 assessment tests,
+  - 6 schedules,
+  - 24 attempts total (11 practice attempts, 13 scheduled/original attempts).
+- Existing Development test `Pr` is already archived and still has 6 attempts. This demonstrates that archive status preserves student history rather than deleting it.
+- Foreign-key behavior verified from the live catalog:
+  - `assessment_tests` -> `assessment_test_schedules`: schedule `test_id` cascades on test deletion.
+  - `assessment_test_schedules` -> `assessment_attempts`: attempt `schedule_id` is `ON DELETE RESTRICT`; a schedule cannot be deleted while any attempt references it.
+  - Schedule enrollment links cascade from schedule deletion.
+  - Attempt question snapshots cascade from attempt deletion, so deleting attempts would also erase dependent snapshots/answers.
+- Supabase database search found no `cron.job` table/`pg_cron` installation and no assessment/test/schedule/course-completion cleanup function. No application cleanup/scheduled-job file was present in the current repository tree.
+
+### Existing retention behavior — important distinction
+- **Course completion does not automatically delete tests, schedules or ordinary scheduled attempts.** There is no current post-course-completion purge or fixed retention countdown. Archived tests remain stored until a separately authorised/manual cleanup occurs.
+- Closed/past schedules also remain stored; their close time governs availability, not record deletion.
+- Existing practice-attempt policy is a narrow exception:
+  - Trigger `assessment_attempts_keep_latest_two_practice` runs only on insertion of a new `is_practice=true` attempt and retains the two newest practice attempts for each student/schedule.
+  - It does not remove `is_practice=false` scheduled/original attempts.
+  - Migration `0046_prune_old_practice_attempts.sql` was a one-time cleanup of older practice attempts; it is not a course-completion cleanup job.
+- Do not configure automatic removal merely from course completion without an explicit retention interval and data-retention approval. Any future policy should also exclude in-progress attempts and preserve results/history for the agreed period.
+- No Supabase schema/data update was made for this UI change. Production Supabase and Production Vercel remain untouched.
+
+---
+
+## OWNER-DEFINED BATCH LIFECYCLE POLICY — AUTO-ARCHIVE ON END DATE; ADMIN-CONTROLLED PURGE (2026-12-30)
+
+### Owner's explicit requirement
+1. When a batch reaches the end of its configured duration, it must automatically move to **Archived**.
+2. Archiving is a preservation/visibility state, not deletion. The admin decides what to do with an archived batch: keep it archived, restore/reopen it where permitted, or permanently delete it.
+3. When an admin permanently deletes a batch, all data owned by that batch must be deleted, including its tests/schedules and dependent student attempt/answer/snapshot records, enrollments, batch teaching content, assignments/submissions, attendance, announcements, learning resources, teacher assignments, offers and other batch-scoped records.
+4. **Reusable Question Bank questions are independent of batches and must never be deleted, cascaded away, or otherwise lost** because a batch expires, is archived, or is deleted. Their prompts, explanations, options, protected answer keys, visuals/images and question records must remain. Any link to a deleted batch's subject/module/lecture may be detached; the question itself remains available in the reusable bank.
+5. Deleting a batch must not delete the parent course or student profile/accounts. Only the batch-specific enrollment and activity records are in scope.
+
+### Intended lifecycle
+- Use the existing `batches.ends_on` date as the duration boundary.
+- After the end date has fully elapsed, automatically set `batches.status='archived'` (business-date interpretation: at the start of the following day in `Asia/Kolkata`, so the batch remains active through its stated end date).
+- An archived batch and all its batch-scoped learning/test/delivery content must disappear from active student discovery and must reject new access, enrollment, schedule starts and new assessment attempts. Admins retain access to review the archived records and decide the next action.
+- Archiving must preserve student attempt history, answer records, snapshots, assignment submissions, attendance and batch payment/order history. It is not a retention timer and must not silently purge data.
+- Permanent deletion is a separate, explicitly confirmed admin action. The confirmation must clearly enumerate the dependent records that will be irreversibly removed, especially student attempts/answers/snapshots and commerce/payment/receipt history.
+- Any purge must be transactional/atomic and dependency ordered; if any unexpected reference prevents deletion, roll back the entire purge rather than leave partial cleanup.
+- Question Bank independence is a hard invariant and should be protected by database constraints/RPC logic and regression tests—not merely by UI behavior.
+
+### Verified current implementation gaps (Development checked 2026-12-30)
+- `batches` already has `starts_on`, `ends_on` and statuses `draft, scheduled, active, completed, archived`.
+- `AcademicManagementPage.tsx` allows manual status selection and currently calls a direct `deleteManagedBatch`; its confirmation says deletion only works when no enrollment depends on the batch.
+- `academicAdminService.deleteManagedBatch` directly deletes the batch row; there is no dependency-aware batch purge workflow yet.
+- No automatic batch-end archive is currently configured:
+  - no `pg_cron` extension / `cron.job` table was found in Development,
+  - no current batch/test/course-completion cleanup function or database trigger was found,
+  - `vercel.json` has no cron job,
+  - no scheduled Edge Function invocation for batch lifecycle was found in the repository tree.
+- Current student access helper `private.has_batch_access` validates account/enrollment/access window but does not itself reject an archived batch. The student schedule discovery query also needs an explicit archived-batch gate. Therefore, simply changing the batch status to archived is not sufficient; all student-facing discovery and server-side access/attempt-start paths must enforce the archived state.
+- Current batch FK behavior:
+  - announcements, assessment tests, assignments, batch offers, learning resources and teacher assignments cascade from batch deletion;
+  - `subjects.batch_id` is `ON DELETE SET NULL`;
+  - enrollments and commerce orders are `ON DELETE RESTRICT`.
+- Current dependent-history FK behavior:
+  - assessments tests own schedules/sections via cascade;
+  - `assessment_attempts.schedule_id` is `ON DELETE RESTRICT`;
+  - `assessment_attempts.enrollment_id` is `ON DELETE RESTRICT`;
+  - deleting attempt rows cascades to their attempt-question snapshots and dependent answer/option records according to their child FKs;
+  - commerce payments and receipts restrict deletion of their referenced orders.
+- Current Question Bank protection:
+  - Live Development foreign keys for `assessment_questions.subject_id`, `module_id` and `lecture_id` are `ON DELETE SET NULL` (module/lecture links can be detached while preserving the question row).
+  - A protective `prevent_subject_delete_with_questions` trigger rejects deleting any subject that still owns reusable Question Bank questions.
+  - Batch deletion currently sets `subjects.batch_id` to null rather than deleting subject rows. Preserve this principle (or use an equally safe reclassification) so reusable questions and their subject taxonomy survive.
+  - Never apply a broad cascade from batch/subject/module/lecture deletion to `assessment_questions`, `assessment_question_options`, `assessment_question_keys` or question visual storage.
+- Commerce is a destructive edge that needs explicit handling: current Dev has batch-linked commerce orders, and payments/receipts reference orders with RESTRICT. Owner's "everything related to the batch" policy includes batch-linked orders, payment and receipt rows for purge, but preserve this as a clearly itemized irreversible warning in the Admin confirmation. Do not accidentally delete student profiles or the parent course.
+- Development was only inspected for this policy; no batch/test/enrollment/order/question data was changed as part of this policy definition.
+
+### Implementation plan — pending, not yet implemented
+1. Add a trusted scheduled lifecycle worker (choose and document a supported scheduler; current Vercel and Dev Supabase have no configured cron). It should archive batches whose `ends_on` is before the current Asia/Kolkata business date, idempotently.
+2. Centralize batch archive gating in database authorization/helpers and all student-facing list/start/submit/content paths; stop new access after archive while keeping admin read access to the retained data.
+3. Replace direct batch deletion with an admin-only, server-side transactional purge RPC. Preflight/report per-batch dependency counts, then delete in dependency order (attempts/history, schedule links/schedules, tests, enrollment activity/enrollments, submissions/attendance, teaching content, commerce orders/payments/receipts, remaining batch-owned rows). Preserve independent Question Bank rows and parent course/profile records; detach or retain subject taxonomy needed by questions.
+4. Add integration/regression tests proving: batch expiry auto-archives; archived batch is inaccessible to students but visible to admins; archived data remains stored; purge removes all batch-owned records atomically; Question Bank questions/options/keys/visuals survive; unrelated batches, course, and profiles remain.
+5. Test all behavior in a fresh Development Preview scenario first. No Production schema/data or deployment changes without a separate explicit release approval.
+
+### Current state
+- This section records the owner's lifecycle requirement and verified gaps only. No automatic archive job, batch cascade/purge RPC, migration, or database change has been implemented yet.
+- Keep Phase 2 PR #96 open as-is for the Test Builder work; batch lifecycle is a separate follow-up feature and should be implemented in a focused branch/PR after Phase 2 is merged or explicitly scoped.

@@ -40,4 +40,17 @@ describe('Bulk LaTeX import formats', () => {
     const [question] = parsePaper(source, 'true_false')
     expect(question.options).toEqual(['True', 'False'])
   })
+
+
+  it('preserves explanations up to the 100000 character limit',()=>{
+    const explanation='x'.repeat(100000)
+    const source=[
+      "\\Question{1}{short_text}{Explain the result.}",
+      "\\Explanation{1}{"+explanation+"}",
+    ].join("\\n")
+    const [question]=parsePaper(source,'short_text')
+    expect(question.explanation).toHaveLength(100000)
+  })
+
+
 })

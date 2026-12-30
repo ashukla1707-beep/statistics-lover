@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { MathContent } from '../../components/math/MathContent'
-import { saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
+import { ASSESSMENT_EXPLANATION_MAX_LENGTH, saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
 import '../../styles/bulk-latex-import.css'
 
 type ImportType=AssessmentQuestionType|'true_false'
-type Parsed={number:number;prompt:string;options:string[];type:AssessmentQuestionType;answer:string|null;explanation:string;confidence:'review'|'ready';images:string[]}
+type Parsed={number:number;prompt:string;options:string[];type:AssessmentQuestionType;answer:string|null;explanation:string;confidence:'review'|'ready';images:string[];requiresMarkedAnswer?:boolean}
 type Command={args:string[];index:number}
 type Group={value:string;end:number}
 
@@ -91,6 +91,7 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
  const [selectedType,setSelectedType]=useState<ImportType>('single_choice')
  const parsed=useMemo(()=>parsePaper(source,selectedType),[source,selectedType])
  const unsupported=useMemo(()=>unsupportedFeatures(source),[source])
+ const longExplanations=parsed.filter(question=>question.explanation.length>ASSESSMENT_EXPLANATION_MAX_LENGTH)
  const invalid=parsed.filter(question=>(question.type==='single_choice'||question.type==='multiple_choice')&&(question.options.length<2||question.options.some(option=>!option.trim()))||(question.type==='numeric'&&question.answer!==null&&!Number.isFinite(Number(question.answer))))
  async function saveAll(){
   if(!parsed.length||invalid.length||busy)return
@@ -116,21 +117,22 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
   finally{setBusy(false)}
  }
  return <section className="bulk-latex-import admin-panel">
-  <div className="admin-panel-heading"><div><span className="eyebrow">Question paper import</span><h2>Bulk LaTeX Import</h2><p>Import mixed question types, options, answer keys, explanations and linked graph images. Subject selection is optional.</p></div><button className="button button-small" type="button" onClick={()=>setOpen(value=>!value)}>{open?'Close':'Open importer'}</button></div>
+  <div className="admin-panel-heading"><div><span className="eyebrow">Question paper import</span><h2>Bulk LaTeX Import</h2><p>Import questions using the numbered Statistics Lover format, with options, answer keys, explanations and linked graph images. Subject selection is optional.</p></div><button className="button button-small" type="button" onClick={()=>setOpen(value=>!value)}>{open?'Close':'Open importer'}</button></div>
   {open&&<>
    <label className="form-field"><span>Default question type (used only when a question has no type marker)</span><select value={selectedType} onChange={event=>setSelectedType(event.target.value as ImportType)}><option value="single_choice">MCQ (single correct)</option><option value="multiple_choice">Multiple correct</option><option value="numeric">Numerical answer</option><option value="short_text">Descriptive</option><option value="true_false">True / False</option></select></label>
    <label className="form-field"><span>Complete LaTeX source</span><textarea rows={16} value={source} onChange={event=>setSource(event.target.value)} placeholder={'\\Question{1}{mcq}{Find $x^2$.}\n\\Option{A}{1}\n\\Option{B}{2}\n\\AnswerKey{1}{B}\n\\Explanation{1}{Because...}'} /></label>
-   <div className="bulk-import-summary">{parsed.length} questions detected · {invalid.length} need correction</div>
+   <div className="bulk-import-summary">{parsed.length} questions detected · {invalid.length+longExplanations.length} need correction</div>
    {unsupported.length>0&&<div className="admin-alert admin-alert-error"><strong>Unsupported graph code detected:</strong> {unsupported.join(', ')}. Convert each graph to a PNG/JPG/WebP image and reference it with <code>\\QuestionImage&#123;https://...&#125;</code>. Raw TikZ/PGFPlots is not executed in the browser.</div>}
    {parsed.map(question=><article className="bulk-import-question" key={question.number}>
     <div className="question-tags"><span>Q{question.number}</span><span>{question.type.replaceAll('_',' ')}</span><span>{question.confidence==='review'?'Needs review':'Detected'}</span></div>
-    <MathContent content={question.prompt}/>
+    <MathContent content={question.prompt} fitDisplayMath/>
     {question.images.map((url,index)=><img className="bulk-import-image" key={index} src={url} alt={'Question '+question.number+' figure '+(index+1)} loading="lazy"/>)}
-    {question.options.map((option,index)=><p key={index}>{String.fromCharCode(65+index)}. <MathContent content={option}/></p>)}
-    {question.answer&&<small>Answer key: {question.answer}</small>}{question.explanation&&<small>Explanation: <MathContent content={question.explanation}/></small>}
+    {question.options.map((option,index)=><p key={index}>{String.fromCharCode(65+index)}. <MathContent content={option} fitDisplayMath/></p>)}
+    {question.answer&&<small>Answer key: {question.answer}</small>}{question.explanation&&<small>Explanation: <MathContent content={question.explanation} fitDisplayMath/></small>}
    </article>)}
-   {invalid.length>0&&<p role="alert">Choice questions need at least two non-empty options. Numerical answer keys must be numeric. Missing answer keys remain blank for review.</p>}
-   <div className="admin-form-actions"><button className="button button-small" type="button" disabled={!parsed.length||invalid.length>0||unsupported.length>0||busy} onClick={()=>void saveAll()}>{busy?'Saving…':'Save '+parsed.length+' as drafts'}</button></div>
+   {invalid.length>0&&<p role="alert">Choice questions need at least two non-empty options. Numerical answer keys must be numeric. Please correct these questions before saving.</p>}
+   {longExplanations.length>0&&<p role="alert">Explanation exceeds the {ASSESSMENT_EXPLANATION_MAX_LENGTH.toLocaleString()}-character limit for: {longExplanations.map(question=>'Q'+question.number).join(', ')}. Shorten these explanations before saving. No questions will be saved until all are within the limit.</p>}
+   <div className="admin-form-actions"><button className="button button-small" type="button" disabled={!parsed.length||invalid.length>0||longExplanations.length>0||unsupported.length>0||busy} onClick={()=>void saveAll()}>{busy?'Saving…':'Save '+parsed.length+' as drafts'}</button></div>
    {message&&<p role="status">{message}</p>}
   </>}
  </section>

@@ -10,7 +10,7 @@ import { requireSupabase } from '../../services/supabase/client'
 import { BulkLatexImport } from './BulkLatexImport'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import { listManagedLectures, listManagedModules, listManagedSubjects, type ManagedLecture, type ManagedModule, type ManagedSubject } from './contentAdminService'
-import { deleteManagedQuestion, listManagedQuestions, saveManagedQuestion, type AssessmentDifficulty, type AssessmentQuestionSource, type AssessmentQuestionStatus, type AssessmentQuestionType, type ManagedQuestion, type QuestionVisual } from './questionBankService'
+import { ASSESSMENT_EXPLANATION_MAX_LENGTH, deleteManagedQuestion, listManagedQuestions, saveManagedQuestion, type AssessmentDifficulty, type AssessmentQuestionSource, type AssessmentQuestionStatus, type AssessmentQuestionType, type ManagedQuestion, type QuestionVisual } from './questionBankService'
 
 type OptionDraft={text:string;isCorrect:boolean}
 type FormState={
@@ -217,7 +217,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
         <label className="form-field"><span>Negative marks</span><input type="number" min="0" step="0.01" value={form.negativeMarks} onChange={(e)=>setForm((x)=>x&&({...x,negativeMarks:e.target.value}))}/></label>
         <label className="form-field admin-field-wide"><span>Question (LaTeX supported)</span><textarea required rows={5} maxLength={10000} value={form.prompt} onChange={(e)=>setForm((x)=>x&&({...x,prompt:e.target.value}))}/><small>Wrap inline mathematics in $...$ and display equations in $...$. You can also use \(...\) and \[...\].</small></label>
         <div className="math-preview admin-field-wide"><span className="math-preview-label">Question preview</span><MathContent content={form.prompt||"Your question preview will appear here."}/></div>
-        <label className="form-field admin-field-wide"><span>Explanation</span><textarea rows={4} maxLength={12000} value={form.explanation} onChange={(e)=>setForm((x)=>x&&({...x,explanation:e.target.value}))}/><div className="math-preview"><span className="math-preview-label">Explanation preview</span><MathContent content={form.explanation||"Your explanation preview will appear here."}/></div></label>
+        <label className="form-field admin-field-wide"><span>Explanation</span><textarea rows={4} maxLength={ASSESSMENT_EXPLANATION_MAX_LENGTH} value={form.explanation} onChange={(e)=>setForm((x)=>x&&({...x,explanation:e.target.value}))}/><div className="math-preview"><span className="math-preview-label">Explanation preview</span><MathContent content={form.explanation||"Your explanation preview will appear here."}/></div></label>
         <div className="question-visual-editor admin-field-wide">
           <QuestionSvgDiagramBuilder onAdd={addGeneratedSvg}/>
           <label className="form-field"><span>Advanced SVG source (optional)</span><textarea rows={4} maxLength={200000} value={form.visualSvgDraft} onChange={(e)=>setForm((x)=>x&&({...x,visualSvgDraft:e.target.value}))} placeholder="Paste or edit a complete SVG diagram"/></label>

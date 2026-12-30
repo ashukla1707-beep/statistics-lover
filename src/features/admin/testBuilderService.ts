@@ -1,4 +1,5 @@
 import { requireSupabase } from '../../services/supabase/client'
+import { ASSESSMENT_EXPLANATION_MAX_LENGTH } from './questionBankService'
 import type { ManagedQuestion } from './questionBankService'
 
 export type AssessmentTestScope='batch'|'subject'
@@ -123,19 +124,19 @@ function validateTestInput(input:{
   if(input.durationMinutes!==null&&(!Number.isInteger(input.durationMinutes)||input.durationMinutes<1))throw new Error('Test duration must be a positive whole number.')
   if(!Number.isInteger(input.maxAttempts)||input.maxAttempts<1||input.maxAttempts>100)throw new Error('Maximum attempts must be between 1 and 100.')
   if(!input.sections.length&&input.status==='published')throw new Error('Published tests require at least one section.')
+  const usedQuestionIds=new Set<string>()
   input.sections.forEach((section,sectionIndex)=>{
     if(input.scope==='subject'&&!section.subjectId)throw new Error(`Choose a subject for section ${sectionIndex+1}.`)
     if(section.title.trim().length<1||section.title.trim().length>180)throw new Error(`Section ${sectionIndex+1} needs a valid title.`)
     if(section.durationMinutes!==null&&(!Number.isInteger(section.durationMinutes)||section.durationMinutes<1))throw new Error(`Section ${sectionIndex+1} duration must be a positive whole number.`)
-    const used=new Set<string>()
     section.questions.forEach((q,questionIndex)=>{
       if((q.questionId===null)===(q.testOnlyQuestion===null))throw new Error(`Question ${questionIndex+1} in section ${sectionIndex+1} must have exactly one source.`)
-      if(q.questionId){if(used.has(q.questionId))throw new Error('The same Question Bank question cannot be added twice to one section.');used.add(q.questionId)}
+      if(q.questionId){if(usedQuestionIds.has(q.questionId))throw new Error('The same Question Bank question can only be used once in an entire test.');usedQuestionIds.add(q.questionId)}
       if(!Number.isFinite(q.marks)||q.marks<=0||!Number.isFinite(q.negativeMarks)||q.negativeMarks<0||q.negativeMarks>q.marks)throw new Error(`Check marks and negative marks for question ${questionIndex+1} in section ${sectionIndex+1}.`)
       const extra=q.testOnlyQuestion
       if(!extra)return
       if(extra.prompt.trim().length<2||extra.prompt.length>10000)throw new Error(`Test-only question ${questionIndex+1} needs a valid prompt.`)
-      if(extra.explanation.length>12000)throw new Error('Question explanation is too long.')
+      if(extra.explanation.length>ASSESSMENT_EXPLANATION_MAX_LENGTH)throw new Error(`Question explanation cannot exceed ${ASSESSMENT_EXPLANATION_MAX_LENGTH.toLocaleString()} characters.`)
       if(extra.type==='single_choice'||extra.type==='multiple_choice'){
         if(extra.options.length<2||extra.options.length>1000||extra.options.some(o=>!o.text.trim()||o.text.length>5000))throw new Error('Choice questions need 2–1000 valid options.')
         const correct=extra.options.filter(o=>o.isCorrect).length
@@ -163,6 +164,34 @@ export async function saveManagedTest(input:{
   })
   if(error)throw error
   return data as string
+}
+
+export async function getManagedTestAttemptCount(testId:string):Promise<number>{
+  const client=requireSupabase()
+  const {data:schedules,error:scheduleError}=await client
+    .from('assessment_test_schedules')
+    .select('id')
+    .eq('test_id',testId)
+  if(scheduleError)throw scheduleError
+  const scheduleIds=((schedules??[]) as Array<{id:string}>).map((schedule)=>schedule.id)
+  if(!scheduleIds.length)return 0
+  const {count,error}=await client
+    .from('assessment_attempts')
+    .select('id',{count:'exact',head:true})
+    .in('schedule_id',scheduleIds)
+  if(error)throw error
+  return count??0
+}
+
+export async function archiveManagedTest(id:string){
+  const {data,error}=await requireSupabase()
+    .from('assessment_tests')
+    .update({status:'archived'})
+    .eq('id',id)
+    .select('id')
+    .single()
+  if(error)throw error
+  if(!data)throw new Error('The test could not be archived. Refresh the page and try again.')
 }
 
 export async function deleteManagedTest(id:string){

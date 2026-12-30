@@ -45,4 +45,22 @@ describe('MathContent legacy text formatting',()=>{
     expect(html).toContain('math-content-display-fit')
     expect(html).toContain('math-content-display-fit-inner')
   })
+
+  it('renders multiline cases display math and continues prose after the delimiter',()=>{
+    const source = [
+      "The derivative is \\[\\beta'(\\mu)=\\begin{cases}",
+      "<0, & \\mu<5,\\\\",
+      "=0, & \\mu=5,\\\\",
+      ">0, & \\mu>5.",
+      "\\end{cases}\\]",
+      "Thus, the power function changes direction at \\(\\mu=5\\).",
+    ].join("\n")
+    const html=renderToStaticMarkup(<MathContent content={source}/>)
+    expect(html).toContain('math-content-display')
+    expect(html).toContain('katex')
+    expect(html).not.toContain('katex-error')
+    expect(html).toContain('Thus, the power function changes direction')
+  })
+
+
 })

@@ -2311,3 +2311,99 @@ Target project is Statistics Lover Dev, Supabase project ID `wjsudutyvsssfhrdqvb
 - Database/RPC simulation has passed, but it is not a substitute for the owner's physical-browser test. Do not mark the full end-to-end acceptance plan complete until the user confirms the live UI.
 - After Vercel's quota resets, create/verify a Preview built from the exact then-current `develop` HEAD and check GitHub Quality on the same SHA.
 - Keep `main`, Production Vercel deployment and Production Supabase untouched until a separate, explicit release approval.
+
+---
+
+## LATEST HANDOFF — PHASE 2 TEST BRANCH READY; 100K EXPLANATIONS; DEV QUESTION BANK CLEARED (2026-12-30)
+
+### Current test branch and PR
+- Active user-testing branch: `fix/phase-2-math-rendering-import`.
+- Base is the stable `develop` commit `c6e0d35006cf2610dd640459aa6c0cb016089395`; comparison confirms the branch is ahead of this base and not behind it.
+- Draft PR: [#96 — fix: complete Phase 2 math rendering and LaTeX import](https://github.com/ashukla1707-beep/statistics-lover/pull/96).
+- Latest branch HEAD at this handoff: `72e6d9d9172fedb508ce1176e4414a3f9c4c3e79`.
+- Latest GitHub Quality run: `52684121510`, run 910, completed **success**. Typecheck, Vitest suite, lint and build all passed.
+- Latest READY Vercel Preview deployment: `dpl_9eeBYPhiV5BLotFRxt7Y7Gj29PNF`, built from the exact latest branch HEAD above.
+  - URL: https://statistics-lover-oqn5p79qc-statistics-lover.vercel.app
+  - This is a Preview deployment only. No Production deployment was made.
+- Keep PR #96 draft/unmerged until the owner finishes the manual tests and approves the merge. Do not merge into `develop` automatically.
+
+### Phase 2 scope on the test branch
+- Keep the existing Statistics Lover numbered LaTeX importer format only:
+  - `\\Question{...}`, `\\Option{...}`, `\\AnswerKey{...}`, `\\Explanation{...}`, `\\QuestionImage{...}`.
+- The user explicitly said standard exam-class import is not needed. Support for `\\question`, `\\choice`, `\\correctchoice` and `\\CorrectChoice` was removed from the branch. Do not re-add it unless the user asks.
+- Shared `MathContent` rendering is applied to:
+  - Bulk importer preview,
+  - Test Builder selected-question and question-bank previews plus test-only question preview,
+  - Student live attempt options (student question prompts and result review already use MathContent),
+  - Printed/PDF question prompts, options, answer text, choice answers and explanations.
+- Added regression coverage for multiline `cases` display math and prose following the display delimiter.
+- The importer checks all parsed explanations before starting the save loop. If any explanation exceeds the configured limit, it blocks the entire batch before any question is saved; this prevents partial imports from an overlong explanation.
+- Preserve QuestionVisuals, SVG diagrams, linked images, existing custom import parsing and answer-key handling.
+
+### Explanation maximum raised to 100,000 characters
+- User requested an explanation limit of one lakh (100,000) characters.
+- Frontend/service now use the shared `ASSESSMENT_EXPLANATION_MAX_LENGTH = 100000` constant in:
+  - Bulk LaTeX importer preflight validation and error display,
+  - Question Bank explanation textarea,
+  - Test Builder test-only explanation textarea,
+  - Question Bank save validation,
+  - Test Builder save validation.
+- Added a parser regression test with an exactly 100,000-character explanation.
+- Development Supabase project: `wjsudutyvsssfhrdqvbr` (Statistics Lover Dev).
+- Dev migration ledger already contains `20261228103251_increase_assessment_explanation_length_limit`.
+- Live Dev constraint was freshly queried and confirmed:
+  `assessment_questions_explanation_length CHECK (explanation IS NULL OR char_length(explanation) <= 100000)`.
+- No new migration was required and no Supabase schema write was performed for the 100,000-character request. Production constraint was not inspected or changed as part of this work.
+- Do not add another duplicate explanation-limit migration; the Dev DB already has the 100,000 check.
+
+### Dev Question Bank data cleanup — completed and reverified
+- The owner explicitly authorized deleting all 195 Question Bank questions from Dev.
+- Deleted 195 rows from `public.assessment_questions`.
+- Removed 82 linked `public.assessment_test_questions` placements referencing Question Bank records first, then deleted the question rows.
+- Final fresh verification on Dev:
+  - Question Bank questions: **0**
+  - Question Bank linked placements: **0**
+  - Test-only question placements: **0**
+- Historical attempt snapshots were not deleted. Fresh verification shows:
+  - `assessment_attempt_questions`: 263
+  - `assessment_attempt_answers`: 239
+  - `assessment_attempt_options`: 1,052
+- Note: a prior intermediate aggregate query appeared to return the former 195 question rows, but a fresh final count immediately before this handoff reconfirmed zero questions and zero linked placements. Use the latest verified counts above as authoritative.
+
+### Existing tests and attempt history — deletion explicitly deferred
+- The user asked to delete all tests, then explicitly said to do that later. **No test, schedule or attempt history deletion was performed.**
+- Current fresh Dev counts:
+  - Assessment tests: **6**
+  - Assessment schedules: **5** (count includes soft-deleted schedules)
+  - Schedule-enrollment assignment rows: **0**
+  - Student attempts: **22**
+  - Historical attempt question snapshots: **263**
+  - Historical attempt answers: **239**
+  - Attempt option snapshots: **1,052**
+- Foreign-key review showed test sections and schedules cascade from tests, but attempts reference schedules with RESTRICT. Therefore, deleting tests/schedules outright would require an explicit decision about associated attempts and their answer/snapshot history.
+- Do not delete tests, schedules, attempts, answers or attempt snapshots until the owner returns to this cleanup and explicitly confirms the desired history treatment. The likely cleanup action needs a deliberate full-scope transaction and a pre-delete count/backup plan.
+- Production database remains untouched.
+
+### Owner's remaining manual testing checklist
+Use the exact Preview built from HEAD `72e6d9d` above. The owner has said the prior Phase 2 version behaved well; the current test branch additionally includes the 100,000-character limit and is the one to verify now.
+
+1. Bulk importer:
+   - Import the existing Statistics Lover numbered format only.
+   - Import the full 30-question paper, including the long explanation that previously failed.
+   - Check parser output for fractions, matrices, summations, multiline `cases`, diagrams and linked images.
+   - Confirm all questions pass preflight and save; reopen them from Question Bank.
+2. 100,000-character boundary:
+   - Verify a question with exactly 100,000 explanation characters can be saved and reopened.
+   - Verify an explanation exceeding 100,000 is identified and blocks the entire batch before any save begins.
+3. Question Bank:
+   - Edit and reopen questions, verify long explanation content and math preview, image and SVG preservation.
+4. Test Builder:
+   - Add reusable questions and create test-only questions; verify previews, save/reopen and long test-only explanations.
+5. Student runner and results:
+   - Verify mathematical options, submission, released result view, expected answers and long explanations.
+6. Print/PDF:
+   - Generate question paper, answer key and solutions; check equations, spacing and long explanations.
+
+- Do not delete the six existing tests or their 22 attempts as part of this testing. That cleanup is a separate deferred task.
+- Do not mark Phase 2 complete or merge PR #96 until owner reports browser testing results.
+- Production Vercel, Production Supabase, `main` and `develop` remain untouched by this Phase 2 branch work. The hardening changes merged into `develop` are retained as the base and must not be reverted or overwritten.

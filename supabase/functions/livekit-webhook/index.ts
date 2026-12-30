@@ -9,22 +9,27 @@ function decodeBase64Url(value: string) {
   return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
 }
 
-function toHex(value: ArrayBuffer) {
-  return Array.from(new Uint8Array(value)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+function toBase64(value: ArrayBuffer) {
+  return btoa(String.fromCharCode(...new Uint8Array(value)));
 }
 
 async function verifyLiveKitWebhook(rawBody: string, authorization: string, apiKey: string, apiSecret: string) {
   const match = /^Bearer\s+([^.]+)\.([^.]+)\.([^.]+)$/i.exec(authorization);
   if (!match) return false;
   const [, encodedHeader, encodedPayload, encodedSignature] = match;
+  let header: Record<string, unknown>;
   let claims: Record<string, unknown>;
   try {
+    header = JSON.parse(new TextDecoder().decode(decodeBase64Url(encodedHeader)));
     claims = JSON.parse(new TextDecoder().decode(decodeBase64Url(encodedPayload)));
   } catch {
     return false;
   }
-  if (claims.iss !== apiKey) return false;
-  const digest = toHex(await crypto.subtle.digest("SHA-256", encoder.encode(rawBody)));
+  if (header.alg !== "HS256" || claims.iss !== apiKey) return false;
+  const now = Math.floor(Date.now() / 1000);
+  if (typeof claims.exp !== "number" || claims.exp <= now) return false;
+  if (typeof claims.nbf === "number" && claims.nbf > now + 10) return false;
+  const digest = toBase64(await crypto.subtle.digest("SHA-256", encoder.encode(rawBody)));
   if (claims.sha256 !== digest) return false;
 
   const key = await crypto.subtle.importKey("raw", encoder.encode(apiSecret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);

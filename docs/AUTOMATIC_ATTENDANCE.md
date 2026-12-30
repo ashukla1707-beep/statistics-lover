@@ -16,7 +16,7 @@ New MP4/WebM videos uploaded to the private lecture-videos bucket register their
 
 ## Live Google Meet classes
 
-Google Meet's built-in Attendance tracking must be enabled for the meeting. Availability depends on the organiser's Google Workspace edition and administrator policy. After the meeting, Google sends the organiser an attendance spreadsheet containing participant name/email and join/exit/duration details.
+Google Meet's built-in Attendance tracking must be enabled for the meeting. Google currently lists Workspace Essentials, Business Plus, Enterprise Starter, Enterprise Essentials, Enterprise Standard, Enterprise Plus, Education Plus and the Teaching and Learning Upgrade as eligible editions. A personal free Google account is not on this eligibility list. Workspace administrators can disable attendance reporting, and Education Plus / Teaching and Learning Upgrade users receive reports automatically for meetings with two or more participants. After the meeting, the organiser receives an attendance spreadsheet containing participant name/email and join/exit/duration details.
 
 ### One-time setup
 

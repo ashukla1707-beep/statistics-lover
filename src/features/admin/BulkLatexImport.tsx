@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { MathContent } from '../../components/math/MathContent'
-import { saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
+import { ASSESSMENT_EXPLANATION_MAX_LENGTH, saveManagedQuestion, type AssessmentQuestionType } from './questionBankService'
 import '../../styles/bulk-latex-import.css'
 
 type ImportType=AssessmentQuestionType|'true_false'
@@ -91,7 +91,7 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
  const [selectedType,setSelectedType]=useState<ImportType>('single_choice')
  const parsed=useMemo(()=>parsePaper(source,selectedType),[source,selectedType])
  const unsupported=useMemo(()=>unsupportedFeatures(source),[source])
- const longExplanations=parsed.filter(question=>question.explanation.length>12000)
+ const longExplanations=parsed.filter(question=>question.explanation.length>ASSESSMENT_EXPLANATION_MAX_LENGTH)
  const invalid=parsed.filter(question=>(question.type==='single_choice'||question.type==='multiple_choice')&&(question.options.length<2||question.options.some(option=>!option.trim()))||(question.type==='numeric'&&question.answer!==null&&!Number.isFinite(Number(question.answer))))
  async function saveAll(){
   if(!parsed.length||invalid.length||busy)return
@@ -131,7 +131,7 @@ export function BulkLatexImport({subjectId,moduleId,lectureId,onSaved}:Props){
     {question.answer&&<small>Answer key: {question.answer}</small>}{question.explanation&&<small>Explanation: <MathContent content={question.explanation} fitDisplayMath/></small>}
    </article>)}
    {invalid.length>0&&<p role="alert">Choice questions need at least two non-empty options. Numerical answer keys must be numeric. Please correct these questions before saving.</p>}
-   {longExplanations.length>0&&<p role="alert">Explanation exceeds the 12,000-character limit for: {longExplanations.map(question=>'Q'+question.number).join(', ')}. Shorten these explanations before saving. No questions will be saved until all are within the limit.</p>}
+   {longExplanations.length>0&&<p role="alert">Explanation exceeds the {ASSESSMENT_EXPLANATION_MAX_LENGTH.toLocaleString()}-character limit for: {longExplanations.map(question=>'Q'+question.number).join(', ')}. Shorten these explanations before saving. No questions will be saved until all are within the limit.</p>}
    <div className="admin-form-actions"><button className="button button-small" type="button" disabled={!parsed.length||invalid.length>0||longExplanations.length>0||unsupported.length>0||busy} onClick={()=>void saveAll()}>{busy?'Saving…':'Save '+parsed.length+' as drafts'}</button></div>
    {message&&<p role="status">{message}</p>}
   </>}

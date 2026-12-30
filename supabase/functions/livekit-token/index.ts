@@ -120,6 +120,14 @@ Deno.serve(async (req: Request) => {
       return json({ state: "unavailable", lectureId: session.lecture_id, error: "You are not enrolled or assigned to this lecture." }, 403);
     }
 
+    const { data: activeRecording, error: recordingError } = await admin
+      .from("live_classroom_recordings")
+      .select("status")
+      .eq("session_id", session.id)
+      .in("status", ["starting", "recording", "processing"])
+      .maybeSingle();
+    if (recordingError) throw recordingError;
+
     const common = {
       lectureId: session.lecture_id,
       lectureTitle: lecture.title,
@@ -128,6 +136,7 @@ Deno.serve(async (req: Request) => {
       endsAt: session.ends_at,
       roomName: session.room_name,
       canManageRecording: staffAllowed,
+      recordingState: activeRecording?.status ?? null,
     };
     const now = Date.now();
     if (now < opensAt) {

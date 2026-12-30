@@ -122,7 +122,7 @@ function parseExamClassPaper(input:string,fallback:ImportType):Parsed[]{
    answer:correct.length?correct.join(','):null,
    explanation:'',
    images:extracted.images,
-   confidence:prompt.trim().length>10?'ready':'review',
+   confidence:prompt.trim().length>10?'ready' as const:'review' as const,
    requiresMarkedAnswer:options.length>0,
   }
  }).filter(question=>question.prompt.trim().length>0)

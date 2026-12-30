@@ -12,11 +12,7 @@ export function RecordingPlayerPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!recordingId) {
-      setError('A recording was not specified.')
-      setLoading(false)
-      return
-    }
+    if (!recordingId) return
 
     let active = true
     let hls: Hls | null = null
@@ -123,8 +119,8 @@ export function RecordingPlayerPage() {
         </header>
         <section className="live-classroom-call recording-player-card">
           <video ref={videoRef} controls playsInline preload="metadata" className="recording-player-video" />
-          {loading && <p className="live-classroom-refresh" role="status">Loading private recording…</p>}
-          {error && <p className="live-classroom-error" role="alert">{error}</p>}
+          {recordingId && loading && <p className="live-classroom-refresh" role="status">Loading private recording…</p>}
+          {(!recordingId || error) && <p className="live-classroom-error" role="alert">{!recordingId ? 'A recording was not specified.' : error}</p>}
           <p className="delivery-window-note">Playback links are temporary. Reload the page if a long recording is interrupted after the private links expire.</p>
         </section>
       </div>

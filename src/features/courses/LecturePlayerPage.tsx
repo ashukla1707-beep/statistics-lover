@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { loadStudentCourseEnrollments, type StudentCourseEnrollment } from './courseService'
+import { heartbeatLectureVideoAttendance, startLectureVideoAttendance } from './lectureAttendanceTrackingService'
 import {
   loadBatchDeliveryActions,
   loadBatchLearningContent,
@@ -151,6 +152,12 @@ export function LecturePlayerPage() {
   const { batchId = '', lectureId = '' } = useParams()
   const { identity } = useAuth()
   const stageRef = useRef<HTMLDivElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const attendanceSessionRef = useRef<string | null>(null)
+  const attendanceSessionKeyRef = useRef<string>('')
+  const attendanceStartInFlightRef = useRef(false)
+  const attendanceHeartbeatInFlightRef = useRef(false)
+  const [attendance, setAttendance] = useState({ status: 'waiting' as 'waiting'|'starting'|'tracking'|'completed'|'error', watchedSeconds: 0, durationSeconds: 0, completionPercent: 0, message: null as string|null })
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [canFullscreen, setCanFullscreen] = useState(false)
   const requiresDesktopSite = isMobileBrowserMode()
@@ -233,6 +240,71 @@ export function LecturePlayerPage() {
 
     return () => { active = false }
   }, [batchId, identity?.userId, lectureId])
+
+  const sendAttendanceHeartbeat = useCallback(async (assumePlaying: boolean) => {
+    const video = videoRef.current
+    const sessionToken = attendanceSessionRef.current
+    if (!video || !sessionToken || attendanceSessionKeyRef.current !== batchId + ':' + lectureId) return
+    if (attendanceHeartbeatInFlightRef.current) return
+    attendanceHeartbeatInFlightRef.current = true
+    const isPlaying = assumePlaying || (!video.paused && !video.ended && !document.hidden)
+    try {
+      const progress = await heartbeatLectureVideoAttendance(batchId, lectureId, sessionToken, Math.max(0, Math.floor(video.currentTime)), isPlaying)
+      setAttendance({
+        status: progress.completed ? 'completed' : 'tracking',
+        watchedSeconds: progress.watchedSeconds,
+        durationSeconds: progress.durationSeconds,
+        completionPercent: progress.completionPercent,
+        message: progress.completed ? 'Attendance automatically recorded.' : null,
+      })
+    } catch (cause) {
+      setAttendance((current) => current.status === 'completed' ? current : ({
+        ...current, status: 'error',
+        message: cause instanceof Error ? cause.message : 'Automatic attendance tracking was interrupted.',
+      }))
+    } finally {
+      attendanceHeartbeatInFlightRef.current = false
+    }
+  }, [batchId, lectureId])
+
+  const startAutomaticAttendance = useCallback(async () => {
+    if (state.action?.provider !== 'supabase_storage' || !videoRef.current) return
+    const currentKey = batchId + ':' + lectureId
+    if (attendanceSessionRef.current && attendanceSessionKeyRef.current === currentKey) return
+    if (attendanceStartInFlightRef.current) return
+    attendanceStartInFlightRef.current = true
+    attendanceSessionKeyRef.current = currentKey
+    attendanceSessionRef.current = null
+    setAttendance({ status: 'starting', watchedSeconds: 0, durationSeconds: 0, completionPercent: 0, message: null })
+    try {
+      const session = await startLectureVideoAttendance(batchId, lectureId)
+      attendanceSessionRef.current = session.sessionToken
+      const video = videoRef.current
+      if (video && !session.completed && session.maxPositionSeconds > 0) {
+        video.currentTime = Math.min(session.maxPositionSeconds, Math.max(0, session.durationSeconds - 1))
+      }
+      const percent = session.durationSeconds > 0 ? Math.min(100, Math.round((session.watchedSeconds / session.durationSeconds) * 100)) : 0
+      setAttendance({
+        status: session.completed ? 'completed' : 'tracking',
+        watchedSeconds: session.watchedSeconds, durationSeconds: session.durationSeconds,
+        completionPercent: percent,
+        message: session.completed ? 'Attendance was already recorded for this lecture.' : null,
+      })
+    } catch (cause) {
+      setAttendance({ status: 'error', watchedSeconds: 0, durationSeconds: 0, completionPercent: 0, message: cause instanceof Error ? cause.message : 'Automatic attendance tracking could not start.' })
+    } finally {
+      attendanceStartInFlightRef.current = false
+    }
+  }, [batchId, lectureId, state.action?.provider])
+
+  useEffect(() => {
+    if (state.action?.provider !== 'supabase_storage') return
+    const timer = window.setInterval(() => {
+      const video = videoRef.current
+      if (video && !video.paused && !video.ended && !document.hidden) void sendAttendanceHeartbeat(true)
+    }, 10000)
+    return () => window.clearInterval(timer)
+  }, [batchId, lectureId, sendAttendanceHeartbeat, state.action?.provider])
 
   useEffect(() => {
     const stage = stageRef.current
@@ -411,6 +483,12 @@ export function LecturePlayerPage() {
           <div className="lecture-player-media">
             {state.action.provider === 'supabase_storage' ? (
               <video
+                ref={videoRef}
+                onLoadedMetadata={() => void startAutomaticAttendance()}
+                onPlay={() => void startAutomaticAttendance()}
+                onPause={() => void sendAttendanceHeartbeat(false)}
+                onSeeking={() => void sendAttendanceHeartbeat(false)}
+                onEnded={() => void sendAttendanceHeartbeat(true)}
                 src={state.action.actionUrl}
                 title={`${state.lecture.title} recording`}
                 controls
@@ -456,6 +534,18 @@ export function LecturePlayerPage() {
             </div>
           </div>}
         </div>
+
+        {state.action.provider === 'supabase_storage' ? (
+          <section className="lecture-player-attendance" aria-live="polite">
+            <div>
+              <strong>{attendance.status === 'completed' ? 'Attendance recorded automatically' : attendance.status === 'error' ? 'Automatic attendance unavailable' : attendance.status === 'starting' ? 'Preparing attendance tracking…' : `Recording progress: ${attendance.completionPercent}%`}</strong>
+              <span>{attendance.status === 'completed' ? 'You have met the 80% watch requirement for this lecture.' : attendance.status === 'error' ? (attendance.message ?? 'Please contact your teacher.') : 'Watch at least 80% of the unique recording timeline. Replaying the same section does not add progress.'}</span>
+            </div>
+            <progress max={80} value={Math.min(80, attendance.completionPercent)} aria-label="Recorded lecture attendance progress" />
+          </section>
+        ) : (
+          <p className="lecture-player-attendance-note">This Google Drive recording does not expose watch progress to Statistics Lover. Attendance must be marked by staff or through the official live-class report when applicable.</p>
+        )}
 
         <div className="lecture-player-meta">
           <div>

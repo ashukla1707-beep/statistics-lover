@@ -2836,17 +2836,58 @@ Owner's explicit desired lifecycle:
   6. Separately verify reconnect intervals accumulate and manual attendance marks are not overwritten.
 - Do not claim automatic attendance is complete until this is verified. Current accepted milestone is successful real LiveKit join + media publication + webhook interval accounting only.
 
-### Future teacher screen-share and recording request — not implemented
-- Owner asked whether a teacher can share their screen and whether the class is recorded and saved automatically after finishing.
-- Current classroom implementation does **not** yet provide teacher screen-sharing controls, LiveKit Egress/cloud recording, automatic recording finalization/storage, or a saved-recordings review/publish interface.
-- Possible future design discussed (not implemented): teacher can share a tab/window/full screen; record camera, microphone, classroom audio and shared content via LiveKit Egress; stop/finalize when the class ends; save to private storage linked to the lecture; let teacher/admin review before publishing to enrolled students.
-- Treat this as a future product capability request. Do not represent it as currently available or begin the recording implementation without prioritization/approval.
+### Teacher screen sharing + automatic class recordings — implementation added; E2E pending (2026-12-31)
 
-### Next actions
-1. Resume the deferred 10-minute student attendance acceptance test only when the owner returns to it.
-2. Inspect and update PR #99 description to remove stale “LiveKit Cloud setup pending” wording before asking for review; keep PR draft until quality and attendance acceptance pass.
-3. Run/check TypeScript, lint, tests, migration validation and build/CI for the latest branch head after the SQL migration grant additions.
-4. Complete attendance finalization/reconnect/manual-override tests in Development.
-5. Keep Production untouched unless the owner explicitly approves a release.
-6. Teacher screen share and recording remains future work and is not part of the verified completion scope.
+#### Frontend and staff workflow
+- `src/features/courses/LiveClassroomPage.tsx` adds a staff-only **Share screen / Stop sharing screen** button using LiveKit `setScreenShareEnabled`. The share track is displayed as a separate large tile; screen-share audio is attached when the browser publishes it.
+- When an assigned teacher/admin joins the room, the page schedules recording start for the lecture's scheduled start. If the teacher joins after the scheduled start, recording starts immediately.
+- At the scheduled end, the teacher's page calls the stop endpoint before disconnecting. Other participants are disconnected at the scheduled end too; LiveKit room-composite Egress is tied to room lifecycle and also ends when the room ends.
+- A recording-state notice is returned by `livekit-token` and periodically refreshed so all classroom participants can see when recording is active. The teacher/admin sees that the output is still a private draft.
+- `src/features/admin/DeliveryManagementPage.tsx` adds **Private class recordings → Review & publish** for a selected live/hybrid lecture. It lists status/duration/segment count/errors, lets assigned staff preview Ready recordings, publish them to enrolled students, or unpublish them later.
+- `src/features/courses/RecordingPlayerPage.tsx` adds authenticated HLS playback at `/recording/:recordingId`, using `hls.js` 1.7.5 where required and native HLS where supported.
+- `src/features/courses/LearningPage.tsx` shows **Watch class recording** only when the database discovery function returns the latest Ready + Published recording for that lecture.
+- All recordings begin with `visibility='draft'`. No recording is auto-published.
+
+#### Backend, private storage and finalization
+- Repository migration: `supabase/migrations/20261231200000_live_classroom_recordings.sql`.
+- Supabase Development migration was successfully applied and registered as `20261230193224 / live_classroom_recordings` (the migration tool assigned the database version timestamp).
+- Migration creates:
+  - private Storage bucket `lecture-recordings` (public=false; 45 MiB per-object limit; HLS segments are separate objects);
+  - `public.live_classroom_recordings` with egress ID, lecture/session scope, HLS paths, lifecycle status, visibility, duration/size/segment metrics and publish metadata;
+  - staff-only RLS read policy using `private.can_manage_lecture_video`;
+  - student-safe discovery RPC returning only latest ready/published recordings for active batch access and published/released live/hybrid content;
+  - service-role-only egress webhook RPC that stores events idempotently and transitions Egress completion to `processing`.
+- Recording format is room-composite HLS using LiveKit Egress `StartEgress`, default `grid` template, six-second segments and Supabase Storage S3-compatible output. The default LiveKit composite template includes camera and screen-share tracks.
+- The `livekit-recording` Edge Function authenticates the user's Supabase bearer token itself, enforces admin/owner/assigned-teacher authorization, starts/stops Egress and handles publish/unpublish. Only Ready recordings may be published.
+- The `livekit-webhook` Edge Function (participant webhook path preserved) now processes `egress_started`, `egress_updated`, `egress_ended`. On successful Egress end it downloads the HLS playlist and at least one media segment through service-role Storage; the recording becomes `ready` only if both exist. Otherwise it becomes `failed` with a recorded diagnostic. Numeric and symbolic Egress completion values are accepted.
+- The `lecture-recording-playback` Edge Function authenticates users, permits staff preview of drafts, enforces published lecture + enrollment/access window + non-archived batch for student playback, and returns an HLS playlist whose media URIs are rewritten to short-lived signed URLs. Raw object paths are never public.
+- The bucket remains private. The service-role key and S3 keys never enter browser code. Supabase Storage S3 access keys bypass Storage RLS and have broad bucket access; keep them only in server-side Edge Function Secrets.
+
+#### Development rollout status
+- New migration table/bucket/policy/RPC were verified in Supabase Development. Bucket `lecture-recordings` is confirmed private, file_size_limit 47,185,920 bytes, and the service-role webhook RPC grant is present.
+- Edge Functions deployed in Supabase Development:
+  - `livekit-token` **v9** (self-validates Supabase JWT; exposes `canManageRecording` and active recording state).
+  - `livekit-webhook` **v8** (signed participant + Egress lifecycle events).
+  - `livekit-recording` **v1** (start/stop/publish/unpublish).
+  - `lecture-recording-playback` **v1** (private staff/student HLS playback).
+  - All four use gateway `verify_jwt=false` only because they validate the bearer token themselves, or for the signed LiveKit webhook; authorization logic remains in the function.
+- **Outstanding external requirement:** Supabase Storage S3 credentials have not yet been generated/added. Add four Development Edge Function Secrets:
+  - `SUPABASE_S3_ACCESS_KEY_ID`
+  - `SUPABASE_S3_SECRET_ACCESS_KEY`
+  - `SUPABASE_S3_ENDPOINT` (copy exact endpoint from Supabase Storage → S3 Configuration)
+  - `SUPABASE_S3_REGION` (copy exact region from that same dashboard panel)
+- The current Supabase Development project region is `ap-northeast-2`, but prefer the exact S3 region shown in the dashboard. Endpoint generally follows `https://<project-ref>.storage.supabase.co/storage/v1/s3`; copy the project's exact displayed value.
+- Existing LiveKit webhook destination is `https://wjsudutyvsssfhrdqvbr.supabase.co/functions/v1/livekit-webhook`. Ensure its LiveKit event subscription includes `egress_started`, `egress_updated`, `egress_ended` as well as participant/room events.
+- Until those S3 secrets are present, `livekit-recording` deliberately returns HTTP 503 with setup guidance and does not create an Egress recording. No real Egress upload, playlist verification, staff preview, student playback or publication has yet been E2E tested.
+- Vercel Preview creation for these latest frontend changes is blocked by the team's daily Free-plan API deployment limit (`api-deployments-free-per-day`, retryAfter 86400 seconds). The last READY Preview remains deployment `dpl_DRSbeEj9AsHZioKoCxio9oXvUuEm` at https://statistics-lover-ljnn36cek-statistics-lover.vercel.app, source commit `c550adcad40675bbb9f3c4424e0532e86c8d9e76`; it does **not** contain the new recording UI. Do not claim the latest recording UI is deployed.
+- GitHub Quality run `52823437183` for the early recording implementation failed only at lint due synchronous setState in `RecordingPlayerPage`. That issue was fixed. Quality run `52824264872` for the later code/migration change was in progress at the time of the last check; verify its final result and run again if needed.
+- PR #99 remains open/draft/unmerged. Its original PR body has stale setup text; update it with the recording feature and S3 credential prerequisite before review. Do not mark ready or merge without explicit user approval.
+
+### Current next actions
+1. Ask the owner to generate Supabase Storage S3 keys in **Development** and add the four `SUPABASE_S3_*` Edge Function Secrets. Never ask them to paste the raw values into chat.
+2. Verify LiveKit webhook subscription includes all three Egress event types.
+3. Wait for/check GitHub Quality on latest branch head; fix any remaining failure. Vercel Preview build cannot currently be created due the free daily deployment quota.
+4. Once S3 secrets and a Preview are available, test a scheduled live lecture: assigned teacher joins, screen share, automatic Egress start, private HLS upload, Egress stop/end webhook, playlist+segment verification, Ready draft, staff preview, manual publish, enrolled-student playback, and unpublish denial.
+5. Resume the separately deferred automatic attendance threshold/reconnect/manual-override acceptance only when owner returns to it; do not conflate successful Egress with attendance verification.
+6. Keep PR #99 draft/open and Production untouched until the owner explicitly approves release.
 

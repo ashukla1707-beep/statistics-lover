@@ -177,25 +177,66 @@ export function LiveClassroomPage() {
 
       if (access.canManageRecording && access.scheduledAt) {
         const startAt = Date.parse(access.scheduledAt)
-        const delay = Math.max(0, startAt - Date.now())
-        setRecordingStatus(delay > 0 ? 'waiting' : 'starting')
-        setRecordingMessage(delay > 0
+        const endAt = access.endsAt ? Date.parse(access.endsAt) : Number.POSITIVE_INFINITY
+        let attemptCount = 0
+
+        const scheduleRecordingStart = (delay: number) => {
+          if (!roomRef.current || Date.now() >= endAt) return
+          if (recordingStartTimerRef.current !== null) {
+            window.clearTimeout(recordingStartTimerRef.current)
+          }
+          recordingStartTimerRef.current = window.setTimeout(() => {
+            recordingStartTimerRef.current = null
+            void attemptRecordingStart()
+          }, Math.max(0, delay))
+        }
+
+        const attemptRecordingStart = async () => {
+          if (!roomRef.current) return
+          if (Date.now() >= endAt) {
+            setRecordingStatus('failed')
+            setRecordingMessage('The scheduled class ended before recording could start.')
+            return
+          }
+
+          // Browser timers can fire slightly early (or be throttled in a background tab).
+          // Retry the server-side schedule gate instead of treating "waiting" as success.
+          if (Date.now() < startAt) {
+            setRecordingStatus('waiting')
+            setRecordingMessage('Class recording will start automatically at the scheduled lecture time.')
+            scheduleRecordingStart(Math.min(5000, Math.max(500, startAt - Date.now() + 500)))
+            return
+          }
+
+          attemptCount += 1
+          setRecordingStatus('starting')
+          setRecordingMessage('Starting private class recording…')
+          try {
+            const result = await startLiveClassroomRecording(lectureId)
+            if (result.state === 'waiting') {
+              setRecordingStatus('waiting')
+              setRecordingMessage(result.message ?? 'Waiting for the scheduled lecture start…')
+              scheduleRecordingStart(3000)
+              return
+            }
+            setRecordingStatus(result.state)
+            setRecordingMessage(result.message ?? (result.state === 'recording'
+              ? 'Class recording is running. It will remain private until you publish it.'
+              : null))
+          } catch (cause) {
+            setRecordingStatus('failed')
+            setRecordingMessage(cause instanceof Error
+              ? cause.message
+              : 'The class recording could not be started.')
+          }
+        }
+
+        const initialDelay = Math.max(0, startAt - Date.now() + 1000)
+        setRecordingStatus(initialDelay > 0 ? 'waiting' : 'starting')
+        setRecordingMessage(initialDelay > 0
           ? 'Class recording will start automatically at the scheduled lecture time.'
           : 'Starting private class recording…')
-        recordingStartTimerRef.current = window.setTimeout(() => {
-          void startLiveClassroomRecording(lectureId)
-            .then((result) => {
-              setRecordingStatus(result.state)
-              setRecordingMessage(result.message ?? (result.state === 'recording'
-                ? 'Class recording is running. It will remain private until you publish it.'
-                : null))
-            })
-            .catch((cause) => {
-              setRecordingStatus('failed')
-              setRecordingMessage(cause instanceof Error ? cause.message : 'The class recording could not be started.')
-            })
-            .finally(() => { recordingStartTimerRef.current = null })
-        }, delay)
+        scheduleRecordingStart(initialDelay)
       }
     } catch (cause) {
       roomRef.current?.disconnect()

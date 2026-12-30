@@ -2698,3 +2698,63 @@ Owner's explicit desired lifecycle:
 - First audit whole ownership graph and choose a reliable scheduled worker supported by current deployment. Implement in a dedicated branch/PR based on the newly updated `develop`. Test in Development with synthetic batch data and prove the reusable Question Bank survives archive and purge.
 - The owner has not specified a delay for retaining archived batches before manual deletion; do not create auto-purge. Auto-archive is required; permanent deletion remains Admin-driven.
 - Do not touch Production Supabase or deploy Production without separate release approval.
+
+
+---
+
+## LATEST HANDOFF — BATCH LIFECYCLE IMPLEMENTED IN DEVELOPMENT; PR #97 DRAFT (2026-12-30)
+
+This section supersedes the older "implementation pending" status above. Earlier owner policy remains authoritative.
+
+### Branch and review
+- Feature branch: `feature/batch-lifecycle-management`.
+- Latest implementation commit at this handoff: `f01275b104fde4e7c2ffd032df17fdb1cb3eb4a1`.
+- Draft PR #97 to `develop`: https://github.com/ashukla1707-beep/statistics-lover/pull/97
+- PR is open, draft, mergeable, and **not merged**.
+- Base `develop` at PR creation: `6eed36b2f4f7be96adb94fc4c716a78a74fd72ff`.
+- GitHub Quality run #941 / run ID `52731062641` passed on the latest implementation commit: migration-version check, TypeScript typecheck, all 33 tests, ESLint, and Vite build.
+- Earlier Quality run(s) failed only on an unused local `pending` counter in `academicAdminService.ts`; that was removed and latest run is green.
+
+### Development database changes
+Only Development Supabase project `wjsudutyvsssfhrdqvbr` has been changed. Production Supabase has not been modified.
+
+Applied migrations in this work:
+- `20261230100900_batch_lifecycle_archiving.sql`
+- `20261230101500_batch_deletion_preview_and_atomic_purge.sql`
+- `20261230102000_batch_delete_storage_and_inbox_cleanup.sql`
+- `20261230102500_batch_delete_preserve_question_origins.sql`
+- `20261230103000_batch_delete_detach_question_taxonomy_first.sql`
+- `20261230104000_batch_delete_guard_cross_enrollment_refs.sql`
+- `20261230105000_batch_delete_assignment_attachments.sql`
+- `20261230106000_batch_delete_assignment_attachment_scope.sql`
+
+Development archive scheduler is active:
+- Cron job: `statistics-lover-archive-expired-batches`.
+- Schedule: `30 18 * * *` GMT/UTC, equal to 00:00 Asia/Kolkata.
+- Archive predicate: `ends_on < (now() at time zone 'Asia/Kolkata')::date`; batches stay active through their full stated end date.
+- Student batch/subject access and teacher access reject archived batches; assignment and attendance RPCs use central batch access checks; a database trigger prevents inserting new attempts for archived batches. Archived batches are hidden from the student course list.
+- The cron is active; current Dev checks had zero overdue batches pending.
+
+### Permanent Admin deletion
+- Added Admin/Owner-gated public RPCs `get_managed_batch_delete_preview` and `delete_managed_batch`, backed by private SECURITY DEFINER functions with explicit role checks.
+- Admin UI shows dependency counts, blocker counts and an irreversible confirmation; it requires typing the exact batch title. Direct table deletion is no longer used.
+- Transactional purge locks the batch, recomputes preview, blocks cross-batch enrollment/test/assignment/attendance/taxonomy and external-offer references, and deletes dependencies in order: attempts, commerce payment/receipt/order rows, tests, enrollments, assignments, announcements, learning resources, teacher assignments, offers, batch, then lecture/module/subject taxonomy.
+- Announcement deletion removes its source-linked in-app notifications; notification outbox cascades through announcements.
+- Private lecture-video objects and assignment-submission attachments are queued before metadata cascades. Admin/Owner storage cleanup removes queued objects and marks queue entries completed/failed for retry.
+- Preview counts include sandbox orders and assignment attachments.
+- Question Bank invariants: never delete question rows, options, answer keys, explanations, visuals or visual storage. All five origin labels are snapshotted, then only subject/module/lecture taxonomy IDs are detached **before** deleting the batch. Parent course and student profiles/accounts remain.
+- Any unexpected references or blockers fail the transaction rather than partially deleting unrelated-batch data.
+- No automatic purge/retention timer was added.
+
+### Verification performed in Development
+- Preview RPC was called against the existing `[SANDBOX] Razorpay ₹1 Payment Test` batch. It reported 1 test, 1 enrollment, 5 orders, 5 payments, 5 receipts, 5 sandbox-order rows and 30 reusable Question Bank questions. The batch was not deleted.
+- Comprehensive synthetic end-to-end test called the same public deletion RPC as the Admin UI inside BEGIN/ROLLBACK. It checked batch content removal, Question Bank question/options/key/explanation and all five origin labels preserved, in-app notification removal, and queued assignment attachment + lecture-video paths. The transaction was rolled back; no synthetic rows persisted.
+- A simulated non-admin student was denied the deletion preview.
+- A simpler earlier rollback test also verified taxonomy removal and Question Bank preservation.
+- Existing Razorpay sandbox batch and its live Development data remain intact.
+- Supabase security advisor still reports existing unrelated findings on public commerce-config / Razorpay sandbox RPC exposure and Auth leaked-password protection; no new security finding was reported for the private batch deletion functions.
+
+### Preview/deployment caveats
+- Vercel manual deployment API returned HTTP 402 `api-deployments-free-per-day` (daily limit, retry after 24 hours). The newest Vercel Preview currently available for this branch is older commit `4455f4e88636b039e4fb3c34fec43fd2aa0b52d3`, so it does not contain the latest deletion UI and should not be used for final browser acceptance.
+- GitHub's external Cloudflare Workers check on an earlier PR commit completed successfully and its detail URL identified the feature-branch preview path `production/previews/feature-batch-lifecycle-management`. This is a branch preview build, not an intentionally triggered Production release.
+- Do not merge PR #97 or make a Production deployment until the owner separately approves. Next task: generate/obtain a current Preview once Vercel deployment limits permit, test the Admin deletion preview UI without deleting the existing real sandbox batch, then seek review/release approval.

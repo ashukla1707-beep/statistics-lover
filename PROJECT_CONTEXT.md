@@ -12,7 +12,7 @@
 - Do not use `main` as the source of truth for ongoing feature work unless explicitly requested.
 - Current verified branch heads (2026-10-04): `develop` = `5c85c41383ce22708a1e188492642f997390fce6`; `main` = `a7cf2408b6b4d74d47f0b5d584c7dc7cd1e45381`. `develop` is newer and remains the canonical implementation branch.
 - Current handoff base before this documentation commit: `5c85c41383ce22708a1e188492642f997390fce6`
-- Current focus: **Razorpay Test Mode activation + external production configuration, while Android 1.0.41 / versionCode 42 remains the authoritative APK baseline for device validation.**
+- Current focus at the 2026-12-31 handoff: **Integrated Live Classroom end-to-end attendance verification** on `feature/integrated-live-classroom-attendance`; attendance finalization is still pending a clean 6-minute student connection test. Batch lifecycle policy remains agreed but implementation is pending. The earlier Razorpay and Android checkpoints below remain historical/contextual unless separately resumed.
 
 ## Deployment
 
@@ -2706,8 +2706,147 @@ Owner's explicit desired lifecycle:
 - Database migration `supabase/migrations/20261230233000_integrated_live_classroom_attendance.sql` creates server-only session, participant and webhook-event tables; sessions are derived automatically from scheduled live/hybrid lectures.
 - Supabase Cron runs `private.refresh_live_classroom_sessions()` every minute. Join opens 15 minutes before lecture start; scheduled end finalizes attendance.
 - Attendance rules: at least 50% of scheduled class duration = Present; same threshold with first join more than five minutes late = Late; otherwise Absent. Reconnect intervals accumulate. Manual source records are protected from automatic overwrite.
-- LiveKit Edge Functions: `livekit-token` (Supabase JWT required) and `livekit-webhook` (LiveKit signature verified). Both are deployed in Supabase Development.
+- LiveKit Edge Functions are deployed in Supabase Development. `livekit-token` has gateway `verify_jwt=false` and performs its own mandatory bearer-token validation through Supabase Auth `/auth/v1/user`, then checks enrollment/staff access server-side. `livekit-webhook` has gateway `verify_jwt=false` and manually validates the signed LiveKit webhook JWT/checksum.
 - Student route: `/learn/:batchId/live/:lectureId`; it is linked from scheduled live/hybrid lectures in the learning space.
 - Current feature branch: `feature/integrated-live-classroom-attendance`, based on `develop`. Do not merge or deploy to Production without explicit approval.
-- External setup still required before live audio/video acceptance: create a LiveKit Cloud project, add `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` to Supabase Development Edge Function Secrets, and configure the signed webhook URL documented in `docs/INTEGRATED_LIVE_CLASSROOM.md`.
+- LiveKit Cloud setup has since been completed in Development; see the 2026-12-31 latest handoff section below for project, secrets, webhook and real connection evidence.
 - The previous Google Meet attendance importer has not been removed, but the in-app classroom path does not depend on it.
+
+
+---
+
+## LATEST HANDOFF — LIVE CLASSROOM CONNECTED; AUTOMATIC ATTENDANCE TEST DEFERRED (2026-12-31)
+
+### Scope, branch and release boundary
+- Active feature branch: `feature/integrated-live-classroom-attendance`.
+- Latest branch head at this handoff: `638469ed3afaa705eea338f01d577f1c99b0a495`.
+- PR #99: https://github.com/ashukla1707-beep/statistics-lover/pull/99
+  - Title: `feat: integrated live classroom with scheduled automatic attendance`.
+  - Base: `develop`; head: `feature/integrated-live-classroom-attendance`.
+  - State: **open, draft, not merged**.
+  - Keep draft/open until end-to-end attendance acceptance and quality checks are complete. Do not merge or deploy Production without explicit user approval.
+- Production Vercel, Production Supabase and `main` have not been changed by this work.
+- The current GitHub PR description still contains an older statement that LiveKit Cloud setup is pending; that statement is stale. Update the PR description when preparing the PR for review, but do not change its draft/open state without user approval.
+
+### Frontend implementation
+- `src/features/courses/LiveClassroomPage.tsx` provides the authenticated in-app classroom at `/learn/:batchId/live/:lectureId`, with LiveKit room connection, participant tiles, camera/microphone controls, polling for scheduled state, and disconnect at scheduled end.
+- `src/features/courses/LearningPage.tsx` exposes the internal classroom route for live/hybrid lectures with a schedule and duration. It suppresses the legacy external `join` delivery action when an internal classroom is available.
+- `src/features/admin/DeliveryManagementPage.tsx` was changed in commit `7aa302d4e1c90ecef690af0f84a34c457fe86d23`:
+  - When a Live/Hybrid lecture has scheduled time and duration of at least 10 minutes, the admin page identifies Statistics Lover Live Classroom as enabled.
+  - Google Meet/external URL fields are not required for that lecture.
+  - Admin can remove a previously saved external join URL without deleting the classroom.
+  - Recording adapter remains a separate feature.
+- The initial confusion where the student action opened Google Meet was resolved: the test lecture's live adapter was an external Google Meet source. The internal route is now selected for eligible live lectures.
+
+### Frontend authentication correction
+- The original classroom request received 401 errors because the browser's stored Supabase access token referred to a stale/deleted Auth session.
+- Supabase Edge Function SDK-based verification attempts were not sufficient. The verified working backend approach is described below.
+- `src/features/courses/liveClassroomService.ts` was changed in commit `c550adcad40675bbb9f3c4424e0532e86c8d9e76` to:
+  - call `supabase.auth.refreshSession()` before schedule checks and join-token requests;
+  - explicitly pass the refreshed bearer access token to `functions.invoke('livekit-token')`;
+  - surface the returned function error rather than hiding useful response details.
+- Vercel Preview deployment for this frontend commit:
+  - Deployment ID: `dpl_DRSbeEj9AsHZioKoCxio9oXvUuEm`.
+  - URL: https://statistics-lover-ljnn36cek-statistics-lover.vercel.app
+  - State: **READY**.
+  - Source commit: `c550adcad40675bbb9f3c4424e0532e86c8d9e76`.
+  - Later commits through branch head `638469e` only update the database migration grants and project documentation; the above deployment includes the latest frontend application changes as of this handoff.
+- An alias also reported by Vercel: `statistics-lover-git-feature-integrated-4c4e1c-statistics-lover.vercel.app`. Verify the URL being tested when diagnosing a stale frontend.
+
+### Supabase Development backend and permissions
+- Supabase Development project: `wjsudutyvsssfhrdqvbr`.
+- Applied repository migrations:
+  1. `supabase/migrations/20261230233000_integrated_live_classroom_attendance.sql`
+  2. `supabase/migrations/20261230234000_livekit_webhook_rpc.sql`
+- The Development database has `pg_cron` installed and active. Cron job `statistics-lover-live-classroom-lifecycle` runs every minute and calls `private.refresh_live_classroom_sessions()` to open join windows and finalize sessions. This supersedes earlier batch-lifecycle audit notes that reported no `pg_cron` installation at that earlier point; there is a live-classroom cron job now, but no batch auto-archive job has been implemented.
+- The session trigger automatically creates/updates `live_classroom_sessions` for eligible scheduled live/hybrid lectures.
+- Backend auth/debug sequence and fixes:
+  - `livekit-token` v3/v4 initially returned 401. Logs showed `Auth session missing!`.
+  - Direct call to Supabase Auth `/auth/v1/user` using the request's bearer token was added. Version 7 is the active Development deployment.
+  - Once user authentication passed, service-role DB queries exposed missing table grants. Development had denied SELECT on `public.user_roles` and then `public.profiles`.
+  - Both grants were applied and verified in Development:
+    - `GRANT SELECT ON TABLE public.user_roles TO service_role;`
+    - `GRANT SELECT ON TABLE public.profiles TO service_role;`
+  - These grants were also added to `supabase/migrations/20261230233000_integrated_live_classroom_attendance.sql`; corresponding branch commits are `3e1d771c63d4b572f9b4ffa0377bf64becd5c77` and `638469ed3afaa705eea338f01d577f1c99b0a495`.
+  - Verified Development service-role SELECT privileges are present for `user_roles`, `profiles`, `enrollments`, `teacher_assignments`, `live_classroom_sessions`, `lectures`, `modules` and `subjects`.
+- Active Edge Function versions at the end of this handoff:
+  - `livekit-token`: **version 7**, `verify_jwt=false`; function itself requires a Bearer token, validates it with Supabase Auth `/auth/v1/user`, checks lecture/session scope and enrollment or assigned staff access, and issues a scoped LiveKit token.
+  - `livekit-webhook`: **version 7**, `verify_jwt=false`; function itself validates the LiveKit-signed JWT/checksum, supports the raw Authorization JWT format sent by LiveKit (and optional Bearer prefix), and persists webhook events using the service-role RPC.
+- Never disable the function's own bearer validation or weaken enrollment/teacher/admin authorization. The gateway is bypassed only because the function performs its own validation.
+- Error status history is diagnostic: if the classroom fails again, inspect current `function_edge_logs` and `function_logs` before changing code. The last resolved backend blocker was service-role SELECT on `profiles`.
+
+### LiveKit Cloud setup — completed in Development
+- LiveKit Cloud project: **Statistics Lover Development**.
+- Region selected in the LiveKit project setup: European Union (Frankfurt); Agent observability disabled.
+- Service account API key created: `Statistics Lover Development Server`; key and secret were saved securely by the owner and must never be pasted into chat or committed.
+- Supabase Development Edge Function secrets are configured:
+  - `LIVEKIT_URL`
+  - `LIVEKIT_API_KEY`
+  - `LIVEKIT_API_SECRET`
+- LiveKit webhook created:
+  - Name: `Statistics Lover Automatic Attendance`.
+  - URL: `https://wjsudutyvsssfhrdqvbr.supabase.co/functions/v1/livekit-webhook`.
+  - Signing key: `Statistics Lover Development Server`.
+- Signed test webhook previously returned HTTP 200 and persisted an event in `live_classroom_webhook_events`. The initial synthetic test had `session_id=null`, which was expected because its room did not match a real scheduled classroom.
+
+### Verified end-to-end media/webhook connection
+- The real Development test lecture is titled **Attendance test**.
+- Current test lecture ID: `58719fb3-af48-47e2-afc6-3089f7e12807`.
+- Test batch ID: `e85b1c01-db59-42d0-9c1e-aa3ed2d2f2ec`.
+- Current classroom session ID: `a4729bfc-8c3b-4bce-9430-7f7df29c11e3`.
+- LiveKit room name: `sl-58719fb3af4847e2afc63089f7e12807`.
+- Verified browser flow:
+  - Student reaches Statistics Lover's internal Live Classroom rather than Google Meet.
+  - Browser requested camera permission; owner allowed it.
+  - Classroom rendered a Live state and one participant.
+  - The local camera track was published.
+- Database/webhook evidence for the real room:
+  - `room_started`
+  - `participant_joined`
+  - `track_published` (camera/microphone publications)
+  - `track_unpublished`
+  - `participant_left`
+  - `room_finished`
+  - Participant is linked to an enrollment.
+  - A completed connection interval accumulated **87 seconds** and the participant is disconnected.
+- This proves token issuance, LiveKit connection/media publication and real room webhook persistence. It does **not** yet prove automatic attendance finalization or the Present/Late/Absent calculation.
+
+### Current attendance test state — deliberately deferred
+- Owner initially configured the test lecture as a 20-minute Live lecture. The first actual connection happened at `2026-12-30 18:55:15 UTC` and ended; recorded duration was 87 seconds.
+- To create a clean threshold test, the Development lecture was changed to a 10-minute duration and rescheduled to:
+  - Scheduled start: `2026-12-30 19:13:04.280712+00 UTC` = **2026-12-31 00:43:04.280712 Asia/Kolkata**.
+  - Join window opens: `2026-12-30 18:58:04.280712+00 UTC` = **2026-12-31 00:28:04.280712 Asia/Kolkata**.
+  - Scheduled end: `2026-12-30 19:23:04.280712+00 UTC` = **2026-12-31 00:53:04.280712 Asia/Kolkata**.
+  - Session row was synchronized to those values after updating the lecture.
+- The authenticated test account is an active student enrollment in the test batch.
+- Last database check (UTC `2026-12-30 19:08:51.52195`, Asia/Kolkata `2026-12-31 00:38:51.52195`):
+  - Session status: `open`; it had not yet reached the scheduled start.
+  - Participant total connected seconds: 87; disconnected.
+  - Enrollment link: present.
+  - `lecture_attendance` rows for the test lecture: **0**.
+  - `finalized_at`: null.
+- The owner's message “Done” after the 6-minute instruction was checked against the database. It still showed only the earlier 87-second connection, which predated the new 00:43 scheduled start; therefore do not count that interval toward the new test.
+- Owner explicitly chose to do the attendance threshold test later. **Do not keep polling or ask the owner to reconnect now.**
+- When the owner resumes:
+  1. Verify the current lecture/session timestamps and status before asking for a join.
+  2. Join as the active enrolled student after the scheduled start (not only during the early join window).
+  3. Stay connected for at least **6 minutes** of the 10-minute scheduled duration; the attendance threshold is 50% (5 minutes), so 6 minutes gives a margin.
+  4. Leave after the 6-minute connection, then allow the scheduled session to end and the cron finalizer to run. Do not manually mark attendance or force-finalize during the acceptance test.
+  5. Verify participant `total_connected_seconds`, session `finalized_at`, and the `lecture_attendance` row for the lecture/enrollment. Expected result: `present`, `attendance_source` indicates automatic live-classroom marking, and `auto_marked_at` is populated.
+  6. Separately verify reconnect intervals accumulate and manual attendance marks are not overwritten.
+- Do not claim automatic attendance is complete until this is verified. Current accepted milestone is successful real LiveKit join + media publication + webhook interval accounting only.
+
+### Future teacher screen-share and recording request — not implemented
+- Owner asked whether a teacher can share their screen and whether the class is recorded and saved automatically after finishing.
+- Current classroom implementation does **not** yet provide teacher screen-sharing controls, LiveKit Egress/cloud recording, automatic recording finalization/storage, or a saved-recordings review/publish interface.
+- Possible future design discussed (not implemented): teacher can share a tab/window/full screen; record camera, microphone, classroom audio and shared content via LiveKit Egress; stop/finalize when the class ends; save to private storage linked to the lecture; let teacher/admin review before publishing to enrolled students.
+- Treat this as a future product capability request. Do not represent it as currently available or begin the recording implementation without prioritization/approval.
+
+### Next actions
+1. Resume the deferred 10-minute student attendance acceptance test only when the owner returns to it.
+2. Inspect and update PR #99 description to remove stale “LiveKit Cloud setup pending” wording before asking for review; keep PR draft until quality and attendance acceptance pass.
+3. Run/check TypeScript, lint, tests, migration validation and build/CI for the latest branch head after the SQL migration grant additions.
+4. Complete attendance finalization/reconnect/manual-override tests in Development.
+5. Keep Production untouched unless the owner explicitly approves a release.
+6. Teacher screen share and recording remains future work and is not part of the verified completion scope.
+

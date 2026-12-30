@@ -412,3 +412,5 @@ comment on table public.live_classroom_webhook_events is
 
 -- The token endpoint checks staff roles using the service-role client.
 GRANT SELECT ON TABLE public.user_roles TO service_role;
+
+GRANT SELECT ON TABLE public.profiles TO service_role;

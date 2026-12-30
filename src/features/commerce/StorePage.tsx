@@ -45,7 +45,7 @@ export function StorePage(){
       return <article className="commerce-offer-card" key={offer.offerId}>
         <div><span className="eyebrow">{offer.courseTitle}</span><h2>{offer.batchTitle}</h2>{offer.batchCode&&<p>{offer.batchCode}</p>}</div>
         <div className="commerce-price"><strong>{money(price,offer.currency)}</strong>{offer.salePriceMinor!==null&&offer.salePriceMinor!==offer.listPriceMinor&&<del>{money(offer.listPriceMinor,offer.currency)}</del>}</div>
-        <div className="commerce-offer-meta"><span>{isFree?'Free enrollment':offer.accessDays?\`${offer.accessDays} days access\`:'Access through batch end'}</span><span>{isFree?'No payment required':config.razorpayEnabled?'Secure online payment':'Verified enrollment'}</span></div>
+        <div className="commerce-offer-meta"><span>{isFree?'Free enrollment':offer.accessDays?`${offer.accessDays} days access`:'Access through batch end'}</span><span>{isFree?'No payment required':config.razorpayEnabled?'Secure online payment':'Verified enrollment'}</span></div>
         {status==='authenticated'?<>
           <div className="commerce-coupon-box"><input aria-label="Coupon code" placeholder="Coupon code" value={coupons[offer.offerId]??''} onChange={e=>setCoupons(current=>({...current,[offer.offerId]:e.target.value.toUpperCase()}))}/></div>
           <button className="button button-small" disabled={busyId===offer.offerId} onClick={()=>void order(offer)}>{busyId===offer.offerId?(isFree?'Enrolling…':config.razorpayEnabled?'Opening checkout…':'Creating order…'):(isFree?'Enroll for free':config.razorpayEnabled?'Pay securely':'Create order')}</button>

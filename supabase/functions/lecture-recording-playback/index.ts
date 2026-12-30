@@ -123,6 +123,11 @@ Deno.serve(async (req: Request) => {
     if (subjectError) throw subjectError;
     if (!subject?.batch_id) return json({ error: "The lecture batch could not be verified." }, 403);
 
+    const { data: batch, error: batchError } = await admin
+      .from("batches").select("status").eq("id", subject.batch_id).maybeSingle();
+    if (batchError) throw batchError;
+    if (!batch) return json({ error: "The lecture batch could not be verified." }, 403);
+
     const { data: session, error: sessionError } = await admin
       .from("live_classroom_sessions").select("scheduled_at").eq("id", recording.session_id).maybeSingle();
     if (sessionError) throw sessionError;
@@ -132,23 +137,25 @@ Deno.serve(async (req: Request) => {
     if (recording.status !== "ready") return json({ error: "This recording is still processing or is unavailable." }, 409);
     if (!staffAllowed) {
       if (recording.visibility !== "published") return json({ error: "This recording has not been published for students." }, 403);
-      if (lecture.status !== "published" || !["live", "hybrid"].includes(lecture.delivery_mode)) {
+      if (lecture.status !== "published" || !["live", "hybrid"].includes(lecture.delivery_mode)
+        || moduleRow.status !== "published" || subject.status !== "published" || batch.status === "archived") {
         return json({ error: "This lecture is not available for student playback." }, 403);
       }
       if (lecture.release_at && Date.parse(lecture.release_at) > Date.now()) {
         return json({ error: "This recording has not been released yet." }, 403);
       }
-      const { data: enrollment, error: enrollmentError } = await admin
+      const now = Date.now();
+      const { data: enrollments, error: enrollmentError } = await admin
         .from("enrollments")
-        .select("id")
+        .select("id,access_starts_at,access_ends_at")
         .eq("student_id", user.id)
         .eq("batch_id", subject.batch_id)
-        .in("status", ["active", "completed"])
-        .or(`access_starts_at.is.null,access_starts_at.lte.${new Date().toISOString()}`)
-        .or(`access_ends_at.is.null,access_ends_at.gt.${new Date().toISOString()}`)
-        .limit(1)
-        .maybeSingle();
+        .in("status", ["active", "completed"]);
       if (enrollmentError) throw enrollmentError;
+      const enrollment = (enrollments ?? []).find((item) =>
+        (!item.access_starts_at || Date.parse(item.access_starts_at) <= now)
+        && (!item.access_ends_at || Date.parse(item.access_ends_at) > now)
+      );
       if (!enrollment) return json({ error: "You are not enrolled or your access to this batch has expired." }, 403);
     }
 
@@ -165,14 +172,16 @@ Deno.serve(async (req: Request) => {
     const paths = extractUris(playlist, recording.playlist_path, recording.object_prefix);
     if (paths.length === 0) return json({ error: "The saved recording contains no playable segments." }, 500);
 
-    const { data: signed, error: signError } = await admin.storage
-      .from(recording.bucket_id || BUCKET)
-      .createSignedUrls(paths, SIGNED_URL_TTL_SECONDS);
-    if (signError || !signed) throw signError ?? new Error("Could not create private playback URLs.");
-
     const signedByPath = new Map<string, string>();
-    for (const item of signed) {
-      if (item.path && item.signedUrl && !item.error) signedByPath.set(item.path, item.signedUrl);
+    for (let start = 0; start < paths.length; start += 100) {
+      const batchPaths = paths.slice(start, start + 100);
+      const { data: signed, error: signError } = await admin.storage
+        .from(recording.bucket_id || BUCKET)
+        .createSignedUrls(batchPaths, SIGNED_URL_TTL_SECONDS);
+      if (signError || !signed) throw signError ?? new Error("Could not create private playback URLs.");
+      for (const item of signed) {
+        if (item.path && item.signedUrl && !item.error) signedByPath.set(item.path, item.signedUrl);
+      }
     }
     if (signedByPath.size !== paths.length) {
       throw new Error("One or more private recording segments could not be signed.");

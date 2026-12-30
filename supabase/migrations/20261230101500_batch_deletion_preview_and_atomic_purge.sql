@@ -158,6 +158,9 @@ begin
       where a.batch_id is distinct from target_batch and a.subject_id = any(subject_ids))
     + (select count(*) from public.teacher_assignments ta
       where ta.batch_id <> target_batch and ta.subject_id = any(subject_ids))
+    + (select count(*) from public.lecture_attendance a
+      join public.enrollments e on e.id = a.enrollment_id
+      where a.lecture_id = any(lecture_ids) and e.batch_id <> target_batch)
   into v_cross_batch_refs;
 
   select count(*) into v_external_offer_orders
@@ -174,7 +177,7 @@ begin
     'studentProfilesPreserved', true,
     'questionBankPreserved', true,
     'questionBankLinksWillBeDetached', v_question_bank,
-    'crossBatchReferencesWillBeDetached', v_cross_batch_refs,
+    'crossBatchReferencesBlockingDeletion', v_cross_batch_refs,
     'externalOrdersBlockingDeletion', v_external_offer_orders,
     'counts', v_counts
   );
@@ -209,6 +212,10 @@ begin
   -- Recompute under the parent-row lock. New FK-backed dependencies cannot
   -- be added until this transaction commits.
   v_preview := private.get_managed_batch_delete_preview(target_batch);
+
+  if coalesce((v_preview->>'crossBatchReferencesBlockingDeletion')::bigint, 0) > 0 then
+    raise exception 'Deletion blocked: records in another batch still reference this batch taxonomy. Resolve those cross-batch references first; no unrelated batch data was changed.';
+  end if;
 
   if coalesce((v_preview->>'externalOrdersBlockingDeletion')::bigint, 0) > 0 then
     raise exception 'Deletion blocked: an order from another batch references this batch offer. Resolve that cross-batch offer reference first.';
@@ -259,35 +266,8 @@ begin
   delete from public.teacher_assignments where batch_id = target_batch;
   delete from public.batch_offers where batch_id = target_batch;
 
-  -- Preserve records belonging to other batches while removing their links
-  -- to the taxonomy being deleted with this batch.
-  update public.assessment_tests
-  set subject_id = null
-  where batch_id <> target_batch and subject_id = any(subject_ids);
-
-  update public.assessment_test_sections s
-  set subject_id = null
-  from public.assessment_tests t
-  where s.test_id = t.id and t.batch_id <> target_batch
-    and s.subject_id = any(subject_ids);
-
-  update public.assignments
-  set subject_id = null, module_id = null, lecture_id = null
-  where batch_id <> target_batch
-    and (subject_id = any(subject_ids) or module_id = any(module_ids) or lecture_id = any(lecture_ids));
-
-  update public.learning_resources
-  set subject_id = null, module_id = null, lecture_id = null
-  where batch_id <> target_batch
-    and (subject_id = any(subject_ids) or module_id = any(module_ids) or lecture_id = any(lecture_ids));
-
-  update public.announcements
-  set subject_id = null
-  where batch_id is distinct from target_batch and subject_id = any(subject_ids);
-
-  update public.teacher_assignments
-  set subject_id = null
-  where batch_id <> target_batch and subject_id = any(subject_ids);
+  -- Cross-batch references are rejected above rather than silently widened,
+  -- detached, or cascaded into unrelated student content.
 
   -- The existing BEFORE DELETE trigger snapshots course/batch/subject origin
   -- into reusable questions before subjects are detached from their batch.
@@ -317,7 +297,7 @@ begin
     'deletionId', v_deletion_id,
     'counts', v_preview->'counts',
     'questionBankQuestionsPreserved', v_preview->'questionBankLinksWillBeDetached',
-    'crossBatchReferencesDetached', v_preview->'crossBatchReferencesWillBeDetached',
+    'crossBatchReferencesBlockingDeletion', v_preview->'crossBatchReferencesBlockingDeletion',
     'storageCleanupPending', v_pending_media
   );
 end;

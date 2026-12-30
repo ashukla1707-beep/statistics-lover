@@ -166,6 +166,34 @@ export async function saveManagedTest(input:{
   return data as string
 }
 
+export async function getManagedTestAttemptCount(testId:string):Promise<number>{
+  const client=requireSupabase()
+  const {data:schedules,error:scheduleError}=await client
+    .from('assessment_test_schedules')
+    .select('id')
+    .eq('test_id',testId)
+  if(scheduleError)throw scheduleError
+  const scheduleIds=((schedules??[]) as Array<{id:string}>).map((schedule)=>schedule.id)
+  if(!scheduleIds.length)return 0
+  const {count,error}=await client
+    .from('assessment_attempts')
+    .select('id',{count:'exact',head:true})
+    .in('schedule_id',scheduleIds)
+  if(error)throw error
+  return count??0
+}
+
+export async function archiveManagedTest(id:string){
+  const {data,error}=await requireSupabase()
+    .from('assessment_tests')
+    .update({status:'archived'})
+    .eq('id',id)
+    .select('id')
+    .single()
+  if(error)throw error
+  if(!data)throw new Error('The test could not be archived. Refresh the page and try again.')
+}
+
 export async function deleteManagedTest(id:string){
   const {error}=await requireSupabase().from('assessment_tests').delete().eq('id',id)
   if(error)throw error

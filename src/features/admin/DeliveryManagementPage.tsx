@@ -4,7 +4,7 @@ import { BackLink } from '../../components/ui/BackLink'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
-import { listManagedLiveClassroomRecordings, updateLiveClassroomRecordingVisibility, type ManagedLiveClassroomRecording } from './liveClassroomRecordingAdminService'
+import { deleteTemporaryLiveClassroomRecording, getLiveClassroomRecordingDownloadUrl, listManagedLiveClassroomRecordings, type ManagedLiveClassroomRecording } from './liveClassroomRecordingAdminService'
 import { formatVideoBytes, getManagedLectureVideoAsset, removeManagedLectureVideo, uploadLectureVideo, type ManagedLectureVideoAsset } from './lectureVideoService'
 import {
   listManagedLectures,
@@ -269,16 +269,32 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     }
   }
 
-  async function updateRecordingVisibility(recording: ManagedLiveClassroomRecording, action: 'publish' | 'unpublish') {
+  async function downloadTemporaryRecording(recording: ManagedLiveClassroomRecording) {
     setRecordingBusyId(recording.id)
     setError(null)
     setNotice(null)
     try {
-      await updateLiveClassroomRecordingVisibility(recording.id, action)
+      const downloadUrl = await getLiveClassroomRecordingDownloadUrl(recording.id)
+      window.location.assign(downloadUrl)
+      setNotice('Your MP4 download is starting. Upload it to Google Drive, then save its link in Watch recording above.')
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setRecordingBusyId(null)
+    }
+  }
+
+  async function removeTemporaryRecording(recording: ManagedLiveClassroomRecording) {
+    if (recording.temporaryDeletedAt || recordingBusyId) return
+    const confirmed = window.confirm('Have you uploaded this MP4 to Google Drive and saved the Drive link in Watch recording? This permanently deletes the temporary R2 copy.')
+    if (!confirmed) return
+    setRecordingBusyId(recording.id)
+    setError(null)
+    setNotice(null)
+    try {
+      await deleteTemporaryLiveClassroomRecording(recording.id)
       await refreshClassroomRecordings()
-      setNotice(action === 'publish'
-        ? 'Recording published for enrolled students.'
-        : 'Recording unpublished. It is now private again.')
+      setNotice('Temporary MP4 deleted from R2. The saved Google Drive delivery link is unchanged.')
     } catch (cause) {
       setError(errorMessage(cause))
     } finally {
@@ -325,7 +341,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
 
   const canJoin = selectedLecture?.deliveryMode === 'live' || selectedLecture?.deliveryMode === 'hybrid'
   const hasInternalLiveClassroom = canJoin && Boolean(selectedLecture?.scheduledAt && selectedLecture.durationMinutes && selectedLecture.durationMinutes >= 10)
-  const canWatch = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid'
+  const canWatch = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid' || (selectedLecture?.deliveryMode === 'live' && hasInternalLiveClassroom)
 
   const availabilityFields = (form: SourceForm, setForm: (value: SourceForm) => void) => (
     <div className="delivery-window-grid">
@@ -425,10 +441,10 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
 
             {hasInternalLiveClassroom && <section className="admin-panel delivery-video-upload-card">
               <div className="admin-panel-heading compact">
-                <div><span>Private class recordings</span><h2>Review & publish</h2></div>
+                <div><span>Temporary class recordings</span><h2>Download MP4</h2></div>
                 <button className="button button-small button-secondary" type="button" onClick={() => void refreshClassroomRecordings()}>Refresh</button>
               </div>
-              <p className="delivery-window-note">LiveKit recordings are saved privately as HLS segments. Every new recording starts as a draft. Preview it here, then publish it for enrolled students when you are satisfied with the result.</p>
+              <p className="delivery-window-note">LiveKit saves each completed class as one private MP4 in temporary Cloudflare R2 storage. Download the file to your computer, upload it to Google Drive, paste the Drive link in the Watch recording section above, then save recording access. After confirming the Drive link works, delete the temporary R2 copy here. The saved student link uses the lecture's existing enrollment and release rules.</p>
               {classroomRecordings.length === 0 ? (
                 <p className="admin-empty">No classroom recordings have been created for this lecture yet.</p>
               ) : (
@@ -437,21 +453,20 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
                     <article className="delivery-video-asset" key={recording.id}>
                       <div>
                         <strong>{new Date(recording.startedAt).toLocaleString()}</strong>
-                        <span>{humanize(recording.status)} · {recording.durationSeconds !== null ? `${Math.floor(recording.durationSeconds / 60)}m ${recording.durationSeconds % 60}s` : 'Duration pending'} · {recording.segmentCount ?? '—'} segments</span>
-                        <small>{recording.visibility === 'published' ? 'Published for enrolled students' : 'Private draft · visible only to assigned staff'}</small>
+                        <span>{humanize(recording.status)} · {recording.durationSeconds !== null ? `${Math.floor(recording.durationSeconds / 60)}m ${recording.durationSeconds % 60}s` : 'Duration pending'} · {recording.fileSizeBytes !== null ? formatVideoBytes(recording.fileSizeBytes) : 'File size pending'}</span>
+                        <small>{recording.temporaryDeletedAt ? 'Temporary MP4 deleted from R2' : recording.status === 'ready' ? 'Private MP4 ready to download' : 'Recording stays private while it is being processed'}</small>
                         {recording.failureReason && <small className="admin-alert-error">{recording.failureReason}</small>}
                       </div>
                       <div className="admin-form-actions">
-                        {recording.status === 'ready' && <Link className="button button-small button-secondary" to={`/recording/${recording.id}`}>Preview</Link>}
-                        {recording.status === 'ready' && recording.visibility === 'draft' && (
-                          <button className="button button-small" type="button" disabled={recordingBusyId === recording.id} onClick={() => void updateRecordingVisibility(recording, 'publish')}>
-                            {recordingBusyId === recording.id ? 'Publishing…' : 'Publish for students'}
-                          </button>
-                        )}
-                        {recording.status === 'ready' && recording.visibility === 'published' && (
-                          <button className="admin-danger-button" type="button" disabled={recordingBusyId === recording.id} onClick={() => void updateRecordingVisibility(recording, 'unpublish')}>
-                            {recordingBusyId === recording.id ? 'Saving…' : 'Unpublish'}
-                          </button>
+                        {recording.status === 'ready' && !recording.temporaryDeletedAt && (
+                          <>
+                            <button className="button button-small button-secondary" type="button" disabled={recordingBusyId === recording.id} onClick={() => void downloadTemporaryRecording(recording)}>
+                              {recordingBusyId === recording.id ? 'Preparing…' : 'Download MP4'}
+                            </button>
+                            <button className="admin-danger-button" type="button" disabled={recordingBusyId === recording.id} onClick={() => void removeTemporaryRecording(recording)}>
+                              Delete temporary copy
+                            </button>
+                          </>
                         )}
                       </div>
                     </article>

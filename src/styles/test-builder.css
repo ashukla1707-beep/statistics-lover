@@ -38,3 +38,20 @@
 /* Inline KaTeX previews must not expose tiny horizontal scrollbars under every symbol. */
 .test-question-choice .math-content-inline,
 .test-selected-questions .math-content-inline{overflow:clip}
+
+/* Independent Question Bank filters for every test section. */
+
+.test-section-question-filters{
+ display:grid;
+ grid-template-columns:repeat(3,minmax(0,1fr));
+ gap:12px;
+ align-items:end;
+ min-width:0;
+ width:100%;
+ max-width:100%;
+}
+.test-section-question-filters>div{display:grid;gap:6px;min-width:0;width:100%}
+.test-section-question-filters select{width:100%;min-width:0;max-width:100%}
+.test-section-question-filters p{grid-column:1/-1;margin:0;color:var(--muted);font-size:.75rem;line-height:1.45}
+@media(max-width:900px){.test-section-question-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.test-section-question-filters{grid-template-columns:minmax(0,1fr)}}

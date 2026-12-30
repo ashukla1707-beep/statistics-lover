@@ -1,7 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { DeleteObjectCommand, GetObjectCommand, S3Client } from "npm:@aws-sdk/client-s3@3";
+import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner@3";
 
-const BUCKET = "lecture-recordings";
 const encoder = new TextEncoder();
 const corsHeaders = {
   "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
@@ -106,6 +107,25 @@ async function canManageLecture(
   );
 }
 
+function getR2Config() {
+  const endpoint = Deno.env.get("R2_ENDPOINT")?.trim().replace(/\/$/, "");
+  const accessKeyId = Deno.env.get("R2_ACCESS_KEY_ID")?.trim();
+  const secretAccessKey = Deno.env.get("R2_SECRET_ACCESS_KEY")?.trim();
+  const bucket = Deno.env.get("R2_BUCKET_NAME")?.trim();
+  if (!endpoint || !accessKeyId || !secretAccessKey || !bucket) {
+    throw new Error("Temporary recording storage is not configured. Add the R2 endpoint, bucket and S3 credentials to Development Edge Function Secrets.");
+  }
+  return {
+    bucket,
+    client: new S3Client({
+      region: "auto",
+      endpoint,
+      forcePathStyle: true,
+      credentials: { accessKeyId, secretAccessKey },
+    }),
+  };
+}
+
 function errorText(value: unknown) {
   if (value instanceof Error) return value.message;
   if (typeof value === "object" && value && "message" in value && typeof value.message === "string") return value.message;
@@ -132,7 +152,7 @@ Deno.serve(async (req: Request) => {
       lectureId?: unknown;
       recordingId?: unknown;
     } | null;
-    if (!body || !["start", "stop", "publish", "unpublish"].includes(String(body.action))) {
+    if (!body || !["start", "stop", "publish", "unpublish", "download", "deleteTemporary"].includes(String(body.action))) {
       return json({ error: "A valid recording action is required." }, 400);
     }
 
@@ -187,31 +207,32 @@ Deno.serve(async (req: Request) => {
       const livekitUrl = Deno.env.get("LIVEKIT_URL")?.trim();
       const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY")?.trim();
       const livekitApiSecret = Deno.env.get("LIVEKIT_API_SECRET")?.trim();
-      const s3AccessKey = Deno.env.get("SUPABASE_S3_ACCESS_KEY_ID")?.trim();
-      const s3Secret = Deno.env.get("SUPABASE_S3_SECRET_ACCESS_KEY")?.trim();
-      const s3Endpoint = Deno.env.get("SUPABASE_S3_ENDPOINT")?.trim();
-      const s3Region = Deno.env.get("SUPABASE_S3_REGION")?.trim();
+      const r2AccessKey = Deno.env.get("R2_ACCESS_KEY_ID")?.trim();
+      const r2Secret = Deno.env.get("R2_SECRET_ACCESS_KEY")?.trim();
+      const r2Endpoint = Deno.env.get("R2_ENDPOINT")?.trim().replace(/\/$/, "");
+      const r2Bucket = Deno.env.get("R2_BUCKET_NAME")?.trim();
       if (!livekitUrl || !livekitApiKey || !livekitApiSecret) {
         return json({ error: "LiveKit recording is not configured in this Development environment." }, 503);
       }
-      if (!s3AccessKey || !s3Secret || !s3Endpoint || !s3Region) {
+      if (!r2AccessKey || !r2Secret || !r2Endpoint || !r2Bucket) {
         return json({
-          error: "Private recording storage is not configured yet. An administrator must add the Supabase Storage S3 endpoint, region and access keys to Development Edge Function Secrets.",
+          error: "Temporary R2 recording storage is not configured. Add R2_ENDPOINT, R2_BUCKET_NAME, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY to Development Edge Function Secrets.",
         }, 503);
       }
 
       const recordingId = crypto.randomUUID();
       const objectPrefix = `${session.lecture_id}/${session.id}/${recordingId}`;
-      const playlistPath = `${objectPrefix}/index.m3u8`;
+      const filePath = `${objectPrefix}/class-recording.mp4`;
       const { data: created, error: createError } = await admin
         .from("live_classroom_recordings")
         .insert({
           id: recordingId,
           session_id: session.id,
           lecture_id: session.lecture_id,
-          bucket_id: BUCKET,
+          bucket_id: "lecture-recordings",
           object_prefix: objectPrefix,
-          playlist_path: playlistPath,
+          playlist_path: null,
+          file_path: filePath,
           status: "starting",
           visibility: "draft",
           started_by: user.id,
@@ -244,20 +265,19 @@ Deno.serve(async (req: Request) => {
           room_name: session.room_name,
           template: { layout: "grid" },
           outputs: [{
-            segments: {
-              protocol: "HLS_PROTOCOL",
-              filename_prefix: `${objectPrefix}/segment`,
-              playlist_name: playlistPath,
-              segment_duration: 6,
+            file: {
+              file_type: "MP4",
+              filepath: filePath,
+              disable_manifest: true,
             },
           }],
           storage: {
             s3: {
-              access_key: s3AccessKey,
-              secret: s3Secret,
-              endpoint: s3Endpoint,
-              region: s3Region,
-              bucket: BUCKET,
+              access_key: r2AccessKey,
+              secret: r2Secret,
+              endpoint: r2Endpoint,
+              region: "auto",
+              bucket: r2Bucket,
               force_path_style: true,
             },
           },
@@ -283,7 +303,7 @@ Deno.serve(async (req: Request) => {
         state: "recording",
         recordingId: created.id,
         egressId,
-        message: "Recording has started. It will be saved privately when the classroom ends.",
+        message: "Recording has started. A private MP4 will be saved to temporary storage when the classroom ends.",
       });
     }
 
@@ -345,7 +365,7 @@ Deno.serve(async (req: Request) => {
     }
     const { data: recording, error: recordingError } = await admin
       .from("live_classroom_recordings")
-      .select("id,lecture_id,session_id,status,visibility")
+      .select("id,lecture_id,session_id,status,visibility,file_path,temporary_deleted_at")
       .eq("id", body.recordingId)
       .maybeSingle();
     if (recordingError) throw recordingError;
@@ -362,6 +382,40 @@ Deno.serve(async (req: Request) => {
     const { lecture, moduleRow, subject } = await loadLectureScope(admin, recording.lecture_id);
     const allowed = await canManageLecture(admin, user.id, subject.batch_id, moduleRow.subject_id, session.scheduled_at);
     if (!allowed) return json({ error: "You are not assigned to manage this lecture." }, 403);
+
+    if (body.action === "download") {
+      if (recording.status !== "ready" || !recording.file_path || recording.temporary_deleted_at) {
+        return json({ error: "The temporary MP4 is not available for download." }, 409);
+      }
+      const { bucket, client } = getR2Config();
+      const downloadUrl = await getSignedUrl(
+        client,
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: recording.file_path,
+          ResponseContentType: "video/mp4",
+          ResponseContentDisposition: `attachment; filename="statistics-lover-class-${recording.id}.mp4"`,
+        }),
+        { expiresIn: 15 * 60 },
+      );
+      return json({ downloadUrl, expiresInSeconds: 900 });
+    }
+
+    if (body.action === "deleteTemporary") {
+      if (recording.status !== "ready" || !recording.file_path) {
+        return json({ error: "Only a completed MP4 can be deleted from temporary storage." }, 409);
+      }
+      if (recording.temporary_deleted_at) {
+        return json({ state: "deleted", recordingId: recording.id });
+      }
+      const { bucket, client } = getR2Config();
+      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: recording.file_path }));
+      const { error: deleteUpdateError } = await admin.from("live_classroom_recordings")
+        .update({ temporary_deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq("id", recording.id);
+      if (deleteUpdateError) throw deleteUpdateError;
+      return json({ state: "deleted", recordingId: recording.id });
+    }
 
     if (body.action === "publish") {
       if (recording.status !== "ready") return json({ error: "Only fully processed recordings can be published." }, 409);

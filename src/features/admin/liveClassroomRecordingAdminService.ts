@@ -10,7 +10,9 @@ export interface ManagedLiveClassroomRecording {
   egressId: string | null
   bucketId: string
   objectPrefix: string
-  playlistPath: string
+  playlistPath: string | null
+  filePath: string | null
+  temporaryDeletedAt: string | null
   status: ManagedLiveClassroomRecordingStatus
   visibility: ManagedLiveClassroomRecordingVisibility
   startedAt: string
@@ -29,7 +31,9 @@ type RecordingRow = {
   egress_id: string | null
   bucket_id: string
   object_prefix: string
-  playlist_path: string
+  playlist_path: string | null
+  file_path: string | null
+  temporary_deleted_at: string | null
   status: ManagedLiveClassroomRecordingStatus
   visibility: ManagedLiveClassroomRecordingVisibility
   started_at: string
@@ -41,7 +45,7 @@ type RecordingRow = {
   failure_reason: string | null
 }
 
-const columns = 'id,lecture_id,session_id,egress_id,bucket_id,object_prefix,playlist_path,status,visibility,started_at,ended_at,duration_seconds,file_size_bytes,segment_count,published_at,failure_reason'
+const columns = 'id,lecture_id,session_id,egress_id,bucket_id,object_prefix,playlist_path,file_path,temporary_deleted_at,status,visibility,started_at,ended_at,duration_seconds,file_size_bytes,segment_count,published_at,failure_reason'
 
 function mapRecording(row: RecordingRow): ManagedLiveClassroomRecording {
   return {
@@ -52,6 +56,8 @@ function mapRecording(row: RecordingRow): ManagedLiveClassroomRecording {
     bucketId: row.bucket_id,
     objectPrefix: row.object_prefix,
     playlistPath: row.playlist_path,
+    filePath: row.file_path,
+    temporaryDeletedAt: row.temporary_deleted_at,
     status: row.status,
     visibility: row.visibility,
     startedAt: row.started_at,
@@ -103,4 +109,45 @@ export async function updateLiveClassroomRecordingVisibility(
     throw new Error(message)
   }
   if (data?.error) throw new Error(String(data.error))
+}
+
+async function invokeRecordingAction(recordingId: string, action: string): Promise<{ downloadUrl?: string }> {
+  const client = requireSupabase()
+  const { data: refreshed, error: refreshError } = await client.auth.refreshSession()
+  const accessToken = refreshed.session?.access_token
+  if (refreshError || !accessToken) {
+    throw new Error('Your login session has expired. Sign in again before managing the recording.')
+  }
+
+  const { data, error } = await client.functions.invoke('livekit-recording', {
+    body: { action, recordingId },
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (error) {
+    const context = error.context
+    let message = error.message
+    if (context instanceof Response) {
+      try {
+        const payload = await context.clone().json() as { error?: string; message?: string }
+        message = payload.error || payload.message || message
+      } catch {
+        // Keep the SDK error when the response is not JSON.
+      }
+    }
+    throw new Error(message)
+  }
+  if (data?.error) throw new Error(String(data.error))
+  return data ?? {}
+}
+
+export async function getLiveClassroomRecordingDownloadUrl(recordingId: string): Promise<string> {
+  const result = await invokeRecordingAction(recordingId, 'download')
+  if (!result.downloadUrl || typeof result.downloadUrl !== 'string') {
+    throw new Error('A temporary download link was not returned.')
+  }
+  return result.downloadUrl
+}
+
+export async function deleteTemporaryLiveClassroomRecording(recordingId: string): Promise<void> {
+  await invokeRecordingAction(recordingId, 'deleteTemporary')
 }

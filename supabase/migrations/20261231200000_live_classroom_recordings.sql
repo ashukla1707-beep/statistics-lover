@@ -9,7 +9,7 @@ set name = excluded.name,
     file_size_limit = excluded.file_size_limit,
     allowed_mime_types = null;
 
-create table public.live_classroom_recordings (
+create table if not exists public.live_classroom_recordings (
   id uuid primary key default gen_random_uuid(),
   session_id uuid not null references public.live_classroom_sessions(id) on delete cascade,
   lecture_id uuid not null references public.lectures(id) on delete cascade,
@@ -44,13 +44,13 @@ create table public.live_classroom_recordings (
     )
 );
 
-create index live_classroom_recordings_lecture_created_idx
+create index if not exists live_classroom_recordings_lecture_created_idx
   on public.live_classroom_recordings(lecture_id, created_at desc);
-create index live_classroom_recordings_session_created_idx
+create index if not exists live_classroom_recordings_session_created_idx
   on public.live_classroom_recordings(session_id, created_at desc);
-create index live_classroom_recordings_visibility_status_idx
+create index if not exists live_classroom_recordings_visibility_status_idx
   on public.live_classroom_recordings(visibility, status, created_at desc);
-create unique index live_classroom_recordings_one_active_per_session
+create unique index if not exists live_classroom_recordings_one_active_per_session
   on public.live_classroom_recordings(session_id)
   where status in ('starting', 'recording', 'processing');
 
@@ -59,6 +59,7 @@ revoke all on table public.live_classroom_recordings from anon, authenticated;
 grant select on table public.live_classroom_recordings to authenticated;
 grant select, insert, update, delete on table public.live_classroom_recordings to service_role;
 
+drop policy if exists live_classroom_recordings_read_staff on public.live_classroom_recordings;
 create policy live_classroom_recordings_read_staff
 on public.live_classroom_recordings
 for select to authenticated

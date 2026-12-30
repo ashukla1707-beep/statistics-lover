@@ -2409,3 +2409,31 @@ Use the latest READY Preview URL above (application code is from validated HEAD 
 - Do not delete the six existing tests or their 22 attempts as part of this testing. That cleanup is a separate deferred task.
 - Do not mark Phase 2 complete or merge PR #96 until owner reports browser testing results.
 - Production Vercel, Production Supabase, `main` and `develop` remain untouched by this Phase 2 branch work. The hardening changes merged into `develop` are retained as the base and must not be reverted or overwritten.
+
+---
+
+## FOLLOW-UP — TEST BUILDER MOBILE QUESTION CARDS OVERFLOW FIXED (2026-12-30)
+
+### User-reported issue
+- Owner supplied two mobile screenshots from Test Builder while creating a test.
+- Both Question Bank preview cards and already-selected question cards extended past the right side of the phone viewport. Plain question text and inline/display math were cut off horizontally.
+- Screenshot browser address showed a `workers.dev` host, not the current Vercel branch Preview. For testing this branch, use the Vercel Preview URL recorded below so the tested app source is known.
+
+### Root cause and code fix
+- Test Builder's CSS grid tracks and nested card contents retained intrinsic minimum widths. Long KaTeX/math content could force the card/grid wider than the mobile viewport.
+- Updated `src/styles/test-builder.css` on `fix/phase-2-math-rendering-import` only:
+  - Constrain Test Builder question layout and nested grids to `minmax(0, 1fr)` on narrow viewports.
+  - Set selected-question and question-bank card widths/max-widths to 100%, with `min-width: 0` and border-box sizing.
+  - Allow question text and card children to wrap within the viewport.
+  - Contain long inline KaTeX formulas inside their own horizontal-scroll region instead of expanding the page/card.
+  - Apply one-column mobile layout to selected-question cards and bank cards.
+- No TypeScript/business logic, question data, Question Bank logic, hardening functionality, or Supabase schema was changed for this fix.
+
+### Validation and exact test Preview
+- Fix commit: `f50b8763b5e99653a72f015fa5059f3ae0af3b08`, followed by selected-question mobile grid refinement commit `e4d336c543a5461d405f4d42f98db40c11d0f81a`.
+- GitHub Quality run `52690664262`, run 915, for `e4d336c` completed **success**:
+  - migration version check, TypeScript, SVG/Vitest tests, lint and build all passed.
+- Vercel Preview deployment `dpl_3wK9VSmFvWBmWiqJTJPVge8Lv2Ri` is **READY** and built from exact commit `e4d336c543a5461d405f4d42f98db40c11d0f81a`.
+  - URL: https://statistics-lover-445jndy4h-statistics-lover.vercel.app
+- Manual Android/mobile browser verification is still required. Have the owner test on the exact Vercel URL above (not the old workers.dev address) and confirm whether both bank and selected-question cards now fit. Check an equation-heavy prompt and a long plain-text prompt.
+- PR #96 remains draft/open/unmerged. No change to `develop`, Production Vercel or Production Supabase.

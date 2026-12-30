@@ -1,0 +1,50 @@
+import { requireSupabase } from '../../services/supabase/client'
+
+export type RecordingRunState = 'waiting' | 'starting' | 'recording' | 'processing' | 'ready' | 'failed'
+
+export interface RecordingRunResult {
+  state: RecordingRunState
+  recordingId?: string
+  egressId?: string
+  message?: string
+  error?: string
+}
+
+async function invokeRecording(body: Record<string, unknown>): Promise<RecordingRunResult> {
+  const client = requireSupabase()
+  const { data: refreshed, error: refreshError } = await client.auth.refreshSession()
+  const accessToken = refreshed.session?.access_token
+  if (refreshError || !accessToken) {
+    throw new Error('Your login session has expired. Sign in again before managing the classroom recording.')
+  }
+
+  const { data, error } = await client.functions.invoke('livekit-recording', {
+    body,
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+
+  if (error) {
+    const context = error.context
+    let message = error.message
+    if (context instanceof Response) {
+      try {
+        const payload = await context.clone().json() as { error?: string; message?: string }
+        message = payload.error || payload.message || message
+      } catch {
+        // Keep the SDK error when the response is not JSON.
+      }
+    }
+    throw new Error(message)
+  }
+
+  const result = data as RecordingRunResult | null
+  if (!result || typeof result.state !== 'string') {
+    throw new Error('The recording service returned an invalid response.')
+  }
+  if (result.error) throw new Error(result.error)
+  return result
+}
+
+export async function startLiveClassroomRecording(lectureId: string): Promise<RecordingRunResult> {
+  return invokeRecording({ action: 'start', lectureId })
+}

@@ -8,7 +8,7 @@ import {
 } from 'livekit-client'
 import { BackLink } from '../../components/ui/BackLink'
 import { getLiveClassroomState, type LiveClassroomState } from './liveClassroomService'
-import { startLiveClassroomRecording, type RecordingRunState } from './liveClassroomRecordingService'
+import { startLiveClassroomRecording, stopLiveClassroomRecording, type RecordingRunState } from './liveClassroomRecordingService'
 import '../../styles/live-classroom.css'
 
 function formatTime(value?: string) {
@@ -20,7 +20,9 @@ function VideoTile({ participant, local, screenShare = false }: { participant: P
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const video = participant.getTrackPublication(screenShare ? Track.Source.ScreenShare : Track.Source.Camera)?.track
-  const audio = screenShare ? undefined : participant.getTrackPublication(Track.Source.Microphone)?.track
+  const audio = screenShare
+    ? participant.getTrackPublication(Track.Source.ScreenShareAudio)?.track
+    : participant.getTrackPublication(Track.Source.Microphone)?.track
 
   useEffect(() => {
     if (!video || !videoRef.current) return
@@ -90,25 +92,36 @@ export function LiveClassroomPage() {
 
   useEffect(() => {
     if (!classState?.endsAt || !roomRef.current) return
-    const remaining = Date.parse(classState.endsAt) - Date.now()
-    if (remaining <= 0) {
+    const finishAtScheduledEnd = async () => {
+      if (classState.canManageRecording) {
+        try {
+          const result = await stopLiveClassroomRecording(lectureId)
+          setRecordingStatus(result.state)
+          setRecordingMessage(result.message ?? 'Recording is finalizing and will be checked before publication.')
+        } catch (cause) {
+          setRecordingMessage(cause instanceof Error ? cause.message : 'Recording stop confirmation failed.')
+        }
+      }
       const activeRoom = roomRef.current
       roomRef.current = null
-      void activeRoom.disconnect()
-      return
-    }
-    const timer = window.setTimeout(() => {
-      roomRef.current?.disconnect()
-      roomRef.current = null
+      if (activeRoom) await activeRoom.disconnect()
       setRoom(null)
       setError('The scheduled class has ended.')
       setClassState((current) => current ? { ...current, state: 'ended' } : current)
-    }, remaining)
+    }
+
+    const remaining = Date.parse(classState.endsAt) - Date.now()
+    if (remaining <= 0) {
+      void finishAtScheduledEnd()
+      return
+    }
+    const timer = window.setTimeout(() => { void finishAtScheduledEnd() }, remaining)
     return () => window.clearTimeout(timer)
-  }, [classState?.endsAt, room])
+  }, [classState?.endsAt, classState?.canManageRecording, lectureId, room])
 
   const updateParticipants = useCallback((activeRoom: Room) => {
     setParticipants([activeRoom.localParticipant, ...activeRoom.remoteParticipants.values()])
+    setScreenShareEnabled(Boolean(activeRoom.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.track))
   }, [])
 
   async function joinClassroom() {
@@ -304,9 +317,9 @@ export function LiveClassroomPage() {
               <button className="button button-secondary" type="button" onClick={() => void toggleCamera()}>
                 {cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
               </button>
-              <button className="button button-secondary" type="button" onClick={() => void toggleScreenShare()}>
+              {classState?.canManageRecording && <button className="button button-secondary" type="button" onClick={() => void toggleScreenShare()}>
                 {screenShareEnabled ? 'Stop sharing screen' : 'Share screen'}
-              </button>
+              </button>}
               <button className="button live-classroom-leave" type="button" onClick={leaveClassroom}>Leave classroom</button>
             </div>
           </section>

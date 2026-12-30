@@ -342,6 +342,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
   const canJoin = selectedLecture?.deliveryMode === 'live' || selectedLecture?.deliveryMode === 'hybrid'
   const hasInternalLiveClassroom = canJoin && Boolean(selectedLecture?.scheduledAt && selectedLecture.durationMinutes && selectedLecture.durationMinutes >= 10)
   const canWatch = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid' || (selectedLecture?.deliveryMode === 'live' && hasInternalLiveClassroom)
+  const canUploadPrivateVideo = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid'
 
   const availabilityFields = (form: SourceForm, setForm: (value: SourceForm) => void) => (
     <div className="delivery-window-grid">
@@ -475,7 +476,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
               )}
             </section>}
 
-            {canWatch && <section className="admin-panel delivery-video-upload-card">
+            {canUploadPrivateVideo && <section className="admin-panel delivery-video-upload-card">
               <div className="admin-panel-heading compact">
                 <div><span>Private video storage</span><h2>Upload lecture video</h2></div>
                 {videoAsset?.status === 'ready' && <span className="delivery-video-ready">Ready for students</span>}

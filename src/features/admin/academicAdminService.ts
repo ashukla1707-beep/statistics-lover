@@ -51,6 +51,7 @@ export interface ManagedBatchDeletePreview {
     enrollments: number
     assignments: number
     assignmentSubmissions: number
+    assignmentAttachments: number
     announcements: number
     notificationOutbox: number
     inAppNotifications: number
@@ -61,6 +62,7 @@ export interface ManagedBatchDeletePreview {
     commerceOrders: number
     commercePayments: number
     commerceReceipts: number
+    commerceSandboxOrders: number
     lectureAttendance: number
     lectureDeliverySources: number
     lectureVideoAssets: number

@@ -1,4 +1,5 @@
 import { requireSupabase } from '../../services/supabase/client'
+import { ASSESSMENT_EXPLANATION_MAX_LENGTH } from './questionBankService'
 import type { ManagedQuestion } from './questionBankService'
 
 export type AssessmentTestScope='batch'|'subject'
@@ -135,7 +136,7 @@ function validateTestInput(input:{
       const extra=q.testOnlyQuestion
       if(!extra)return
       if(extra.prompt.trim().length<2||extra.prompt.length>10000)throw new Error(`Test-only question ${questionIndex+1} needs a valid prompt.`)
-      if(extra.explanation.length>12000)throw new Error('Question explanation is too long.')
+      if(extra.explanation.length>ASSESSMENT_EXPLANATION_MAX_LENGTH)throw new Error(`Question explanation cannot exceed ${ASSESSMENT_EXPLANATION_MAX_LENGTH.toLocaleString()} characters.`)
       if(extra.type==='single_choice'||extra.type==='multiple_choice'){
         if(extra.options.length<2||extra.options.length>1000||extra.options.some(o=>!o.text.trim()||o.text.length>5000))throw new Error('Choice questions need 2–1000 valid options.')
         const correct=extra.options.filter(o=>o.isCorrect).length

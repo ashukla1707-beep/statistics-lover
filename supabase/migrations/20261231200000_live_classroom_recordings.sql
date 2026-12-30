@@ -154,18 +154,20 @@ begin
 
   if target_event_name in ('egress_started', 'egress_updated') then
     update public.live_classroom_recordings
-    set status = case when status = 'starting' then 'recording' else status end,
+    set egress_id = coalesce(egress_id, target_egress_id),
+        status = case when status = 'starting' then 'recording' else status end,
         provider_status = coalesce(target_egress_status, provider_status),
         updated_at = now()
     where session_id = target_session.id
-      and egress_id = target_egress_id
+      and (egress_id = target_egress_id or egress_id is null)
       and status in ('starting', 'recording');
     return;
   end if;
 
   update public.live_classroom_recordings
-  set status = case
-        when target_egress_status = 'EGRESS_COMPLETE' and coalesce(target_backup_storage_used, false) = false then 'ready'
+  set egress_id = coalesce(egress_id, target_egress_id),
+      status = case
+        when target_egress_status = 'EGRESS_COMPLETE' and coalesce(target_backup_storage_used, false) = false then 'processing'
         else 'failed'
       end,
       provider_status = coalesce(target_egress_status, 'UNKNOWN'),
@@ -184,7 +186,7 @@ begin
       end,
       updated_at = now()
   where session_id = target_session.id
-    and egress_id = target_egress_id
+    and (egress_id = target_egress_id or egress_id is null)
     and status in ('starting', 'recording', 'processing', 'ready', 'failed');
 end;
 $$;

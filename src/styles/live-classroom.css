@@ -5,3 +5,11 @@
 .live-classroom-recording-status{font-size:.85rem;font-weight:700;color:#b91c1c!important;margin:.4rem 0!important}
 .live-classroom-recording-status.is-waiting,.live-classroom-recording-status.is-starting{color:#a16207!important}
 .live-classroom-recording-status.is-ready{color:#15803d!important}
+
+.recording-player-card{display:grid;gap:1rem}
+.recording-player-video{display:block;width:100%;max-height:min(72vh,760px);aspect-ratio:16/9;background:#020617;border-radius:12px}
+.delivery-recording-list{display:grid;gap:.75rem}
+.delivery-recording-list .delivery-video-asset{align-items:center;gap:1rem;flex-wrap:wrap}
+.delivery-recording-list .delivery-video-asset>div:first-child{min-width:min(100%,260px);flex:1}
+.delivery-recording-list .admin-form-actions{justify-content:flex-end}
+@media(max-width:600px){.delivery-recording-list .admin-form-actions{width:100%;display:grid;grid-template-columns:1fr}.delivery-recording-list .admin-form-actions .button{width:100%}}

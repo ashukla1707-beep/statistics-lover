@@ -204,6 +204,15 @@ export async function loadBatchLectureVideoIds(batchId: string): Promise<string[
   return ((data ?? []) as Array<{ lecture_id: string }>).map((row) => row.lecture_id)
 }
 
+export async function loadBatchLiveClassroomRecordingIds(batchId: string): Promise<Array<{ lectureId: string; recordingId: string }>> {
+  const { data, error } = await requireSupabase().rpc('get_batch_live_classroom_recording_ids', { target_batch: batchId })
+  if (error) throw error
+  return ((data ?? []) as Array<{ lecture_id: string; recording_id: string }>).map((row) => ({
+    lectureId: row.lecture_id,
+    recordingId: row.recording_id,
+  }))
+}
+
 export async function loadStudentLectureVideoPlayback(batchId: string, lectureId: string): Promise<string | null> {
   const client = requireSupabase()
   const { data, error } = await client.rpc('get_lecture_video_playback', {

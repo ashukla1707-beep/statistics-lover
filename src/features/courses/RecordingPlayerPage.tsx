@@ -114,9 +114,6 @@ export function RecordingPlayerPage() {
             setQualityOptions(hls.levels.map((level, index) => ({ index, label: getQualityLabel(level) })))
             setLoading(false)
           })
-          hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
-            if (active) setQualityIndex(data.level)
-          })
           hls.loadSource(playlistUrl)
           hls.attachMedia(video)
         } else if (video.canPlayType('application/vnd.apple.mpegurl')) {

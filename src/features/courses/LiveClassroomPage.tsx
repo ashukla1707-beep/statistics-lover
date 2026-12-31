@@ -9,7 +9,8 @@ import {
 import { BackLink } from '../../components/ui/BackLink'
 import { getLiveClassroomState, type LiveClassroomState } from './liveClassroomService'
 import {
-  setLiveClassroomStudentMicrophone,
+  endLiveClassroomSession,
+  setLiveClassroomStudentMedia,
   startLiveClassroomRecording,
   stopLiveClassroomRecording,
   type RecordingRunState,
@@ -28,6 +29,15 @@ function getParticipantMetadata(participant: Participant): Record<string, unknow
 
 function isStudentParticipant(participant: Participant) {
   return getParticipantMetadata(participant).recordingRole === 'student'
+}
+
+function isTeacherParticipant(participant: Participant) {
+  return getParticipantMetadata(participant).recordingRole === 'teacher'
+}
+
+function isCameraAllowed(participant: Participant) {
+  const metadata = getParticipantMetadata(participant)
+  return metadata.recordingRole === 'teacher' || metadata.cameraAllowed === true
 }
 
 function isMicrophoneAllowed(participant: Participant) {
@@ -91,14 +101,20 @@ export function LiveClassroomPage() {
   const [pendingMicrophoneRequests, setPendingMicrophoneRequests] = useState<string[]>([])
   const [microphoneActionIdentity, setMicrophoneActionIdentity] = useState<string | null>(null)
   const [cameraEnabled, setCameraEnabled] = useState(true)
+  const [cameraAllowed, setCameraAllowed] = useState(true)
+  const [cameraRequestPending, setCameraRequestPending] = useState(false)
+  const [pendingCameraRequests, setPendingCameraRequests] = useState<string[]>([])
   const [screenShareEnabled, setScreenShareEnabled] = useState(false)
   const [featuredScreenShare, setFeaturedScreenShare] = useState<string | null>(null)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [endingClass, setEndingClass] = useState(false)
   const [recordingStatus, setRecordingStatus] = useState<RecordingRunState | null>(null)
   const [recordingMessage, setRecordingMessage] = useState<string | null>(null)
   const [networkQuality, setNetworkQuality] = useState('unknown')
   const [error, setError] = useState<string | null>(null)
   const screenShareSupported = typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getDisplayMedia)
   const roomRef = useRef<Room | null>(null)
+  const callContainerRef = useRef<HTMLElement | null>(null)
   const recordingStartTimerRef = useRef<number | null>(null)
 
   const refreshState = useCallback(async () => {
@@ -111,6 +127,12 @@ export function LiveClassroomPage() {
       setError(cause instanceof Error ? cause.message : 'Could not check the classroom schedule.')
     }
   }, [lectureId])
+
+  useEffect(() => {
+    const onFullscreenChange = () => setIsFullscreen(document.fullscreenElement === callContainerRef.current)
+    document.addEventListener('fullscreenchange', onFullscreenChange)
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange)
+  }, [])
 
   useEffect(() => {
     const initial = window.setTimeout(() => { void refreshState() }, 0)

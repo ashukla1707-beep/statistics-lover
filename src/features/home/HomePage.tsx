@@ -2,36 +2,49 @@ import { Link } from 'react-router-dom'
 import brandLogo from '../../assets/statistics-lover-logo-clean.jpg'
 import { SectionHeading } from '../../components/ui/SectionHeading'
 import { siteConfig } from '../../config/site'
+import { useAuth } from '../auth'
 import { FeatureCard } from './components/FeatureCard'
 
-const learningAreas = [
-  {
-    number: '01',
-    title: 'Courses & Batches',
-    description: 'Browse active batches, enroll and continue into a structured subject, module and lecture hierarchy.',
-    href: '/store',
-  },
-  {
-    number: '02',
-    title: 'Student Dashboard',
-    description: 'Keep classes, tests, assignments, attendance, orders and notifications together in one learning space.',
-    href: '/login',
-  },
-  {
-    number: '03',
-    title: 'Tests & Performance',
-    description: 'Take scheduled tests, resume secure attempts and review released results with subject-level analytics.',
-    href: '/login',
-  },
-  {
-    number: '04',
-    title: 'Assignments & Resources',
-    description: 'Access released study resources, submit coursework and review grades and feedback from the same course.',
-    href: '/login',
-  },
-]
-
 export function HomePage() {
+  const { status } = useAuth()
+  const portalHref = status === 'authenticated'
+    ? '/dashboard'
+    : status === 'suspended'
+      ? '/account-suspended'
+      : '/login'
+  const portalLabel = status === 'authenticated'
+    ? 'Open Dashboard'
+    : status === 'suspended'
+      ? 'Account Status'
+      : 'Student Login'
+
+  const learningAreas = [
+    {
+      number: '01',
+      title: 'Courses & Batches',
+      description: 'Browse active batches, enroll and continue into a structured subject, module and lecture hierarchy.',
+      href: '/store',
+    },
+    {
+      number: '02',
+      title: 'Student Dashboard',
+      description: 'Keep classes, tests, assignments, attendance, orders and notifications together in one learning space.',
+      href: portalHref,
+    },
+    {
+      number: '03',
+      title: 'Tests & Performance',
+      description: 'Take scheduled tests, resume secure attempts and review released results with subject-level analytics.',
+      href: portalHref,
+    },
+    {
+      number: '04',
+      title: 'Assignments & Resources',
+      description: 'Access released study resources, submit coursework and review grades and feedback from the same course.',
+      href: portalHref,
+    },
+  ]
+
   return (
     <>
       <section className="hero" id="home">
@@ -46,7 +59,7 @@ export function HomePage() {
             <p>{siteConfig.description}</p>
             <div className="hero-actions">
               <Link className="button" to="/store">Browse Courses</Link>
-              <Link className="button button-secondary" to="/login">Student Login</Link>
+              <Link className="button button-secondary" to={portalHref}>{portalLabel}</Link>
             </div>
             <div className="hero-trust" aria-label="Platform highlights">
               <span>Live & recorded classes</span>
@@ -133,7 +146,7 @@ export function HomePage() {
             Use the course store to browse available batches, sign in to continue learning, or contact Statistics Lover if you need help choosing the right course.
           </p>
           <div className="hero-actions home-contact-actions">
-            <Link className="button" to="/login">Open student portal</Link>
+            <Link className="button" to={portalHref}>{portalLabel}</Link>
             <a className="button button-secondary" href={`https://wa.me/${siteConfig.whatsappNumber}`} target="_blank" rel="noreferrer">
               Contact on WhatsApp
             </a>

@@ -77,6 +77,10 @@ function formatTime(value?: string) {
   return new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 }
 
+function getInitialRecordingDelay(startAt: number) {
+  return Math.max(0, startAt - Date.now() + 1000)
+}
+
 function ParticipantAudio({ participant }: { participant: Participant }) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const audio = participant.getTrackPublication(Track.Source.Microphone)?.track
@@ -495,7 +499,7 @@ export function LiveClassroomPage() {
           }
         }
 
-        const initialDelay = Math.max(0, startAt - Date.now() + 1000)
+        const initialDelay = getInitialRecordingDelay(startAt)
         setRecordingStatus(initialDelay > 0 ? 'waiting' : 'starting')
         setRecordingMessage(initialDelay > 0
           ? 'Class recording will start automatically at the scheduled lecture time.'

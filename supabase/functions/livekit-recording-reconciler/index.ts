@@ -33,16 +33,10 @@ function toBase64Url(value: Uint8Array) {
   return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
-async function signRecordingToken(apiKey: string, apiSecret: string) {
+async function signLiveKitToken(apiKey: string, apiSecret: string, subject: string, video: Record<string, unknown>) {
   const now = Math.floor(Date.now() / 1000);
   const header = toBase64Url(encoder.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
-  const claims = {
-    iss: apiKey,
-    sub: "statistics-lover-recording-reconciler",
-    nbf: now - 5,
-    exp: now + 5 * 60,
-    video: { roomRecord: true },
-  };
+  const claims = { iss: apiKey, sub: subject, nbf: now - 5, exp: now + 5 * 60, video };
   const payload = toBase64Url(encoder.encode(JSON.stringify(claims)));
   const input = header + "." + payload;
   const key = await crypto.subtle.importKey(
@@ -75,10 +69,7 @@ function getR2Client() {
   };
 }
 
-async function headRecording(
-  r2: ReturnType<typeof getR2Client>,
-  key: string,
-): Promise<{ exists: boolean; size?: number }> {
+async function headRecording(r2: ReturnType<typeof getR2Client>, key: string): Promise<{ exists: boolean; size?: number }> {
   try {
     const result = await r2.client.send(new HeadObjectCommand({ Bucket: r2.bucket, Key: key }));
     return {
@@ -94,9 +85,69 @@ async function headRecording(
   }
 }
 
-function egressAlreadyStopped(status: number, message: string) {
-  return status === 404 || status === 409
-    || /not found|no active egress|not running|already (stopped|ended|complete)|egress.*(finished|ended)/i.test(message);
+function normalizeEgressStatus(value: string | number | undefined) {
+  const status = String(value ?? "").toUpperCase();
+  if (status === "0" || status === "EGRESS_STARTING") return "EGRESS_STARTING";
+  if (status === "1" || status === "EGRESS_ACTIVE") return "EGRESS_ACTIVE";
+  if (status === "2" || status === "EGRESS_ENDING") return "EGRESS_ENDING";
+  if (status === "3" || status === "EGRESS_COMPLETE") return "EGRESS_COMPLETE";
+  if (status === "4" || status === "EGRESS_FAILED") return "EGRESS_FAILED";
+  if (status === "5" || status === "EGRESS_ABORTED") return "EGRESS_ABORTED";
+  if (status === "6" || status === "EGRESS_LIMIT_REACHED") return "EGRESS_LIMIT_REACHED";
+  return status || "UNKNOWN";
+}
+
+async function listRoomEgress(
+  serverUrl: string,
+  headers: Record<string, string>,
+  roomName: string,
+  egressId: string,
+) {
+  const response = await fetch(serverUrl + "/twirp/livekit.Egress/ListEgress", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ room_name: roomName }),
+  });
+  const payload = await response.json().catch(() => null) as {
+    items?: Array<{ egress_id?: string; status?: string | number; details?: string; error?: string; error_code?: number }>;
+    msg?: string;
+    error?: string;
+  } | null;
+  if (!response.ok || !payload) {
+    throw new Error(payload?.msg || payload?.error || "LiveKit could not list active Egress sessions.");
+  }
+  const info = (payload.items ?? []).find((item) => item.egress_id === egressId);
+  return info ? { ...info, normalizedStatus: normalizeEgressStatus(info.status) } : null;
+}
+
+async function requestStopEgress(serverUrl: string, headers: Record<string, string>, egressId: string) {
+  const response = await fetch(serverUrl + "/twirp/livekit.Egress/StopEgress", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ egress_id: egressId }),
+  });
+  const payload = await response.json().catch(() => null) as { status?: string | number; msg?: string; error?: string } | null;
+  if (!response.ok) {
+    throw new Error(payload?.msg || payload?.error || "LiveKit Egress stop returned HTTP " + response.status + ".");
+  }
+  return payload;
+}
+
+async function closeRoom(serverUrl: string, apiKey: string, apiSecret: string, roomName: string) {
+  const token = await signLiveKitToken(apiKey, apiSecret, "statistics-lover-recording-cleanup-" + roomName, {
+    roomAdmin: true,
+    roomCreate: true,
+    room: roomName,
+  });
+  const response = await fetch(serverUrl + "/twirp/livekit.RoomService/DeleteRoom", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ room: roomName }),
+  });
+  if (!response.ok && response.status !== 404) {
+    const payload = await response.json().catch(() => null) as { msg?: string; error?: string } | null;
+    throw new Error(payload?.msg || payload?.error || "LiveKit could not close the finalized classroom room.");
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -137,7 +188,7 @@ Deno.serve(async (req: Request) => {
     const sessionById = new Map((sessions ?? []).map((session) => [session.id, session]));
     const sessionIds = [...sessionById.keys()];
     if (sessionIds.length === 0) {
-      return json({ ok: true, checked: 0, stopRequested: 0, finalized: 0, failed: 0 });
+      return json({ ok: true, checked: 0, stopRequested: 0, finalized: 0, failed: 0, pending: 0 });
     }
 
     const { data: recordings, error: recordingError } = await admin
@@ -150,14 +201,14 @@ Deno.serve(async (req: Request) => {
     if (recordingError) throw recordingError;
 
     if (!recordings?.length) {
-      return json({ ok: true, checked: 0, stopRequested: 0, finalized: 0, failed: 0 });
+      return json({ ok: true, checked: 0, stopRequested: 0, finalized: 0, failed: 0, pending: 0 });
     }
 
     const r2 = getR2Client();
     const serverUrl = toServerUrl(livekitUrl);
-    const livekitToken = await signRecordingToken(livekitApiKey, livekitApiSecret);
+    const egressToken = await signLiveKitToken(livekitApiKey, livekitApiSecret, "statistics-lover-recording-reconciler", { roomRecord: true });
     const livekitHeaders = {
-      Authorization: "Bearer " + livekitToken,
+      Authorization: "Bearer " + egressToken,
       "Content-Type": "application/json",
     };
 
@@ -173,16 +224,12 @@ Deno.serve(async (req: Request) => {
       const updatedAt = Date.parse(recording.updated_at || recording.started_at || "");
       const startedAt = Date.parse(recording.started_at || recording.updated_at || "");
       const endedAt = Date.parse(session.finalized_at || session.ends_at || "");
-      const isStopRequestCoolingDown = recording.provider_status === "EGRESS_STOP_REQUESTED"
+      const stopCoolingDown = recording.provider_status === "EGRESS_STOP_REQUESTED"
         && Number.isFinite(updatedAt)
         && now - updatedAt < STOP_RETRY_MS;
 
       try {
         if (recording.status === "processing") {
-          if (Number.isFinite(updatedAt) && now - updatedAt < 45_000) {
-            pending += 1;
-            continue;
-          }
           if (!recording.file_path) throw new Error("The recording has no expected R2 object path.");
           const file = await headRecording(r2, recording.file_path);
           if (file.exists) {
@@ -199,6 +246,11 @@ Deno.serve(async (req: Request) => {
               .eq("status", "processing");
             if (error) throw error;
             finalized += 1;
+            try {
+              await closeRoom(serverUrl, livekitApiKey, livekitApiSecret, session.room_name);
+            } catch (cause) {
+              errors.push(recording.id + ": room cleanup: " + (cause instanceof Error ? cause.message : "unknown error").slice(0, 150));
+            }
             continue;
           }
           if (Number.isFinite(endedAt) && now - endedAt >= FINALIZATION_GRACE_MS) {
@@ -206,13 +258,18 @@ Deno.serve(async (req: Request) => {
               .update({
                 status: "failed",
                 provider_status: "EGRESS_COMPLETE_FILE_MISSING",
-                failure_reason: "LiveKit reported that recording ended, but the MP4 was not found in temporary R2 storage.",
+                failure_reason: "LiveKit reported that recording ended, but the MP4 was not found in temporary R2 storage after the finalization grace period.",
                 updated_at: new Date().toISOString(),
               })
               .eq("id", recording.id)
               .eq("status", "processing");
             if (error) throw error;
             failed += 1;
+            try {
+              await closeRoom(serverUrl, livekitApiKey, livekitApiSecret, session.room_name);
+            } catch (cause) {
+              errors.push(recording.id + ": room cleanup: " + (cause instanceof Error ? cause.message : "unknown error").slice(0, 150));
+            }
           } else {
             pending += 1;
           }
@@ -233,85 +290,101 @@ Deno.serve(async (req: Request) => {
               .in("status", ["starting", "recording"]);
             if (error) throw error;
             failed += 1;
+            try {
+              await closeRoom(serverUrl, livekitApiKey, livekitApiSecret, session.room_name);
+            } catch (cause) {
+              errors.push(recording.id + ": room cleanup: " + (cause instanceof Error ? cause.message : "unknown error").slice(0, 150));
+            }
           } else {
             pending += 1;
           }
           continue;
         }
 
-        if (isStopRequestCoolingDown) {
+        const egress = await listRoomEgress(serverUrl, livekitHeaders, session.room_name, recording.egress_id);
+        if (!egress) {
+          if (!recording.file_path) throw new Error("The recording has no expected R2 object path.");
+          const file = await headRecording(r2, recording.file_path);
+          if (file.exists) {
+            const { error } = await admin.from("live_classroom_recordings")
+              .update({
+                status: "ready",
+                provider_status: "EGRESS_COMPLETE",
+                ended_at: recording.ended_at || new Date().toISOString(),
+                file_size_bytes: file.size ?? null,
+                failure_reason: null,
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", recording.id)
+              .in("status", ["starting", "recording", "processing"]);
+            if (error) throw error;
+            finalized += 1;
+            try {
+              await closeRoom(serverUrl, livekitApiKey, livekitApiSecret, session.room_name);
+            } catch (cause) {
+              errors.push(recording.id + ": room cleanup: " + (cause instanceof Error ? cause.message : "unknown error").slice(0, 150));
+            }
+          } else if (Number.isFinite(endedAt) && now - endedAt >= FINALIZATION_GRACE_MS) {
+            const { error } = await admin.from("live_classroom_recordings")
+              .update({
+                status: "failed",
+                provider_status: "EGRESS_NOT_ACTIVE_FILE_MISSING",
+                ended_at: recording.ended_at || new Date().toISOString(),
+                failure_reason: "LiveKit no longer lists this Egress as active, but the completed MP4 was not found in temporary R2 storage.",
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", recording.id)
+              .in("status", ["starting", "recording", "processing"]);
+            if (error) throw error;
+            failed += 1;
+            try {
+              await closeRoom(serverUrl, livekitApiKey, livekitApiSecret, session.room_name);
+            } catch (cause) {
+              errors.push(recording.id + ": room cleanup: " + (cause instanceof Error ? cause.message : "unknown error").slice(0, 150));
+            }
+          } else {
+            pending += 1;
+          }
+          continue;
+        }
+
+        if (egress.normalizedStatus === "EGRESS_STARTING") {
           pending += 1;
           continue;
         }
 
-        const stopResponse = await fetch(serverUrl + "/twirp/livekit.Egress/StopEgress", {
-          method: "POST",
-          headers: livekitHeaders,
-          body: JSON.stringify({ egress_id: recording.egress_id }),
-        });
-        const stopPayload = await stopResponse.json().catch(() => null) as {
-          msg?: string;
-          error?: string;
-        } | null;
-
-        if (stopResponse.ok) {
-          const { error } = await admin.from("live_classroom_recordings")
-            .update({
-              provider_status: "EGRESS_STOP_REQUESTED",
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", recording.id)
-            .in("status", ["starting", "recording"]);
-          if (error) throw error;
-          stopRequested += 1;
-          continue;
-        }
-
-        const message = stopPayload?.msg || stopPayload?.error || "LiveKit Egress stop returned HTTP " + stopResponse.status + ".";
-        if (!egressAlreadyStopped(stopResponse.status, message)) throw new Error(message);
-
-        if (!recording.file_path) throw new Error("The stopped Egress has no expected R2 object path.");
-        const file = await headRecording(r2, recording.file_path);
-        if (file.exists) {
-          const { error } = await admin.from("live_classroom_recordings")
-            .update({
-              status: "ready",
-              provider_status: "EGRESS_COMPLETE",
-              ended_at: recording.ended_at || new Date().toISOString(),
-              file_size_bytes: file.size ?? null,
-              failure_reason: null,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", recording.id)
-            .in("status", ["starting", "recording", "processing"]);
-          if (error) throw error;
-          finalized += 1;
-          continue;
-        }
-
-        if (Number.isFinite(endedAt) && now - endedAt >= FINALIZATION_GRACE_MS) {
-          const { error } = await admin.from("live_classroom_recordings")
-            .update({
-              status: "failed",
-              provider_status: "EGRESS_FILE_MISSING",
-              ended_at: recording.ended_at || new Date().toISOString(),
-              failure_reason: "LiveKit no longer has an active Egress, but the MP4 was not found in temporary R2 storage.",
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", recording.id)
-            .in("status", ["starting", "recording", "processing"]);
-          if (error) throw error;
-          failed += 1;
-        } else {
-          await admin.from("live_classroom_recordings")
-            .update({
-              provider_status: "EGRESS_STOP_REQUESTED",
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", recording.id)
-            .in("status", ["starting", "recording"]);
+        if (egress.normalizedStatus === "EGRESS_ENDING") {
+          if (recording.provider_status !== "EGRESS_STOP_REQUESTED") {
+            await admin.from("live_classroom_recordings")
+              .update({ provider_status: "EGRESS_STOP_REQUESTED" })
+              .eq("id", recording.id)
+              .in("status", ["starting", "recording"]);
+          }
           pending += 1;
+          continue;
         }
+
+        if (egress.normalizedStatus !== "EGRESS_ACTIVE") {
+          pending += 1;
+          continue;
+        }
+
+        if (stopCoolingDown) {
+          pending += 1;
+          continue;
+        }
+
+        const stopResult = await requestStopEgress(serverUrl, livekitHeaders, recording.egress_id);
+        const stopStatus = normalizeEgressStatus(stopResult?.status);
+        const { error } = await admin.from("live_classroom_recordings")
+          .update({
+            provider_status: stopStatus === "EGRESS_ENDING" ? "EGRESS_STOP_REQUESTED" : stopStatus,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", recording.id)
+          .in("status", ["starting", "recording"]);
+        if (error) throw error;
+        stopRequested += 1;
       } catch (cause) {
         const message = cause instanceof Error ? cause.message : "Unknown reconciliation error";
         errors.push(recording.id + ": " + message.slice(0, 180));

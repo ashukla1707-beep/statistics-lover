@@ -148,3 +148,5 @@
   .live-classroom-call:fullscreen{padding:.5rem}
   .live-classroom-call:fullscreen .live-classroom-controls{position:sticky;bottom:0}
 }
+
+.live-classroom-remote-audio{display:none}

@@ -42,6 +42,7 @@ const StudentTestAttemptPage=lazy(()=>import('./features/courses/StudentTestAtte
 const LecturePlayerPage=lazy(()=>import('./features/courses/LecturePlayerPage').then((module)=>({default:module.LecturePlayerPage})))
 const LiveClassroomPage=lazy(()=>import('./features/courses/LiveClassroomPage').then((module)=>({default:module.LiveClassroomPage})))
 const RecordingPlayerPage=lazy(()=>import('./features/courses/RecordingPlayerPage').then((module)=>({default:module.RecordingPlayerPage})))
+const RecordingTemplatePage=lazy(()=>import('./features/courses/RecordingTemplatePage').then((module)=>({default:module.RecordingTemplatePage})))
 const DashboardPage=lazy(()=>import('./features/dashboard/DashboardPage').then((module)=>({default:module.DashboardPage})))
 const StorePage=lazy(()=>import('./features/commerce/StorePage').then((module)=>({default:module.StorePage})))
 const MyOrdersPage=lazy(()=>import('./features/commerce/MyOrdersPage').then((module)=>({default:module.MyOrdersPage})))
@@ -228,6 +229,7 @@ export default function App() {
       <PageReturnRestoration />
       <NativeReadySignal />
       <Routes>
+      <Route path="recording-template" element={<RecordingTemplatePage />} />
       <Route
         path="learn/:batchId/test/:scheduleId"
         element={

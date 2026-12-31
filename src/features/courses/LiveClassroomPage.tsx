@@ -45,9 +45,34 @@ function isMicrophoneAllowed(participant: Participant) {
   return metadata.recordingRole === 'teacher' || metadata.microphoneAllowed === true
 }
 
+function reconcileStudentSubscriptions(activeRoom: Room) {
+  if (!isStudentParticipant(activeRoom.localParticipant)) return
+  for (const participant of activeRoom.remoteParticipants.values()) {
+    if (!isStudentParticipant(participant)) continue
+    for (const publication of participant.trackPublications.values()) {
+      const shouldSubscribe = publication.source === Track.Source.Microphone && isMicrophoneAllowed(participant)
+      if (publication.isSubscribed !== shouldSubscribe) publication.setSubscribed(shouldSubscribe)
+    }
+  }
+}
+
 function formatTime(value?: string) {
   if (!value) return '—'
   return new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+function ParticipantAudio({ participant }: { participant: Participant }) {
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const audio = participant.getTrackPublication(Track.Source.Microphone)?.track
+
+  useEffect(() => {
+    const element = audioRef.current
+    if (!audio || !element) return
+    audio.attach(element)
+    return () => { audio.detach(element) }
+  }, [audio])
+
+  return <audio ref={audioRef} autoPlay className="live-classroom-remote-audio" />
 }
 
 function VideoTile({ participant, local, screenShare = false }: { participant: Participant; local: boolean; screenShare?: boolean }) {
@@ -203,16 +228,21 @@ export function LiveClassroomPage() {
         publishDefaults: { screenShareEncoding: { maxBitrate: 8_000_000, maxFramerate: 30 } },
       })
       roomRef.current = nextRoom
-      nextRoom.on(RoomEvent.ParticipantConnected, () => updateParticipants(nextRoom))
-      nextRoom.on(RoomEvent.ParticipantDisconnected, () => updateParticipants(nextRoom))
-      nextRoom.on(RoomEvent.TrackSubscribed, () => updateParticipants(nextRoom))
-      nextRoom.on(RoomEvent.TrackUnsubscribed, () => updateParticipants(nextRoom))
-      nextRoom.on(RoomEvent.LocalTrackPublished, () => updateParticipants(nextRoom))
-      nextRoom.on(RoomEvent.LocalTrackUnpublished, () => updateParticipants(nextRoom))
-      nextRoom.on(RoomEvent.TrackPublished, () => updateParticipants(nextRoom))
-      nextRoom.on(RoomEvent.TrackMuted, () => updateParticipants(nextRoom))
-      nextRoom.on(RoomEvent.TrackUnmuted, () => updateParticipants(nextRoom))
+      const refreshRoomMedia = () => {
+        reconcileStudentSubscriptions(nextRoom)
+        updateParticipants(nextRoom)
+      }
+      nextRoom.on(RoomEvent.ParticipantConnected, refreshRoomMedia)
+      nextRoom.on(RoomEvent.ParticipantDisconnected, refreshRoomMedia)
+      nextRoom.on(RoomEvent.TrackSubscribed, refreshRoomMedia)
+      nextRoom.on(RoomEvent.TrackUnsubscribed, refreshRoomMedia)
+      nextRoom.on(RoomEvent.LocalTrackPublished, refreshRoomMedia)
+      nextRoom.on(RoomEvent.LocalTrackUnpublished, refreshRoomMedia)
+      nextRoom.on(RoomEvent.TrackPublished, refreshRoomMedia)
+      nextRoom.on(RoomEvent.TrackMuted, refreshRoomMedia)
+      nextRoom.on(RoomEvent.TrackUnmuted, refreshRoomMedia)
       nextRoom.on(RoomEvent.ParticipantMetadataChanged, (_previousMetadata, participant) => {
+        reconcileStudentSubscriptions(nextRoom)
         updateParticipants(nextRoom)
         if (participant.identity === nextRoom.localParticipant.identity) {
           const micAllowed = isMicrophoneAllowed(participant)
@@ -239,6 +269,7 @@ export function LiveClassroomPage() {
           setMicrophoneAllowed(isMicrophoneAllowed(participant))
           setCameraAllowed(isCameraAllowed(participant))
         }
+        reconcileStudentSubscriptions(nextRoom)
         updateParticipants(nextRoom)
       })
       nextRoom.on(RoomEvent.DataReceived, (payload, sender, _kind, topic) => {
@@ -275,6 +306,7 @@ export function LiveClassroomPage() {
       })
 
       await nextRoom.connect(access.serverUrl, access.participantToken)
+      reconcileStudentSubscriptions(nextRoom)
       const localMicrophoneAllowed = access.canManageRecording === true
         || isMicrophoneAllowed(nextRoom.localParticipant)
       const localCameraAllowed = access.canManageRecording === true
@@ -653,6 +685,11 @@ export function LiveClassroomPage() {
                 </div>
               </section>
             )}
+            {studentView && participants.filter((participant) =>
+              participant.identity !== room.localParticipant.identity
+              && isStudentParticipant(participant)
+              && isMicrophoneAllowed(participant)
+            ).map((participant) => <ParticipantAudio key={participant.identity} participant={participant} />)}
             {studentView && (
               <p className="live-classroom-student-view-note">You’re seeing your own tile and the teacher’s live video and shared screen. Other students’ cameras are hidden.</p>
             )}

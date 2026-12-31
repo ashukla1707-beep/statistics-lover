@@ -175,7 +175,7 @@ export function LearningPage() {
                           const deliveryActions = actionsByLecture.get(lecture.id) ?? []
                           const lectureResources = resourcesByScope.get(`lecture:${lecture.id}`) ?? []
                           const classroomRecording = state.classroomRecordings.find((recording) => recording.lectureId === lecture.id)
-                          const hasInternalLiveClassroom = (lecture.deliveryMode === 'live' || lecture.deliveryMode === 'hybrid') && Boolean(lecture.scheduledAt && lecture.durationMinutes)
+                          const hasInternalLiveClassroom = (lecture.deliveryMode === 'live' || lecture.deliveryMode === 'hybrid') && Boolean(lecture.scheduledAt && lecture.durationMinutes && lecture.durationMinutes >= 10)
                           return <article className="learning-lecture" key={lecture.id}>
                             <div className="learning-lecture-index">{lecture.position + 1}</div>
                             <div className="learning-lecture-copy">

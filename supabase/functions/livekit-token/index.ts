@@ -167,6 +167,7 @@ Deno.serve(async (req: Request) => {
       name: profile?.full_name || (staffAllowed ? "Teacher" : "Student"),
       metadata: JSON.stringify({
         recordingRole: staffAllowed ? "teacher" : "student",
+        cameraAllowed: staffAllowed,
         microphoneAllowed: staffAllowed,
       }),
       nbf: Math.floor(now / 1000) - 5,
@@ -178,9 +179,8 @@ Deno.serve(async (req: Request) => {
         canSubscribe: true,
         canPublishData: true,
         canUpdateOwnMetadata: false,
-        // Students can use their camera, but microphone publishing stays locked
-        // until an authorized teacher grants this participant permission.
-        ...(!staffAllowed ? { canPublishSources: ["camera"] } : {}),
+        // Student camera and microphone publishing are both locked until an authorized teacher grants access.
+        ...(!staffAllowed ? { canPublishSources: [] } : {}),
         ...(staffAllowed ? { roomAdmin: true } : {}),
       },
     };

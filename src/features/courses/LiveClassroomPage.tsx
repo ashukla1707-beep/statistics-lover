@@ -147,7 +147,11 @@ export function LiveClassroomPage() {
         return
       }
 
-      const nextRoom = new Room({ adaptiveStream: true, dynacast: true })
+      const nextRoom = new Room({
+        adaptiveStream: true,
+        dynacast: true,
+        publishDefaults: { screenShareEncoding: { maxBitrate: 8_000_000, maxFramerate: 30 } },
+      })
       roomRef.current = nextRoom
       nextRoom.on(RoomEvent.ParticipantConnected, () => updateParticipants(nextRoom))
       nextRoom.on(RoomEvent.ParticipantDisconnected, () => updateParticipants(nextRoom))
@@ -215,7 +219,7 @@ export function LiveClassroomPage() {
           setRecordingStatus('starting')
           setRecordingMessage('Starting private class recording…')
           try {
-            const result = await startLiveClassroomRecording(lectureId)
+            const result = await startLiveClassroomRecording(lectureId, `${window.location.origin}/recording-template`)
             if (result.state === 'waiting') {
               setRecordingStatus('waiting')
               setRecordingMessage(result.message ?? 'Waiting for the scheduled lecture start…')
@@ -273,7 +277,11 @@ export function LiveClassroomPage() {
     }
     try {
       const next = !screenShareEnabled
-      await room.localParticipant.setScreenShareEnabled(next)
+      await room.localParticipant.setScreenShareEnabled(next, next ? {
+        resolution: { width: 1920, height: 1080, frameRate: 30 },
+        contentHint: 'detail',
+        audio: false,
+      } : undefined)
       setScreenShareEnabled(next)
       setError(null)
     } catch (cause) {

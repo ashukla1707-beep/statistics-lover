@@ -167,15 +167,22 @@ export function RecordingTemplatePage() {
       if (active) console.log('END_RECORDING')
     })
 
+    // Do not let a slow track subscription keep the Egress worker waiting indefinitely.
+    // If the connection succeeds later, the waiting view is replaced by the live classroom tracks.
+    startFallback = window.setTimeout(signalRecordingReady, 8000)
+
     void room.connect(serverUrl, token, { autoSubscribe: false })
       .then(() => {
         if (!active) return
         reconcileSubscriptions()
-        // Give the teacher's camera/microphone a moment to subscribe before Egress starts.
-        startFallback = window.setTimeout(signalRecordingReady, 5000)
+        // The initial "waiting for teacher" view is already recordable. Signal now,
+        // rather than making Egress wait for an optional track-subscription event.
+        signalRecordingReady()
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : 'The recording layout could not connect to the classroom.')
+        const message = cause instanceof Error ? cause.message : 'The recording layout could not connect to the classroom.'
+        console.error('recording-template room connection failed', message)
+        if (active) setError(message)
       })
 
     return () => {

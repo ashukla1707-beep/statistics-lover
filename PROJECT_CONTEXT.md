@@ -2861,5 +2861,19 @@ Development archive scheduler is active:
 - GitHub Quality run `52913192677` completed successfully on `fac1129...`.
 - Latest Vercel Preview for the same branch commit is READY: `https://statistics-lover-hygz1axn4-statistics-lover.vercel.app` (deployment `dpl_HkGQr9vRwYzPLTPweHYentM2GN6F`).
 - Cloudflare Workers branch preview deployed commit `fac1129...`: `https://19ac854d-statistics-lover.hiddenlovewithstatistics.workers.dev`.
-- PR #97 remains open, draft and unmerged. Do not merge or deploy to Production without explicit owner approval. Production Supabase and Production deployment have not been changed.
-- Batch Lifecycle Management acceptance status: automatic archive verified; student access restriction verified; Admin permanent deletion UI verified; reusable Question Bank preservation and origin metadata verified. Remaining steps are final PR review and explicit approval before merge/release.
+- PR #97 was merged into `develop` on 2026-12-31 (merge commit `6584eb360b94764ebc295451fec9f3fa859358d0`). Production Supabase and Production deployment have not been changed. Do not deploy to Production without separate explicit owner approval.
+- Batch Lifecycle Management acceptance status: automatic archive verified; student access restriction verified; Admin permanent deletion UI verified; reusable Question Bank preservation and origin metadata verified. PR #97 is merged into `develop`; only a separately approved Production release remains.
+
+
+---
+
+### PR #97 merged into develop — 2026-12-31
+
+- Owner explicitly requested merge after successful real-batch deletion acceptance.
+- PR #97 was marked ready for review and merged into `develop` using a merge commit.
+- Merge commit: `6584eb360b94764ebc295451fec9f3fa859358d0`.
+- PR state: closed; merged: true. The `develop` branch head was verified at the merge commit immediately after merge.
+- Quality workflow passed on PR head `8041c7e8be3b2d7b00c72b8337a8ddfc1a4f4ea8`; Vercel Preview for that head was READY.
+- Development Supabase contains the applied migrations and verified automatic archive/permanent-delete acceptance. Production Supabase was not modified.
+- No Production deployment was initiated by this assistant. Check any automatic `develop` deployment separately before proceeding.
+- Next step: inspect post-merge `develop` build/deployment status and plan a Production release only after separate explicit approval.

@@ -1,5 +1,19 @@
 # Statistics Lover — Project Handoff Context
 
+## Latest handoff update — December 31, 2026: Live Classroom live-permission and late-join reliability
+
+- Root cause found in student media permissions: the Development `livekit-token` student claim used `canPublish: true` with `canPublishSources: []`. In LiveKit, an empty source list means all track sources are allowed; it does not mean none. The UI had been hiding the controls based on metadata, while the underlying token did not enforce the intended lock.
+- Development `livekit-token` v13 is now ACTIVE. Teacher/admin joins retain publishing. Student joins now set `canPublish: false` while keeping `canPublishData: true` so students can still use raise-hand/media request data messages. Student track publishing is denied at the LiveKit layer until an explicit teacher grant.
+- Development `livekit-recording` v9 is now ACTIVE. Both individual camera/microphone grants and **Allow mic for everyone** now send `can_publish: true` together with the exact `can_publish_sources` list. Revoking the final permitted source sends `can_publish: false`; revoking one source while another remains retains only the still-approved source.
+- Student client permission state now reads LiveKit's authoritative `participant.permissions` first, rather than relying only on metadata timing. The LiveKit protocol source enum is mapped explicitly for camera and microphone when rendering allowed/locked state. `ParticipantPermissionsChanged` updates student controls and re-runs approved-microphone subscriptions without requiring a room rejoin.
+- Student audio continues to use one dedicated remote audio element per speaker; the new permission state means approved student microphone publications can be subscribed and rendered immediately. Browser autoplay recovery remains through **Enable class sound** when LiveKit reports playback is blocked.
+- For shared-screen delivery, student clients explicitly subscribe to teacher camera/microphone/screen-share tracks on join, reconnect and on a new teacher track publication. Screen-share UI now remains present while subscription warms up and retries one failed teacher screen-share subscription once. Permission updates preserve the active screen selection.
+- GitHub Quality run #1169 passed migration check, TypeScript, all 33 unit tests, ESLint and production build for commit `3fdc90d4638ea8b671c40063103d9882bad0a752`.
+- Supabase Development Edge Functions are verified ACTIVE: `livekit-recording` v9 and `livekit-token` v13; `livekit-webhook` remains v10. Production is unchanged.
+- Vercel has no Preview deployment matching this branch head. The latest user test was launched from an older Preview, so it did not contain the client changes in commit `3fdc90d...`; do not use that old URL to accept the new audio/permission/screen fixes. Vercel's API reported the daily deployment limit and 24-hour retry window.
+- PR #99 remains open, draft and unmerged. Do not merge, mark ready or change Production without explicit user approval. Next acceptance after a matching Preview exists: verify student joins with mic/camera locked; grant mic or camera while connected and confirm controls unlock without rejoin; confirm remote audio is audible; join a student after the teacher begins sharing and confirm the share appears; ensure access requests don't disrupt the share.
+
+
 ## Latest handoff update — December 31, 2026: Live Classroom End class and student media permissions
 
 - Root cause of the teacher's End class failure: the authenticated owner request passed the app's teacher/admin authorization check; LiveKit returned `permissions denied` for `RoomService/DeleteRoom`. LiveKit requires the `roomCreate` video grant for DeleteRoom; `roomAdmin` alone is insufficient.

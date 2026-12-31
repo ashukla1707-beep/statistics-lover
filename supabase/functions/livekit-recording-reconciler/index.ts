@@ -374,8 +374,7 @@ Deno.serve(async (req: Request) => {
           continue;
         }
 
-        const stopResult = await requestStopEgress(serverUrl, livekitHeaders, recording.egress_id);
-        const stopStatus = normalizeEgressStatus(stopResult?.status);
+        await requestStopEgress(serverUrl, livekitHeaders, recording.egress_id);
         const { error } = await admin.from("live_classroom_recordings")
           .update({
             provider_status: "EGRESS_STOP_REQUESTED",

@@ -165,7 +165,10 @@ Deno.serve(async (req: Request) => {
       iss: livekitApiKey,
       sub: user.id,
       name: profile?.full_name || (staffAllowed ? "Teacher" : "Student"),
-      metadata: JSON.stringify({ recordingRole: staffAllowed ? "teacher" : "student" }),
+      metadata: JSON.stringify({
+        recordingRole: staffAllowed ? "teacher" : "student",
+        microphoneAllowed: staffAllowed,
+      }),
       nbf: Math.floor(now / 1000) - 5,
       exp: expiry,
       video: {
@@ -174,6 +177,10 @@ Deno.serve(async (req: Request) => {
         canPublish: true,
         canSubscribe: true,
         canPublishData: true,
+        canUpdateOwnMetadata: false,
+        // Students can use their camera, but microphone publishing stays locked
+        // until an authorized teacher grants this participant permission.
+        ...(!staffAllowed ? { canPublishSources: ["camera"] } : {}),
         ...(staffAllowed ? { roomAdmin: true } : {}),
       },
     };

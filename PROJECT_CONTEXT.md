@@ -3174,3 +3174,18 @@ Owner requested these UI changes before the next real classroom test. They are i
 - Follow-up hardening: student clients explicitly unsubscribe from other students' camera and screen-share publications while retaining approved student microphone subscriptions. An audio-only element plays approved student microphone audio without adding peer video tiles.
 - The documented multi-participant acceptance checklist includes checking no peer camera/screen-share subscriptions, approved audio playback, full screen on mobile/desktop and teacher class termination.
 - Quality #1128 completed successfully on the implementation before the final subscription optimization. A new quality run for the last subscription/CSS/documentation commits has not yet appeared in the Actions lookup; do not claim those final commits are already covered by #1128.
+
+## 2026-12-31 — follow-up Live Classroom playback and mobile controls
+
+- Owner supplied a 22.7-second Android portrait screen recording. It shows the teacher camera tile and teacher screen-share tile present in the layout but rendering initials/placeholders instead of media frames. The mobile control dock is visually oversized relative to the available viewport. This recording is diagnostic evidence of the symptoms; it does not prove which client/browser condition caused the media tracks not to render.
+- Updated `src/features/courses/LiveClassroomPage.tsx` on `feature/integrated-live-classroom-attendance`:
+  - Remote audio elements are explicitly unmuted, attached, and asked to play; a rejected play attempt sets the audio-recovery state.
+  - Added an explicit, user-gesture-triggered **Enable audio & video** action that calls LiveKit `room.startAudio()` and `room.startVideo()`, and tracks audio/video playback-blocked events. This supplies a mobile browser recovery path for autoplay restrictions.
+  - Room microphone capture defaults explicitly request WebRTC echo cancellation, noise suppression and automatic gain control. These are best-effort browser constraints; actual echo suppression remains device/browser dependent, and speaker-to-microphone feedback may still require headphones.
+- Updated `src/styles/live-classroom.css`:
+  - Removed `display:none` from the remote-audio element rule so attached audio remains in the media tree.
+  - Reduced mobile control buttons from 42px minimum height / 0.73rem text to 35px / 0.67rem, with tighter padding and gaps.
+- Implementation commits: `d52328b22797adf3be440e1c7b9b650147d033e5` (media playback/audio capture) and `d8898f0a3c7869f90f51661839aae7813923cd94` (mobile styling).
+- GitHub Quality run #1172 (run ID `53009417953`) completed successfully: migration-version check, TypeScript, SVG unit tests, ESLint and production build all passed.
+- Vercel has not produced a Preview for commit `d8898f0a3c7869f90f51661839aae7813923cd94`; the status check reports the deployment-rate-limit/upgrade gate. Do not reuse an older Preview URL to test these commits. No fresh end-to-end mobile classroom test has been performed with this code yet.
+- These changes remain in PR #99, which is still draft and unmerged. Development backend functions remain as previously deployed; no Production code, configuration, database or deployment was changed.

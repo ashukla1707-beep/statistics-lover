@@ -199,6 +199,7 @@ export function LiveClassroomPage() {
   const callContainerRef = useRef<HTMLElement | null>(null)
   const recordingStartTimerRef = useRef<number | null>(null)
   const mediaPermissionOverridesRef = useRef<MediaPermissionOverrides>({})
+  const screenShareSubscriptionRetriesRef = useRef<Set<string>>(new Set())
 
   function setMediaPermissionOverride(identity: string, changes: { cameraAllowed?: boolean; microphoneAllowed?: boolean }) {
     const next = {
@@ -327,7 +328,32 @@ export function LiveClassroomPage() {
       }
       nextRoom.on(RoomEvent.ParticipantConnected, refreshRoomMedia)
       nextRoom.on(RoomEvent.ParticipantDisconnected, refreshRoomMedia)
-      nextRoom.on(RoomEvent.TrackSubscribed, refreshRoomMedia)
+      nextRoom.on(RoomEvent.TrackSubscribed, (_track, publication, participant) => {
+        screenShareSubscriptionRetriesRef.current.delete(publication.trackSid)
+        if (participant && isTeacherParticipant(participant)
+          && publication.source === Track.Source.ScreenShare
+          && error === 'Reconnecting to teacher shared screen…') {
+          setError(null)
+        }
+        refreshRoomMedia()
+      })
+      nextRoom.on(RoomEvent.TrackSubscriptionFailed, (trackSid) => {
+        if (!isStudentParticipant(nextRoom.localParticipant)
+          || screenShareSubscriptionRetriesRef.current.has(trackSid)) return
+        const teacher = [...nextRoom.remoteParticipants.values()].find((participant) =>
+          isTeacherParticipant(participant) && participant.trackPublications.has(trackSid)
+        )
+        const publication = teacher?.trackPublications.get(trackSid)
+        if (!teacher || !publication || publication.source !== Track.Source.ScreenShare) return
+
+        screenShareSubscriptionRetriesRef.current.add(trackSid)
+        setError('Reconnecting to the teacher shared screen…')
+        window.setTimeout(() => {
+          if (roomRef.current !== nextRoom) return
+          const currentPublication = teacher.trackPublications.get(trackSid)
+          if (currentPublication && !currentPublication.isSubscribed) currentPublication.setSubscribed(true)
+        }, 500)
+      })
       nextRoom.on(RoomEvent.TrackUnsubscribed, refreshRoomMedia)
       nextRoom.on(RoomEvent.LocalTrackPublished, refreshRoomMedia)
       nextRoom.on(RoomEvent.LocalTrackUnpublished, refreshRoomMedia)
@@ -437,6 +463,7 @@ export function LiveClassroomPage() {
         setFeaturedScreenShare(null)
         setImmersiveScreenShare(null)
         setAudioPlaybackBlocked(false)
+        screenShareSubscriptionRetriesRef.current.clear()
       })
 
       await nextRoom.connect(access.serverUrl, access.participantToken)

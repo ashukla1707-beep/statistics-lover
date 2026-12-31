@@ -11,6 +11,8 @@ export interface RecordingRunResult {
   microphoneAllowed?: boolean
   cameraAllowed?: boolean
   studentIdentity?: string
+  studentIdentities?: string[]
+  updatedCount?: number
 }
 
 async function invokeRecording(body: Record<string, unknown>): Promise<RecordingRunResult> {
@@ -62,6 +64,10 @@ export async function setLiveClassroomStudentMedia(
   enabled: boolean,
 ): Promise<RecordingRunResult> {
   return invokeRecording({ action: 'setStudentMedia', lectureId, studentId, mediaType, enabled })
+}
+
+export async function allowLiveClassroomMicrophonesForAll(lectureId: string): Promise<RecordingRunResult> {
+  return invokeRecording({ action: 'setAllStudentMicrophones', lectureId })
 }
 
 export async function endLiveClassroomSession(lectureId: string): Promise<RecordingRunResult> {

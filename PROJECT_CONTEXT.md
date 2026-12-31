@@ -1,5 +1,17 @@
 # Statistics Lover — Project Handoff Context
 
+## Latest handoff update — December 31, 2026: Live Classroom End class and student media permissions
+
+- Root cause of the teacher's End class failure: the authenticated owner request passed the app's teacher/admin authorization check; LiveKit returned `permissions denied` for `RoomService/DeleteRoom`. LiveKit requires the `roomCreate` video grant for DeleteRoom; `roomAdmin` alone is insufficient.
+- Development Edge Function `livekit-recording` v8 is now ACTIVE. Its End class token includes both `roomAdmin` (room moderation) and `roomCreate` (DeleteRoom). The session row is now updated only after LiveKit confirms room deletion, so a failed deletion does not leave the database session marked cancelled while participants remain connected.
+- The repository source action allow-list now includes `endSession`, `setStudentMedia` and `setAllStudentMicrophones`, matching Development.
+- Teacher UI adds **Allow mic for everyone**. The server validates the assigned teacher/admin/owner, active session, batch enrolment and access window, and grants microphone publishing permission only to currently connected eligible students. Students must still turn their own microphone on. Individual Allow/Revoke mic and camera controls remain available.
+- Student UI replaces separate raise-hand buttons with one request for whichever media they still need. A single request can ask for microphone and camera together; teacher approval remains independent for each media type.
+- Changes are in PR #99 on `feature/integrated-live-classroom-attendance`. GitHub Quality run #1157 is validating the code change. Vercel refused a matching Preview due to its 24-hour daily deployment limit; do not use an older Preview for this UI acceptance.
+- Supabase Development `livekit-recording` v8 is verified ACTIVE. Production remains unchanged. PR #99 stays open, draft and unmerged.
+- Next acceptance after a matching Preview is available: verify End class successfully disconnects all room participants and finalizes correctly; use Allow mic for everyone; request mic+camera from a student; approve/revoke each independently; confirm all student controls remain locked until granted.
+
+
 ## Latest handoff update — December 31, 2026: student classroom UI polish
 
 - Student meeting view no longer renders the recording-privacy banner or the explanatory note about hidden peer cameras. Recording-state disclosure remains visible only to authorized teachers/admins.

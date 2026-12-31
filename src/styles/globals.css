@@ -115,3 +115,45 @@
 .home-whatsapp-link{display:inline-block;margin-top:23px;color:#ffb5d0;font-size:.82rem;font-weight:750}
 @media(max-width:1000px){.home-hero-grid,.home-performance-grid,.home-resources-panel{grid-template-columns:1fr;gap:40px}.home-hero-preview{width:min(620px,100%);margin-inline:auto}.home-performance-grid{gap:45px}.performance-preview{width:min(620px,100%);margin-inline:auto}.home-resources-panel{padding:38px}.home-hero{padding-top:62px}}
 @media(max-width:620px){.home-hero{padding:52px 0 60px}.home-hero h1{font-size:clamp(2.55rem,12.2vw,3.8rem)}.home-hero-preview{min-height:0;padding:19px;border-radius:22px}.preview-welcome{padding:36px 0 28px}.preview-orbit{flex-basis:105px;width:105px;height:105px}.preview-orbit span{font-size:2rem}.preview-mini-grid{gap:6px}.preview-mini-grid>div{min-height:100px;padding:11px 8px}.preview-mini-grid strong{font-size:.75rem}.preview-mini-grid small{font-size:.6rem}.preview-live{font-size:.5rem}.home-performance-grid{gap:34px}.performance-preview{padding:15px;transform:none}.performance-preview-head h3{font-size:1.25rem}.performance-preview-body{padding:11px}.performance-bottom-cards>div{padding:9px;grid-template-columns:24px 1fr;gap:2px 6px}.performance-icon{width:24px;height:24px}.journey-steps{grid-template-columns:1fr;margin-top:32px}.journey-steps article{min-height:205px}.home-resources-panel{padding:25px;gap:30px}.home-final-section{padding:72px 0}.home-final-panel .hero-actions,.home-final-panel .hero-actions .button{width:100%}}
+
+
+/* Homepage spacing refinement only: keep all sections, copy, colours and components unchanged. */
+@media (min-width:901px){
+  .home-hero{min-height:0;padding:58px 0 54px}
+  .home-hero-preview{min-height:420px}
+  .home-performance-grid{gap:48px}
+  .home-performance-points{gap:13px;margin:22px 0 22px}
+  .journey-steps{margin-top:34px}
+  .journey-steps article{min-height:215px;padding:23px}
+  .home-resources-panel{gap:42px;padding:40px}
+  .home-final-section{padding:70px 0}
+}
+.home-platform-section,
+.home-performance-section,
+.home-journey-section,
+.home-resources-section{padding-top:72px;padding-bottom:72px}
+.home-platform-section .feature-grid{margin-top:34px}
+.home-journey-section .journey-steps{margin-top:34px}
+.home-performance-copy h2{margin-top:12px;margin-bottom:12px}
+@media(max-width:900px){
+  .home-hero{min-height:0;padding:54px 0 50px}
+  .home-hero-preview{min-height:400px}
+  .home-performance-grid{gap:34px}
+  .home-resources-panel{gap:30px;padding:32px}
+  .home-final-section{padding:64px 0}
+}
+@media(max-width:620px){
+  .home-hero{padding:42px 0 40px}
+  .home-hero-preview{min-height:0}
+  .home-platform-section,
+  .home-performance-section,
+  .home-journey-section,
+  .home-resources-section{padding-top:54px;padding-bottom:54px}
+  .home-platform-section .feature-grid{margin-top:26px}
+  .home-performance-grid{gap:28px}
+  .home-performance-points{gap:12px;margin:20px 0}
+  .journey-steps{margin-top:26px}
+  .home-resources-panel{padding:22px;gap:24px}
+  .home-final-section{padding:54px 0}
+  .home-whatsapp-link{margin-top:17px}
+}

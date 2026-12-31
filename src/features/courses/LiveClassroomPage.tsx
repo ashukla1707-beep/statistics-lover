@@ -575,7 +575,7 @@ export function LiveClassroomPage() {
               <>
                 <span className="live-classroom-status">Ended</span>
                 <h2>This class has ended</h2>
-                <p>Attendance has been finalized automatically from the recorded participant connection times.</p>
+                <p>{recordingMessage || 'Attendance will be finalized automatically from the recorded participant connection times.'}</p>
                 <p>Scheduled end: {formatTime(classState.endsAt)}</p>
               </>
             ) : (

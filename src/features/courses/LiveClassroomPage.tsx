@@ -656,7 +656,10 @@ export function LiveClassroomPage() {
         )}
 
         {room && (
-          <section className="live-classroom-call" ref={callContainerRef}>
+          <section
+            className={`live-classroom-call${studentView && immersiveScreenShare ? ' is-screen-immersive' : ''}`}
+            ref={callContainerRef}
+          >
             {studentView && immersiveScreenShare && visibleParticipants.some((participant) =>
               participant.identity === immersiveScreenShare
               && Boolean(participant.getTrackPublication(Track.Source.ScreenShare)?.track)

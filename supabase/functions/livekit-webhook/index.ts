@@ -14,6 +14,49 @@ function toBase64(value: ArrayBuffer) {
   return btoa(String.fromCharCode(...new Uint8Array(value)));
 }
 
+function toBase64Url(value: Uint8Array) {
+  let binary = "";
+  for (const byte of value) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+async function signRoomAdminToken(apiKey: string, apiSecret: string, roomName: string) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = toBase64Url(encoder.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
+  const claims = {
+    iss: apiKey,
+    sub: "statistics-lover-recording-webhook",
+    nbf: now - 5,
+    exp: now + 5 * 60,
+    video: { roomAdmin: true, roomCreate: true, room: roomName },
+  };
+  const payload = toBase64Url(encoder.encode(JSON.stringify(claims)));
+  const input = header + "." + payload;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(apiSecret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(input)));
+  return input + "." + toBase64Url(signature);
+}
+
+async function closeRecordingRoom(roomName: string, livekitUrl: string, apiKey: string, apiSecret: string) {
+  const serverUrl = livekitUrl.trim().replace(/^wss:/i, "https:").replace(/^ws:/i, "http:").replace(/\/$/, "");
+  const token = await signRoomAdminToken(apiKey, apiSecret, roomName);
+  const response = await fetch(serverUrl + "/twirp/livekit.RoomService/DeleteRoom", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ room: roomName }),
+  });
+  if (!response.ok && response.status !== 404) {
+    const payload = await response.json().catch(() => null) as { msg?: string; error?: string } | null;
+    console.warn("livekit-webhook deferred room cleanup failed", payload?.msg || payload?.error || response.status);
+  }
+}
+
 async function verifyLiveKitWebhook(rawBody: string, authorization: string, apiKey: string, apiSecret: string): Promise<{ valid: boolean; reason: string }> {
   // LiveKit sends the signed JWT directly in Authorization (no Bearer prefix).
   // Accept an optional Bearer prefix for compatibility with manual probes.
@@ -76,6 +119,8 @@ Deno.serve(async (req: Request) => {
         roomName?: string;
         status?: string | number;
         details?: string;
+        error?: string;
+        errorCode?: number;
         backupStorageUsed?: boolean;
         fileResults?: Array<{
           filename?: string;
@@ -111,6 +156,18 @@ Deno.serve(async (req: Request) => {
         const parsed = Number(value);
         return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : null;
       };
+      const providerDiagnostics = [
+        egress.details ? "details=" + egress.details : "",
+        egress.error ? "error=" + egress.error : "",
+        egress.errorCode !== undefined ? "error_code=" + egress.errorCode : "",
+      ].filter(Boolean).join(" | ").slice(0, 1000);
+      console.info("livekit-webhook egress event", {
+        event: event.event,
+        egressId: egress.egressId,
+        status: String(egress.status ?? ""),
+        errorCode: egress.errorCode ?? null,
+        error: egress.error ?? null,
+      });
       const { error } = await admin.rpc("apply_livekit_egress_event", {
         target_event_id: event.id,
         target_event_name: event.event,
@@ -120,7 +177,7 @@ Deno.serve(async (req: Request) => {
         target_duration_ns: asNumber(fileResult?.duration ?? segment?.duration),
         target_size_bytes: asNumber(fileResult?.size ?? segment?.size),
         target_segment_count: asNumber(segment?.segmentCount),
-        target_details: egress.details ?? "",
+        target_details: providerDiagnostics,
         target_backup_storage_used: egress.backupStorageUsed === true,
       });
       if (error) {
@@ -170,9 +227,9 @@ Deno.serve(async (req: Request) => {
           const { error: verificationUpdateError } = await admin
             .from("live_classroom_recordings")
             .update({
-              status: available ? "ready" : "failed",
+              status: available ? "ready" : "processing",
               file_size_bytes: fileResult?.size ? asNumber(fileResult.size) : null,
-              failure_reason: available ? null : verificationMessage.slice(0, 500),
+              failure_reason: available ? null : "Waiting for the completed MP4 to become visible in temporary R2 storage: " + verificationMessage.slice(0, 350),
               updated_at: new Date().toISOString(),
             })
             .eq("id", recording.id)
@@ -180,6 +237,16 @@ Deno.serve(async (req: Request) => {
           if (verificationUpdateError) {
             console.error("livekit-webhook recording finalization failed", verificationUpdateError.message);
             return new Response("Could not finalize MP4 recording", { status: 500 });
+          }
+        }
+      }
+      if (event.event === "egress_ended") {
+        const livekitUrl = Deno.env.get("LIVEKIT_URL")?.trim();
+        if (livekitUrl) {
+          try {
+            await closeRecordingRoom(egress.roomName, livekitUrl, apiKey, apiSecret);
+          } catch (cause) {
+            console.warn("livekit-webhook could not close the finalized recording room", cause instanceof Error ? cause.message : cause);
           }
         }
       }

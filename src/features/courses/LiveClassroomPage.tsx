@@ -9,6 +9,7 @@ import {
 import { BackLink } from '../../components/ui/BackLink'
 import { getLiveClassroomState, type LiveClassroomState } from './liveClassroomService'
 import {
+  allowLiveClassroomMicrophonesForAll,
   endLiveClassroomSession,
   setLiveClassroomStudentMedia,
   startLiveClassroomRecording,
@@ -152,6 +153,8 @@ export function LiveClassroomPage() {
   const [microphoneRequestPending, setMicrophoneRequestPending] = useState(false)
   const [pendingMicrophoneRequests, setPendingMicrophoneRequests] = useState<string[]>([])
   const [microphoneActionIdentity, setMicrophoneActionIdentity] = useState<string | null>(null)
+  const [allMicrophonesBusy, setAllMicrophonesBusy] = useState(false)
+  const [mediaPermissionNotice, setMediaPermissionNotice] = useState<string | null>(null)
   const [cameraEnabled, setCameraEnabled] = useState(true)
   const [cameraAllowed, setCameraAllowed] = useState(true)
   const [cameraRequestPending, setCameraRequestPending] = useState(false)
@@ -320,7 +323,11 @@ export function LiveClassroomPage() {
       nextRoom.on(RoomEvent.DataReceived, (payload, sender, _kind, topic) => {
         if (!access.canManageRecording || topic !== MICROPHONE_CONTROL_TOPIC || !sender || !isStudentParticipant(sender)) return
         try {
-          const message = JSON.parse(new TextDecoder().decode(payload)) as { type?: unknown }
+          const message = JSON.parse(new TextDecoder().decode(payload)) as {
+            type?: unknown
+            microphone?: unknown
+            camera?: unknown
+          }
           if (message.type === 'request-microphone') {
             setPendingMicrophoneRequests((current) => current.includes(sender.identity)
               ? current
@@ -331,6 +338,17 @@ export function LiveClassroomPage() {
             setPendingCameraRequests((current) => current.includes(sender.identity)
               ? current
               : [...current, sender.identity])
+          } else if (message.type === 'request-media') {
+            if (message.microphone === true) {
+              setPendingMicrophoneRequests((current) => current.includes(sender.identity)
+                ? current
+                : [...current, sender.identity])
+            }
+            if (message.camera === true) {
+              setPendingCameraRequests((current) => current.includes(sender.identity)
+                ? current
+                : [...current, sender.identity])
+            }
           } else if (message.type === 'cancel-camera-request') {
             setPendingCameraRequests((current) => current.filter((identity) => identity !== sender.identity))
           }
@@ -453,24 +471,21 @@ export function LiveClassroomPage() {
     setMicrophoneEnabled(next)
   }
 
-  async function requestMicrophone() {
-    if (!room || microphoneAllowed || microphoneRequestPending) return
-    const payload = new TextEncoder().encode(JSON.stringify({ type: 'request-microphone' }))
+  async function requestMediaAccess() {
+    if (!room || (microphoneAllowed && cameraAllowed) || microphoneRequestPending || cameraRequestPending) return
+    const requestMicrophone = !microphoneAllowed
+    const requestCamera = !cameraAllowed
+    const payload = new TextEncoder().encode(JSON.stringify({
+      type: 'request-media',
+      microphone: requestMicrophone,
+      camera: requestCamera,
+    }))
     await room.localParticipant.publishData(payload, {
       reliable: true,
       topic: MICROPHONE_CONTROL_TOPIC,
     })
-    setMicrophoneRequestPending(true)
-  }
-
-  async function requestCamera() {
-    if (!room || cameraAllowed || cameraRequestPending) return
-    const payload = new TextEncoder().encode(JSON.stringify({ type: 'request-camera' }))
-    await room.localParticipant.publishData(payload, {
-      reliable: true,
-      topic: MICROPHONE_CONTROL_TOPIC,
-    })
-    setCameraRequestPending(true)
+    setMicrophoneRequestPending(requestMicrophone)
+    setCameraRequestPending(requestCamera)
   }
 
   async function changeStudentMedia(student: Participant, mediaType: 'camera' | 'microphone', enabled: boolean) {
@@ -489,6 +504,26 @@ export function LiveClassroomPage() {
       setError(cause instanceof Error ? cause.message : `Student ${mediaType} permission could not be updated.`)
     } finally {
       setMicrophoneActionIdentity(null)
+    }
+  }
+
+  async function allowMicrophonesForEveryone() {
+    if (!room || !classState?.canManageRecording || allMicrophonesBusy) return
+    setAllMicrophonesBusy(true)
+    setMediaPermissionNotice(null)
+    setError(null)
+    try {
+      const result = await allowLiveClassroomMicrophonesForAll(lectureId)
+      setMediaPermissionNotice(result.message ?? `Microphone access allowed for ${result.updatedCount ?? 0} student(s).`)
+      if (result.studentIdentities?.length) {
+        const approved = result.studentIdentities
+        setPendingMicrophoneRequests((current) => current.filter((identity) => !approved.includes(identity)))
+      }
+      updateParticipants(room)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Microphone access could not be allowed for everyone.')
+    } finally {
+      setAllMicrophonesBusy(false)
     }
   }
 
@@ -714,14 +749,25 @@ export function LiveClassroomPage() {
                 <div className="live-classroom-audio-approvals-heading">
                   <div>
                     <h3>Student permissions</h3>
-                    <p>Grant or revoke each student’s camera and microphone separately. Only approved student microphone audio can enter the recording.</p>
+                    <p>Allow microphones for everyone at once, or manage each student’s camera and microphone separately.</p>
                   </div>
+                  <button
+                    className="button live-classroom-grant-all"
+                    type="button"
+                    disabled={allMicrophonesBusy || !participants.some((participant) =>
+                      participant.identity !== room.localParticipant.identity && isStudentParticipant(participant)
+                    )}
+                    onClick={() => void allowMicrophonesForEveryone()}
+                  >
+                    {allMicrophonesBusy ? 'Allowing microphones…' : 'Allow mic for everyone'}
+                  </button>
                   <span>{participants.filter((participant) =>
                     participant.identity !== room.localParticipant.identity
                     && isStudentParticipant(participant)
                     && (isCameraAllowed(participant) || isMicrophoneAllowed(participant))
                   ).length} student(s) with access</span>
                 </div>
+                {mediaPermissionNotice && <p className="live-classroom-permission-notice" role="status">{mediaPermissionNotice}</p>}
                 <div className="live-classroom-audio-approvals-list">
                   {participants.filter((participant) =>
                     participant.identity !== room.localParticipant.identity && isStudentParticipant(participant)
@@ -809,33 +855,27 @@ export function LiveClassroomPage() {
               >
                 {!microphoneAllowed ? 'Microphone locked' : microphoneEnabled ? 'Mute microphone' : 'Unmute microphone'}
               </button>
-              {!classState?.canManageRecording && !microphoneAllowed && (
+              {!classState?.canManageRecording && (!microphoneAllowed || !cameraAllowed) && (
                 <button
-                  className="button live-classroom-control"
+                  className="button live-classroom-control live-classroom-request-media"
                   type="button"
-                  disabled={microphoneRequestPending}
-                  onClick={() => void requestMicrophone().catch((cause: unknown) =>
-                    setError(cause instanceof Error ? cause.message : 'Your speaking request could not be sent.')
+                  disabled={microphoneRequestPending || cameraRequestPending}
+                  onClick={() => void requestMediaAccess().catch((cause: unknown) =>
+                    setError(cause instanceof Error ? cause.message : 'Your media access request could not be sent.')
                   )}
                 >
-                  {microphoneRequestPending ? 'Mic request sent' : 'Raise hand · Request mic'}
+                  {microphoneRequestPending || cameraRequestPending
+                    ? 'Access request sent'
+                    : !microphoneAllowed && !cameraAllowed
+                      ? 'Raise hand · Request mic & camera'
+                      : microphoneAllowed
+                        ? 'Request camera access'
+                        : 'Raise hand · Request mic'}
                 </button>
               )}
               <button className={`button live-classroom-control${cameraEnabled ? '' : ' is-off'}`} type="button" onClick={() => void toggleCamera()} disabled={!cameraAllowed} aria-label={!cameraAllowed ? 'Camera locked by teacher' : cameraEnabled ? 'Turn camera off' : 'Turn camera on'} title={!cameraAllowed ? 'The teacher must allow your camera first' : cameraEnabled ? 'Turn camera off' : 'Turn camera on'}>
                 {!cameraAllowed ? 'Camera locked' : cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
               </button>
-              {!classState?.canManageRecording && !cameraAllowed && (
-                <button
-                  className="button live-classroom-control"
-                  type="button"
-                  disabled={cameraRequestPending}
-                  onClick={() => void requestCamera().catch((cause: unknown) =>
-                    setError(cause instanceof Error ? cause.message : 'Your camera access request could not be sent.')
-                  )}
-                >
-                  {cameraRequestPending ? 'Camera request sent' : 'Request camera access'}
-                </button>
-              )}
               {classState?.canManageRecording && <button className={`button live-classroom-control live-classroom-share${screenShareEnabled ? ' is-active' : ''}`} type="button" disabled={!screenShareEnabled && !screenShareSupported} onClick={() => void toggleScreenShare()} aria-label={screenShareEnabled ? 'Stop sharing screen' : 'Share screen'} title={!screenShareSupported ? 'Screen sharing is not supported in this browser' : screenShareEnabled ? 'Stop sharing screen' : 'Share screen'}>
                 {screenShareEnabled ? 'Stop sharing screen' : screenShareSupported ? 'Share screen' : 'Screen share unavailable'}
               </button>}

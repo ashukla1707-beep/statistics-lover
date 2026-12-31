@@ -445,6 +445,39 @@ export function LiveClassroomPage() {
     }
   }
 
+  async function toggleFullscreen() {
+    const call = callContainerRef.current
+    if (!call) return
+    try {
+      if (document.fullscreenElement === call) {
+        await document.exitFullscreen()
+      } else {
+        await call.requestFullscreen()
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Full-screen mode is not available in this browser.')
+    }
+  }
+
+  async function endClassForEveryone() {
+    if (!room || !classState?.canManageRecording || endingClass) return
+    if (!window.confirm('End this class for everyone? All students will be disconnected and the recording will be finalized.')) return
+    setEndingClass(true)
+    setError(null)
+    try {
+      const result = await endLiveClassroomSession(lectureId)
+      if (recordingStartTimerRef.current !== null) window.clearTimeout(recordingStartTimerRef.current)
+      recordingStartTimerRef.current = null
+      setRecordingMessage(result.message || 'Class ended. The recording is being finalized.')
+      setClassState((current) => current ? { ...current, state: 'ended' } : current)
+      leaveClassroom()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The class could not be ended. Please retry.')
+    } finally {
+      setEndingClass(false)
+    }
+  }
+
   function leaveClassroom() {
     if (recordingStartTimerRef.current !== null) window.clearTimeout(recordingStartTimerRef.current)
     recordingStartTimerRef.current = null
@@ -455,6 +488,10 @@ export function LiveClassroomPage() {
     setNetworkQuality('unknown')
     setScreenShareEnabled(false)
     setFeaturedScreenShare(null)
+    setMicrophoneRequestPending(false)
+    setCameraRequestPending(false)
+    setPendingMicrophoneRequests([])
+    setPendingCameraRequests([])
   }
 
   useEffect(() => () => {
@@ -465,6 +502,13 @@ export function LiveClassroomPage() {
 
   const isOpen = classState?.state === 'open'
   const isScheduled = classState?.state === 'scheduled'
+  const localParticipantIdentity = room?.localParticipant.identity
+  const studentView = Boolean(room && isStudentParticipant(room.localParticipant))
+  const visibleParticipants = studentView
+    ? participants.filter((participant) =>
+      participant.identity === localParticipantIdentity || isTeacherParticipant(participant)
+    )
+    : participants
 
   return (
     <section className="live-classroom-page">
@@ -518,7 +562,7 @@ export function LiveClassroomPage() {
         )}
 
         {room && (
-          <section className="live-classroom-call">
+          <section className="live-classroom-call" ref={callContainerRef}>
             <div className="live-classroom-call-label"><span className="live-classroom-live-dot" /> LIVE SESSION <span className="live-classroom-call-divider" /> <span>{classState?.lectureTitle || 'Live class'}</span></div>
             <div className="live-classroom-call-top">
               <div><span className="live-classroom-status live-classroom-status-open">Live</span><p>Participants: {participants.length}</p>

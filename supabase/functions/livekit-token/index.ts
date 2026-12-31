@@ -29,6 +29,45 @@ async function signToken(apiKey: string, apiSecret: string, claims: Record<strin
   return `${signingInput}.${base64Url(signature)}`;
 }
 
+async function ensureClassroomRoom(
+  livekitUrl: string,
+  apiKey: string,
+  apiSecret: string,
+  roomName: string,
+  endsAt: number,
+) {
+  const now = Math.floor(Date.now() / 1000);
+  const token = await signToken(apiKey, apiSecret, {
+    iss: apiKey,
+    sub: `statistics-lover-room-${roomName}`,
+    nbf: now - 5,
+    exp: now + 5 * 60,
+    video: { roomCreate: true },
+  });
+  const serverUrl = livekitUrl.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:").replace(/\/$/, "");
+  // Keep the room available for the scheduled lecture plus a short reconnect/finalization grace period.
+  // Egress and agent participants do not keep an otherwise-empty LiveKit room open.
+  const retentionSeconds = Math.max(300, Math.ceil((endsAt - Date.now()) / 1000) + 300);
+  const response = await fetch(`${serverUrl}/twirp/livekit.RoomService/CreateRoom`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: roomName,
+      empty_timeout: retentionSeconds,
+      departure_timeout: retentionSeconds,
+    }),
+  });
+  if (response.ok) return;
+
+  const payload = await response.json().catch(() => null) as { msg?: string; error?: string } | null;
+  const message = payload?.msg || payload?.error || `LiveKit CreateRoom returned HTTP ${response.status}.`;
+  if (response.status === 409 || /already exists|already_exist/i.test(message)) return;
+  throw new Error(`The live classroom room could not be prepared: ${message}`);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -160,6 +199,8 @@ Deno.serve(async (req: Request) => {
     const { data: profile, error: profileError } = await admin.from("profiles")
       .select("full_name").eq("id", user.id).maybeSingle();
     if (profileError) throw profileError;
+    await ensureClassroomRoom(livekitUrl, livekitApiKey, livekitApiSecret, session.room_name, endsAt);
+
     const expiry = Math.floor(Math.min(endsAt, now + 60 * 60 * 1000) / 1000);
     const claims: Record<string, unknown> = {
       iss: livekitApiKey,

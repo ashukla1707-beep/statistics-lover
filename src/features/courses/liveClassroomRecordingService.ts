@@ -45,8 +45,8 @@ async function invokeRecording(body: Record<string, unknown>): Promise<Recording
   return result
 }
 
-export async function startLiveClassroomRecording(lectureId: string): Promise<RecordingRunResult> {
-  return invokeRecording({ action: 'start', lectureId })
+export async function startLiveClassroomRecording(lectureId: string, templateBaseUrl: string): Promise<RecordingRunResult> {
+  return invokeRecording({ action: 'start', lectureId, templateBaseUrl })
 }
 
 export async function stopLiveClassroomRecording(lectureId: string): Promise<RecordingRunResult> {

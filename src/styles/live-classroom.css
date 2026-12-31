@@ -168,3 +168,10 @@
 }
 
 .live-classroom-call.is-screen-immersive{position:static;overflow:visible;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none}
+
+.live-classroom-audio-approvals-heading{align-items:center}
+.live-classroom-grant-all{min-height:36px;padding:.48rem .8rem!important;border:1px solid rgba(82,211,181,.34)!important;border-radius:10px!important;background:rgba(43,157,143,.18)!important;color:#a4eee0!important;font-size:.72rem!important;font-weight:800!important;white-space:nowrap}
+.live-classroom-grant-all:hover{border-color:rgba(82,211,181,.62)!important;background:rgba(43,157,143,.28)!important}
+.live-classroom-grant-all:disabled{opacity:.55;cursor:not-allowed}
+.live-classroom-permission-notice{margin:0;color:#80e2c2;font-size:.74rem;line-height:1.45}
+@media(max-width:760px){.live-classroom-audio-approvals-heading{align-items:stretch}.live-classroom-grant-all{width:100%}}

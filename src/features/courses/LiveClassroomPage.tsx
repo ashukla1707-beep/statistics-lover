@@ -293,12 +293,16 @@ export function LiveClassroomPage() {
 
   return (
     <section className="live-classroom-page">
+      <div className="live-classroom-ambient" aria-hidden="true" />
       <div className="container live-classroom-shell">
         <BackLink to={`/learn/${batchId}`}>Back to learning space</BackLink>
         <header className="live-classroom-heading">
+          <div className="live-classroom-heading-copy">
           <span className="eyebrow">Statistics Lover Live Classroom</span>
           <h1>{classState?.lectureTitle || 'Live class'}</h1>
-          <p>Class access follows the published lecture timetable. Attendance is recorded automatically when you connect. Assigned teachers can share their screen; class recordings stay private until reviewed and published.</p>
+          <p>Join your class, collaborate with your teacher and follow the lesson in real time.</p>
+          </div>
+          <div className="live-classroom-heading-mark" aria-hidden="true"><span>SL</span><i /></div>
         </header>
 
         {!room && (
@@ -340,6 +344,7 @@ export function LiveClassroomPage() {
 
         {room && (
           <section className="live-classroom-call">
+            <div className="live-classroom-call-label"><span className="live-classroom-live-dot" /> LIVE SESSION <span className="live-classroom-call-divider" /> <span>{classState?.lectureTitle || 'Live class'}</span></div>
             <div className="live-classroom-call-top">
               <div><span className="live-classroom-status live-classroom-status-open">Live</span><p>Participants: {participants.length}</p>
                 {(recordingStatus || classState?.recordingState) && <p className={`live-classroom-recording-status is-${recordingStatus || classState?.recordingState}`}>
@@ -388,16 +393,16 @@ export function LiveClassroomPage() {
               ))}
             </div>
             <div className="live-classroom-controls">
-              <button className="button button-secondary" type="button" onClick={() => void toggleMicrophone()}>
+              <button className={`button live-classroom-control${microphoneEnabled ? '' : ' is-off'}`} type="button" onClick={() => void toggleMicrophone()} aria-label={microphoneEnabled ? 'Mute microphone' : 'Unmute microphone'} title={microphoneEnabled ? 'Mute microphone' : 'Unmute microphone'}>
                 {microphoneEnabled ? 'Mute microphone' : 'Unmute microphone'}
               </button>
-              <button className="button button-secondary" type="button" onClick={() => void toggleCamera()}>
+              <button className={`button live-classroom-control${cameraEnabled ? '' : ' is-off'}`} type="button" onClick={() => void toggleCamera()} aria-label={cameraEnabled ? 'Turn camera off' : 'Turn camera on'} title={cameraEnabled ? 'Turn camera off' : 'Turn camera on'}>
                 {cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
               </button>
-              {classState?.canManageRecording && <button className="button button-secondary" type="button" onClick={() => void toggleScreenShare()}>
+              {classState?.canManageRecording && <button className={`button live-classroom-control live-classroom-share${screenShareEnabled ? ' is-active' : ''}`} type="button" onClick={() => void toggleScreenShare()} aria-label={screenShareEnabled ? 'Stop sharing screen' : 'Share screen'} title={screenShareEnabled ? 'Stop sharing screen' : 'Share screen'}>
                 {screenShareEnabled ? 'Stop sharing screen' : 'Share screen'}
               </button>}
-              <button className="button live-classroom-leave" type="button" onClick={leaveClassroom}>Leave classroom</button>
+              <button className="button live-classroom-control live-classroom-leave" type="button" onClick={leaveClassroom}><span aria-hidden="true">↗</span> Leave</button>
             </div>
           </section>
         )}

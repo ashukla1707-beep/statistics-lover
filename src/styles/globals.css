@@ -6,3 +6,27 @@
 @media (pointer:coarse){.menu-toggle,.button-small,.admin-text-button,.admin-danger-button{min-height:44px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 .route-loading{min-height:42vh;display:grid;place-items:center;padding:36px;color:var(--muted);font-weight:800;background:var(--paper)}
+
+
+/* Public homepage hero: restore the visual column and keep its actions usable on touch screens. */
+.app-shell .hero-grid{
+  display:grid;
+  grid-template-columns:minmax(0,1.12fr) minmax(320px,.88fr);
+  align-items:center;
+  gap:52px;
+}
+.app-shell .hero-copy{max-width:760px}
+.app-shell .hero-visual{min-width:0}
+.app-shell .home-contact-actions{justify-content:center}
+@media(max-width:1080px){
+  .app-shell .hero-grid{grid-template-columns:minmax(0,1fr) minmax(280px,.8fr);gap:32px}
+}
+@media(max-width:900px){
+  .app-shell .hero-grid{grid-template-columns:1fr;gap:12px}
+  .app-shell .hero-visual{min-height:420px;width:min(620px,100%);margin-inline:auto}
+}
+@media(max-width:620px){
+  .app-shell .hero-visual{min-height:350px}
+  .app-shell .home-contact-actions,
+  .app-shell .home-contact-actions .button{width:100%}
+}

@@ -75,7 +75,19 @@ function ParticipantAudio({ participant }: { participant: Participant }) {
   return <audio ref={audioRef} autoPlay className="live-classroom-remote-audio" />
 }
 
-function VideoTile({ participant, local, screenShare = false }: { participant: Participant; local: boolean; screenShare?: boolean }) {
+function VideoTile({
+  participant,
+  local,
+  screenShare = false,
+  onOpenImmersive,
+  immersive = false,
+}: {
+  participant: Participant
+  local: boolean
+  screenShare?: boolean
+  onOpenImmersive?: () => void
+  immersive?: boolean
+}) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const video = participant.getTrackPublication(screenShare ? Track.Source.ScreenShare : Track.Source.Camera)?.track
@@ -98,7 +110,9 @@ function VideoTile({ participant, local, screenShare = false }: { participant: P
   }, [audio])
 
   return (
-    <article className={`live-classroom-tile${screenShare ? ' live-classroom-tile-screen' : ''}`}>
+    <article className={`live-classroom-tile${screenShare ? ' live-classroom-tile-screen' : ''}${immersive ? ' live-classroom-tile-immersive' : ''}`}
+      onDoubleClick={screenShare && onOpenImmersive ? onOpenImmersive : undefined}
+    >
       <div className="live-classroom-video">
         {video ? (
           <video ref={videoRef} autoPlay playsInline muted={local || screenShare} />
@@ -107,6 +121,19 @@ function VideoTile({ participant, local, screenShare = false }: { participant: P
         )}
         <audio ref={audioRef} autoPlay />
       </div>
+      {screenShare && onOpenImmersive && (
+        <button
+          className="live-classroom-screen-expand"
+          type="button"
+          aria-label={immersive ? 'Exit full-screen shared screen' : 'Show shared screen full screen'}
+          onClick={(event) => {
+            event.stopPropagation()
+            onOpenImmersive()
+          }}
+        >
+          {immersive ? 'Exit screen view' : '⛶ Expand screen'}
+        </button>
+      )}
       <div className="live-classroom-participant-name">
         {screenShare ? 'Screen shared by ' : ''}{participant.name || (local ? 'You' : 'Participant')}{local ? ' · You' : ''}
       </div>
@@ -132,6 +159,7 @@ export function LiveClassroomPage() {
   const [screenShareEnabled, setScreenShareEnabled] = useState(false)
   const [featuredScreenShare, setFeaturedScreenShare] = useState<string | null>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [immersiveScreenShare, setImmersiveScreenShare] = useState<string | null>(null)
   const [endingClass, setEndingClass] = useState(false)
   const [recordingStatus, setRecordingStatus] = useState<RecordingRunState | null>(null)
   const [recordingMessage, setRecordingMessage] = useState<string | null>(null)
@@ -154,10 +182,27 @@ export function LiveClassroomPage() {
   }, [lectureId])
 
   useEffect(() => {
-    const onFullscreenChange = () => setIsFullscreen(document.fullscreenElement === callContainerRef.current)
+    const onFullscreenChange = () => {
+      setIsFullscreen(document.fullscreenElement === callContainerRef.current)
+      if (!document.fullscreenElement && immersiveScreenShare) setImmersiveScreenShare(null)
+    }
     document.addEventListener('fullscreenchange', onFullscreenChange)
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange)
-  }, [])
+  }, [immersiveScreenShare])
+
+  useEffect(() => {
+    if (!immersiveScreenShare) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setFeaturedScreenShare(immersiveScreenShare)
+      setImmersiveScreenShare(null)
+      if (document.fullscreenElement === callContainerRef.current) {
+        void document.exitFullscreen().catch(() => undefined)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [immersiveScreenShare])
 
   useEffect(() => {
     const initial = window.setTimeout(() => { void refreshState() }, 0)
@@ -491,6 +536,23 @@ export function LiveClassroomPage() {
     }
   }
 
+  function toggleImmersiveScreenShare(identity: string) {
+    setFeaturedScreenShare(identity)
+    if (immersiveScreenShare === identity) {
+      setImmersiveScreenShare(null)
+      if (document.fullscreenElement === callContainerRef.current) {
+        void document.exitFullscreen().catch(() => undefined)
+      }
+      return
+    }
+
+    setImmersiveScreenShare(identity)
+    const call = callContainerRef.current
+    if (call?.requestFullscreen && !document.fullscreenElement) {
+      void call.requestFullscreen().catch(() => undefined)
+    }
+  }
+
   async function endClassForEveryone() {
     if (!room || !classState?.canManageRecording || endingClass) return
     if (!window.confirm('End this class for everyone? All students will be disconnected and the recording will be finalized.')) return
@@ -595,14 +657,30 @@ export function LiveClassroomPage() {
 
         {room && (
           <section className="live-classroom-call" ref={callContainerRef}>
+            {studentView && immersiveScreenShare && visibleParticipants.some((participant) =>
+              participant.identity === immersiveScreenShare
+              && Boolean(participant.getTrackPublication(Track.Source.ScreenShare)?.track)
+            ) ? (
+              <div className="live-classroom-screen-immersive" role="dialog" aria-modal="true" aria-label="Teacher shared screen">
+                {visibleParticipants.filter((participant) => participant.identity === immersiveScreenShare).map((participant) => (
+                  <VideoTile
+                    key={participant.identity}
+                    participant={participant}
+                    local={participant.identity === room.localParticipant.identity}
+                    screenShare
+                    immersive
+                    onOpenImmersive={() => toggleImmersiveScreenShare(participant.identity)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <>
             <div className="live-classroom-call-label"><span className="live-classroom-live-dot" /> LIVE SESSION <span className="live-classroom-call-divider" /> <span>{classState?.lectureTitle || 'Live class'}</span></div>
             <div className="live-classroom-call-top">
               <div><span className="live-classroom-status live-classroom-status-open">Live</span><p>Participants: {participants.length}</p>
-                {(recordingStatus || classState?.recordingState) && <p className={`live-classroom-recording-status is-${recordingStatus || classState?.recordingState}`}>
+                {classState?.canManageRecording && (recordingStatus || classState?.recordingState) && <p className={`live-classroom-recording-status is-${recordingStatus || classState?.recordingState}`}>
                   {(recordingStatus || classState?.recordingState) === 'recording'
-                    ? (classState?.canManageRecording
-                      ? '● Recording · private draft'
-                      : '● This class is being recorded. The recording stays private until the teacher publishes it.')
+                    ? '● Recording · private draft'
                     : recordingMessage || (recordingStatus || classState?.recordingState)}
                 </p>}
               </div>
@@ -690,22 +768,29 @@ export function LiveClassroomPage() {
               && isStudentParticipant(participant)
               && isMicrophoneAllowed(participant)
             ).map((participant) => <ParticipantAudio key={participant.identity} participant={participant} />)}
-            {studentView && (
-              <p className="live-classroom-student-view-note">You’re seeing your own tile and the teacher’s live video and shared screen. Other students’ cameras are hidden.</p>
-            )}
             <div className={`live-classroom-grid${featuredScreenShare ? ' has-featured-screen' : ''}${studentView ? ' student-focused' : ''}`}>
               {visibleParticipants.map((participant) => (
                 <Fragment key={participant.identity}>
                   {participant.getTrackPublication(Track.Source.ScreenShare)?.track && featuredScreenShare === participant.identity && (
                     <div className="live-classroom-featured-screen">
-                      <VideoTile participant={participant} local={participant.identity === room.localParticipant.identity} screenShare />
+                      <VideoTile
+                        participant={participant}
+                        local={participant.identity === room.localParticipant.identity}
+                        screenShare
+                        onOpenImmersive={studentView ? () => toggleImmersiveScreenShare(participant.identity) : undefined}
+                      />
                     </div>
                   )}
                   <div className={featuredScreenShare === participant.identity ? 'live-classroom-featured-presenter' : ''}>
                     <VideoTile participant={participant} local={participant.identity === room.localParticipant.identity} />
                   </div>
                   {participant.getTrackPublication(Track.Source.ScreenShare)?.track && !featuredScreenShare && (
-                    <VideoTile participant={participant} local={participant.identity === room.localParticipant.identity} screenShare />
+                    <VideoTile
+                        participant={participant}
+                        local={participant.identity === room.localParticipant.identity}
+                        screenShare
+                        onOpenImmersive={studentView ? () => toggleImmersiveScreenShare(participant.identity) : undefined}
+                      />
                   )}
                 </Fragment>
               ))}
@@ -761,6 +846,8 @@ export function LiveClassroomPage() {
               )}
               <button className="button live-classroom-control live-classroom-leave" type="button" onClick={leaveClassroom}><span aria-hidden="true">↗</span> Leave</button>
             </div>
+              </>
+            )}
           </section>
         )}
 

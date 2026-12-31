@@ -96,7 +96,7 @@ export function RecordingTemplatePage() {
     const room = new Room({ adaptiveStream: false, dynacast: false })
     let active = true
     let recordingSignalled = false
-    let startFallback: number | undefined
+    const startFallback = window.setTimeout(signalRecordingReady, 8000)
 
     const signalRecordingReady = () => {
       if (recordingSignalled || !active) return
@@ -166,10 +166,6 @@ export function RecordingTemplatePage() {
     room.on(RoomEvent.Disconnected, () => {
       if (active) console.log('END_RECORDING')
     })
-
-    // Do not let a slow track subscription keep the Egress worker waiting indefinitely.
-    // If the connection succeeds later, the waiting view is replaced by the live classroom tracks.
-    startFallback = window.setTimeout(signalRecordingReady, 8000)
 
     void room.connect(serverUrl, token, { autoSubscribe: false })
       .then(() => {

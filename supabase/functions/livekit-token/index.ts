@@ -175,11 +175,11 @@ Deno.serve(async (req: Request) => {
       video: {
         room: session.room_name,
         roomJoin: true,
-        canPublish: true,
+        canPublish: staffAllowed,
         canSubscribe: true,
         canPublishData: true,
         canUpdateOwnMetadata: false,
-        // Student camera and microphone publishing are both locked until an authorized teacher grants access.
+        // Students cannot publish any track until the teacher grants a specific source.
         ...(!staffAllowed ? { canPublishSources: [] } : {}),
         ...(staffAllowed ? { roomAdmin: true } : {}),
       },

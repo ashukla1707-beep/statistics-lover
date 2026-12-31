@@ -579,7 +579,7 @@ Deno.serve(async (req: Request) => {
             room: session.room_name,
             identity,
             metadata: JSON.stringify(metadata),
-            permission: { can_publish_sources: allowedSources },
+            permission: { can_publish: true, can_publish_sources: allowedSources },
           }),
         });
         const updateData = await updateResponse.json().catch(() => null) as { msg?: string; error?: string } | null;
@@ -718,7 +718,7 @@ Deno.serve(async (req: Request) => {
           room: session.room_name,
           identity: body.studentId,
           metadata: JSON.stringify(participantMetadata),
-          permission: { can_publish_sources: allowedSources },
+          permission: { can_publish: allowedSources.length > 0, can_publish_sources: allowedSources },
         }),
       });
       const updateData = await updateResponse.json().catch(() => null) as { msg?: string; error?: string } | null;

@@ -3091,19 +3091,19 @@ User requested a premium meeting-style UI before resuming Live Classroom accepta
 ### Owner requirement
 - The owner does not want a meeting-grid recording containing student tiles. The recording should show only the teacher teaching and the screen the teacher shares.
 - The recording layout should use the shared screen as the dominant full-canvas content and the teacher camera as a small inset. When no screen is shared, the teacher camera fills the video.
-- Capture only the selected teacher's microphone. Student cameras, student microphones and all other student tracks must be excluded from the recording.
+- Capture the selected teacher's microphone and, only when the teacher explicitly approves it, the microphone of the student asking a question. Student cameras and all other student tracks must remain excluded from the recording.
 - Screen text, formulae and diagrams must remain readable; do not stretch or upscale a low-resolution source.
 
 ### Implemented on PR #99 feature branch (not yet end-to-end retested)
 - Added `src/features/courses/RecordingTemplatePage.tsx` and `src/styles/recording-template.css`, exposed at the public `/recording-template` route for LiveKit Egress custom RoomComposite rendering.
 - The token endpoint now signs trusted participant metadata: `recordingRole=teacher` for authorized staff (assigned teachers/admin/owner/content manager) and `recordingRole=student` for enrolled students. This role is server-derived, not user-editable metadata.
-- The template connects with `autoSubscribe: false`; it subscribes only to camera, microphone and screen-share tracks from the selected teacher/presenter. It does not subscribe to student camera/audio tracks. Its audio output attaches only the selected teacher's microphone.
+- The template connects with `autoSubscribe: false`; it subscribes only to camera, microphone and screen-share tracks from the selected teacher/presenter, plus microphone tracks for students whose trusted `microphoneAllowed` metadata is true. It never subscribes to student cameras or screen-share tracks. Its audio output attaches the selected teacher's microphone and each explicitly approved student microphone.
 - The template composes teacher screen share as the main image (contain/no crop) and teacher camera as a small lower-right inset. If the teacher is not sharing, the camera fills the recording stage.
 - The classroom publisher requests 1920×1080/30fps screen capture, `contentHint: detail`, no screen-share audio and 8 Mbps screen-share encoding.
 - Egress now uses custom template URL from the current trusted Statistics Lover Vercel origin, `teacher-lecture` layout, 1920×1080/30fps output, 8 Mbps video and 192 kbps audio. Only the known Statistics Lover Vercel app/deployment hosts are accepted for the template URL.
 - The older two successful MP4s in Development predate this template and were created using the old grid layout. Do not imply those files were retroactively changed.
 
-### Required acceptance test after CI and Preview are ready
+### Required acceptance test in a fresh Development class
 1. Start a fresh Development live lecture with one assigned teacher and at least two students.
 2. Join all participants, verify the classroom still shows normal student tiles during the live meeting, and start teacher screen sharing.
 3. Confirm the resulting MP4 includes the teacher's shared screen as the main canvas, teacher camera as inset, and teacher microphone audio only. Confirm no student video or student audio is present.
@@ -3129,7 +3129,10 @@ Owner requested these UI changes before the next real classroom test. They are i
 - New actions on the existing livekit-recording Edge Function: setStudentMedia and endSession. The former setStudentMicrophone action remains backward compatible.
 - UI, server functions and docs are committed to feature/integrated-live-classroom-attendance. Head at the time of the first completed quality run: 53e27f4a67252a3335841a6a241eb79144fb0fb3; additional documentation commits followed.
 - GitHub Quality run #1128 for that implementation head completed successfully: migration version check, TypeScript, unit tests, ESLint and build all passed.
-- Changes have not been deployed to Supabase Development and no matching Vercel Preview has been verified. Do not deploy the new student camera lock before the matching Preview is available. Deploy livekit-token and livekit-recording together with that Preview, then run a fresh Development class with one teacher and multiple students.
+- Matching Vercel Preview is READY for current PR head `ff435816a738469a22ba94155b4d9a9753aee924`: `https://statistics-lover-4y0lc2b87-statistics-lover.vercel.app` (deployment `dpl_ACdt98Wipwp13Lp2qpynE8Ca3EHa`).
+- Supabase Development project `wjsudutyvsssfhrdqvbr` now has `livekit-recording` v6, `livekit-token` v12 and unchanged `livekit-webhook` v10. Both updated functions are ACTIVE and were read back to confirm `endSession`, `setStudentMedia`, and the default student camera/microphone publishing lock are in the deployed code.
+- GitHub Quality #1128 passed for implementation head `53e27f4a...` before the final student subscription optimization. Vercel's READY build covers current Preview head `ff435816...`; no separate later GitHub Quality run was returned for the final optimization/docs commits.
+- No fresh live-class end-to-end test has been run with this deployment. Create a new Development test lecture when the owner is ready; the earlier 10-minute test lecture is expired. Because the existing test batch has other enrolled students, avoid finalizing a test session with non-participating students unless the owner accepts the resulting absent records.
 - PR #99 remains draft and unmerged. Production is untouched.
 - Follow-up hardening: student clients explicitly unsubscribe from other students' camera and screen-share publications while retaining approved student microphone subscriptions. An audio-only element plays approved student microphone audio without adding peer video tiles.
 - The documented multi-participant acceptance checklist includes checking no peer camera/screen-share subscriptions, approved audio playback, full screen on mobile/desktop and teacher class termination.

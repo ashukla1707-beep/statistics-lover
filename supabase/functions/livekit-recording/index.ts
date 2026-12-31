@@ -60,6 +60,51 @@ async function authenticate(req: Request, supabaseUrl: string, publishableKey: s
   return user.id ? { id: user.id, authorization } : null;
 }
 
+function normalizeEgressStatus(value: string | number | undefined) {
+  const status = String(value ?? "").toUpperCase();
+  if (status === "0" || status === "EGRESS_STARTING") return "EGRESS_STARTING";
+  if (status === "1" || status === "EGRESS_ACTIVE") return "EGRESS_ACTIVE";
+  if (status === "2" || status === "EGRESS_ENDING") return "EGRESS_ENDING";
+  if (status === "3" || status === "EGRESS_COMPLETE") return "EGRESS_COMPLETE";
+  if (status === "4" || status === "EGRESS_FAILED") return "EGRESS_FAILED";
+  if (status === "5" || status === "EGRESS_ABORTED") return "EGRESS_ABORTED";
+  if (status === "6" || status === "EGRESS_LIMIT_REACHED") return "EGRESS_LIMIT_REACHED";
+  return status || "UNKNOWN";
+}
+
+async function listRoomEgress(serverUrl: string, apiKey: string, apiSecret: string, roomName: string, egressId: string) {
+  const token = await signServerToken(apiKey, apiSecret);
+  const response = await fetch(serverUrl + "/twirp/livekit.Egress/ListEgress", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ room_name: roomName }),
+  });
+  const payload = await response.json().catch(() => null) as {
+    items?: Array<{ egress_id?: string; status?: string | number; details?: string; error?: string; error_code?: number }>;
+    msg?: string;
+    error?: string;
+  } | null;
+  if (!response.ok || !payload) {
+    throw new Error(payload?.msg || payload?.error || "LiveKit could not confirm the recording state.");
+  }
+  const info = (payload.items ?? []).find((item) => item.egress_id === egressId);
+  return info ? { ...info, normalizedStatus: normalizeEgressStatus(info.status) } : null;
+}
+
+async function requestEgressStop(serverUrl: string, apiKey: string, apiSecret: string, egressId: string) {
+  const token = await signServerToken(apiKey, apiSecret);
+  const response = await fetch(serverUrl + "/twirp/livekit.Egress/StopEgress", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ egress_id: egressId }),
+  });
+  const payload = await response.json().catch(() => null) as { status?: string | number; msg?: string; error?: string } | null;
+  if (!response.ok) {
+    throw new Error(payload?.msg || payload?.error || "LiveKit Egress stop returned HTTP " + response.status + ".");
+  }
+  return payload;
+}
+
 async function loadLectureScope(admin: ReturnType<typeof createClient>, lectureId: string) {
   const { data: lecture, error: lectureError } = await admin
     .from("lectures")
@@ -324,7 +369,14 @@ Deno.serve(async (req: Request) => {
         }),
       });
 
-      const egressData = await egressResponse.json().catch(() => null) as { egress_id?: string; egressId?: string; error?: string; msg?: string } | null;
+      const egressData = await egressResponse.json().catch(() => null) as {
+        egress_id?: string;
+        egressId?: string;
+        status?: string | number;
+        error?: string;
+        msg?: string;
+        error_code?: number;
+      } | null;
       const egressId = egressData?.egress_id ?? egressData?.egressId;
       if (!egressResponse.ok || !egressId) {
         const message = egressData?.msg || egressData?.error || `LiveKit Egress returned HTTP ${egressResponse.status}.`;
@@ -334,16 +386,28 @@ Deno.serve(async (req: Request) => {
         return json({ error: message }, 502);
       }
 
+      const providerStatus = normalizeEgressStatus(egressData?.status);
       const { error: updateError } = await admin.from("live_classroom_recordings")
-        .update({ egress_id: egressId, status: "recording", provider_status: "EGRESS_STARTING", updated_at: new Date().toISOString() })
-        .eq("id", created.id);
+        .update({ egress_id: egressId, provider_status: providerStatus, updated_at: new Date().toISOString() })
+        .eq("id", created.id)
+        .in("status", ["starting", "recording"]);
       if (updateError) throw updateError;
 
+      const isAlreadyActive = providerStatus === "EGRESS_ACTIVE";
+      if (isAlreadyActive) {
+        await admin.from("live_classroom_recordings")
+          .update({ status: "recording" })
+          .eq("id", created.id)
+          .eq("status", "starting");
+      }
+
       return json({
-        state: "recording",
+        state: isAlreadyActive ? "recording" : "starting",
         recordingId: created.id,
         egressId,
-        message: "Recording has started. A private MP4 will be saved to temporary storage when the classroom ends.",
+        message: isAlreadyActive
+          ? "LiveKit confirms the recording pipeline is active."
+          : "LiveKit accepted the recording request. The recording will be marked active after its startup event is confirmed.",
       });
     }
 
@@ -367,11 +431,15 @@ Deno.serve(async (req: Request) => {
         .from("live_classroom_recordings")
         .select("id,egress_id,status")
         .eq("session_id", session.id)
-        .in("status", ["starting", "recording"])
+        .in("status", ["starting", "recording", "processing"])
         .maybeSingle();
       if (activeError) throw activeError;
       if (!activeRecording?.egress_id) {
-        return json({ state: activeRecording?.status ?? "ended", recordingId: activeRecording?.id, message: "There is no active egress to stop." });
+        return json({
+          state: activeRecording?.status ?? "ended",
+          recordingId: activeRecording?.id,
+          message: "No Egress ID is available yet. The server-side finalizer will reconcile this recording.",
+        });
       }
 
       const livekitUrl = Deno.env.get("LIVEKIT_URL")?.trim();
@@ -380,23 +448,62 @@ Deno.serve(async (req: Request) => {
       if (!livekitUrl || !livekitApiKey || !livekitApiSecret) {
         throw new Error("LiveKit recording is not configured in this Development environment.");
       }
+
       const serverUrl = livekitUrl.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:").replace(/\/$/, "");
-      const authToken = await signServerToken(livekitApiKey, livekitApiSecret);
-      const stopResponse = await fetch(`${serverUrl}/twirp/livekit.Egress/StopEgress`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ egress_id: activeRecording.egress_id }),
-      });
-      const stopData = await stopResponse.json().catch(() => null) as { status?: string; egress_id?: string; msg?: string } | null;
-      if (!stopResponse.ok) {
-        const message = stopData?.msg || `LiveKit Egress stop returned HTTP ${stopResponse.status}.`;
-        return json({ error: message }, 502);
+      const egress = await listRoomEgress(serverUrl, livekitApiKey, livekitApiSecret, session.room_name, activeRecording.egress_id);
+      if (!egress) {
+        return json({
+          state: "processing",
+          recordingId: activeRecording.id,
+          egressId: activeRecording.egress_id,
+          message: "LiveKit no longer lists this Egress as active. Waiting for its completion webhook and MP4 verification.",
+        });
       }
+
+      if (egress.normalizedStatus === "EGRESS_STARTING") {
+        return json({
+          state: "starting",
+          recordingId: activeRecording.id,
+          egressId: activeRecording.egress_id,
+          message: "The recording pipeline is still starting. The server will stop it after LiveKit confirms it is active.",
+        });
+      }
+
+      if (egress.normalizedStatus === "EGRESS_ENDING") {
+        return json({
+          state: "processing",
+          recordingId: activeRecording.id,
+          egressId: activeRecording.egress_id,
+          message: "LiveKit is already finalizing the recording. Waiting for the completion webhook.",
+        });
+      }
+
+      if (egress.normalizedStatus !== "EGRESS_ACTIVE") {
+        return json({
+          state: "processing",
+          recordingId: activeRecording.id,
+          egressId: activeRecording.egress_id,
+          message: "LiveKit reports " + egress.normalizedStatus + ". Waiting for the final recording event.",
+        });
+      }
+
+      const stopResult = await requestEgressStop(serverUrl, livekitApiKey, livekitApiSecret, activeRecording.egress_id);
+      const stopStatus = normalizeEgressStatus(stopResult?.status);
+      const { error: statusUpdateError } = await admin.from("live_classroom_recordings")
+        .update({
+          provider_status: stopStatus === "EGRESS_ENDING" ? "EGRESS_STOP_REQUESTED" : stopStatus,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", activeRecording.id)
+        .in("status", ["starting", "recording", "processing"]);
+      if (statusUpdateError) throw statusUpdateError;
+
       return json({
         state: "processing",
         recordingId: activeRecording.id,
         egressId: activeRecording.egress_id,
-        message: "Recording is stopping. The private HLS upload will be verified before it can be published.",
+        providerStatus: stopStatus,
+        message: "LiveKit accepted the stop request. The room will remain available until the Egress completion webhook confirms MP4 finalization.",
       });
     }
 
@@ -420,55 +527,6 @@ Deno.serve(async (req: Request) => {
       const allowed = await canManageLecture(admin, user.id, subject.batch_id, moduleRow.subject_id, session.scheduled_at);
       if (!allowed) return json({ error: "Only the assigned teacher or an administrator can end this class." }, 403);
 
-      const livekitUrl = Deno.env.get("LIVEKIT_URL")?.trim();
-      const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY")?.trim();
-      const livekitApiSecret = Deno.env.get("LIVEKIT_API_SECRET")?.trim();
-      if (!livekitUrl || !livekitApiKey || !livekitApiSecret) {
-        return json({ error: "LiveKit is not configured for ending this classroom." }, 503);
-      }
-
-      const serverUrl = livekitUrl.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:").replace(/\/$/, "");
-      const roomToken = await signServerToken(livekitApiKey, livekitApiSecret, {
-        roomAdmin: true,
-        roomCreate: true,
-        room: session.room_name,
-      });
-      const roomHeaders = {
-        Authorization: `Bearer ${roomToken}`,
-        "Content-Type": "application/json",
-      };
-
-      const { data: activeRecording, error: activeError } = await admin
-        .from("live_classroom_recordings")
-        .select("id,egress_id,status")
-        .eq("session_id", session.id)
-        .in("status", ["starting", "recording"])
-        .maybeSingle();
-      if (activeError) throw activeError;
-
-      if (activeRecording?.egress_id) {
-        const egressToken = await signServerToken(livekitApiKey, livekitApiSecret);
-        const stopResponse = await fetch(`${serverUrl}/twirp/livekit.Egress/StopEgress`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${egressToken}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ egress_id: activeRecording.egress_id }),
-        });
-        if (!stopResponse.ok && stopResponse.status !== 404) {
-          const stopData = await stopResponse.json().catch(() => null) as { msg?: string; error?: string } | null;
-          throw new Error(stopData?.msg || stopData?.error || "The class recording could not be stopped.");
-        }
-      }
-
-      const deleteRoomResponse = await fetch(`${serverUrl}/twirp/livekit.RoomService/DeleteRoom`, {
-        method: "POST",
-        headers: roomHeaders,
-        body: JSON.stringify({ room: session.room_name }),
-      });
-      if (!deleteRoomResponse.ok && deleteRoomResponse.status !== 404) {
-        const deleteData = await deleteRoomResponse.json().catch(() => null) as { msg?: string; error?: string } | null;
-        throw new Error(deleteData?.msg || deleteData?.error || "LiveKit could not disconnect everyone from the classroom.");
-      }
-
       const scheduledAt = Date.parse(session.scheduled_at);
       const endedAt = Date.now();
       const sessionUpdate = endedAt < scheduledAt
@@ -480,12 +538,84 @@ Deno.serve(async (req: Request) => {
         .eq("id", session.id);
       if (sessionUpdateError) throw sessionUpdateError;
 
+      const { data: activeRecording, error: activeError } = await admin
+        .from("live_classroom_recordings")
+        .select("id,egress_id,status")
+        .eq("session_id", session.id)
+        .in("status", ["starting", "recording", "processing"])
+        .maybeSingle();
+      if (activeError) throw activeError;
+
+      if (!activeRecording) {
+        const livekitUrl = Deno.env.get("LIVEKIT_URL")?.trim();
+        const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY")?.trim();
+        const livekitApiSecret = Deno.env.get("LIVEKIT_API_SECRET")?.trim();
+        if (livekitUrl && livekitApiKey && livekitApiSecret) {
+          const serverUrl = livekitUrl.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:").replace(/\/$/, "");
+          const roomToken = await signServerToken(livekitApiKey, livekitApiSecret, {
+            roomAdmin: true,
+            roomCreate: true,
+            room: session.room_name,
+          });
+          const deleteResponse = await fetch(serverUrl + "/twirp/livekit.RoomService/DeleteRoom", {
+            method: "POST",
+            headers: { Authorization: "Bearer " + roomToken, "Content-Type": "application/json" },
+            body: JSON.stringify({ room: session.room_name }),
+          });
+          if (!deleteResponse.ok && deleteResponse.status !== 404) {
+            const deleteData = await deleteResponse.json().catch(() => null) as { msg?: string; error?: string } | null;
+            console.warn("livekit-recording could not close an unrecorded room", deleteData?.msg || deleteData?.error || deleteResponse.status);
+          }
+        }
+        return json({
+          state: "ended",
+          message: "Class ended for everyone. Participants are being disconnected and attendance will be finalized automatically.",
+        });
+      }
+
+      let egressMessage = "The recording will be reconciled by the server before the room is closed.";
+      if (activeRecording.egress_id) {
+        const livekitUrl = Deno.env.get("LIVEKIT_URL")?.trim();
+        const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY")?.trim();
+        const livekitApiSecret = Deno.env.get("LIVEKIT_API_SECRET")?.trim();
+        if (livekitUrl && livekitApiKey && livekitApiSecret) {
+          const serverUrl = livekitUrl.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:").replace(/\/$/, "");
+          try {
+            const egress = await listRoomEgress(serverUrl, livekitApiKey, livekitApiSecret, session.room_name, activeRecording.egress_id);
+            if (egress?.normalizedStatus === "EGRESS_ACTIVE") {
+              const stopped = await requestEgressStop(serverUrl, livekitApiKey, livekitApiSecret, activeRecording.egress_id);
+              const stopStatus = normalizeEgressStatus(stopped?.status);
+              await admin.from("live_classroom_recordings")
+                .update({
+                  provider_status: stopStatus === "EGRESS_ENDING" ? "EGRESS_STOP_REQUESTED" : stopStatus,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", activeRecording.id)
+                .in("status", ["starting", "recording", "processing"]);
+              egressMessage = "LiveKit confirmed the recording was active and accepted the stop request. The room will close after the completion webhook.";
+            } else if (egress?.normalizedStatus === "EGRESS_STARTING") {
+              egressMessage = "The recording pipeline is still starting. The server will wait until LiveKit reports it active before stopping it.";
+            } else if (egress?.normalizedStatus === "EGRESS_ENDING") {
+              egressMessage = "LiveKit is already finalizing the recording. The room will close after the completion webhook.";
+            } else if (!egress) {
+              egressMessage = "LiveKit no longer lists the Egress as active. The server is waiting for the completion webhook and MP4 verification.";
+            } else {
+              egressMessage = "LiveKit reports " + egress.normalizedStatus + ". The server is waiting for the final recording event.";
+            }
+          } catch (cause) {
+            egressMessage = cause instanceof Error
+              ? "The class ended. The recording finalizer will retry: " + cause.message
+              : egressMessage;
+            console.warn("livekit-recording deferred end-session stop", egressMessage);
+          }
+        }
+      }
+
       return json({
         state: "ended",
-        recordingId: activeRecording?.id,
-        message: activeRecording?.egress_id
-          ? "Class ended for everyone. The private recording is stopping and will be verified before it can be published."
-          : "Class ended for everyone. All classroom participants have been disconnected.",
+        recordingId: activeRecording.id,
+        egressId: activeRecording.egress_id ?? undefined,
+        message: "Class ended for everyone. " + egressMessage,
       });
     }
 

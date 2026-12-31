@@ -71,7 +71,7 @@
 .delivery-recording-list .delivery-video-asset>div:first-child{min-width:min(100%,260px);flex:1}
 .delivery-recording-list .admin-form-actions{justify-content:flex-end}
 @media(max-width:760px){.live-classroom-heading-mark{flex-basis:78px;width:78px;height:78px;border-radius:23px}.live-classroom-heading-mark span{font-size:1.3rem}.live-classroom-grid.has-featured-screen{grid-template-columns:1fr}.live-classroom-featured-screen,.live-classroom-featured-presenter{grid-column:1;grid-row:auto}.live-classroom-controls{position:static;width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:1rem}.live-classroom-controls .live-classroom-control{width:100%}}
-@media(max-width:520px){.live-classroom-heading{align-items:flex-start;gap:.8rem}.live-classroom-heading-mark{display:none}.live-classroom-heading h1{font-size:2rem}.live-classroom-heading p{font-size:.9rem}.live-classroom-status-card dl{grid-template-columns:1fr;gap:.55rem}.live-classroom-status-card{border-radius:20px}.live-classroom-call{padding:.7rem;border-radius:20px}.live-classroom-call-top{align-items:flex-start;padding:.8rem}.live-classroom-call-top>div:first-child{align-items:flex-start;flex-direction:column;gap:.5rem}.live-classroom-controls{grid-template-columns:1fr 1fr;gap:.45rem;padding:.5rem}.live-classroom-controls .live-classroom-control{min-height:42px;padding:.55rem .35rem!important;font-size:.73rem!important}.live-classroom-screen-picker{display:grid;grid-template-columns:1fr}.live-classroom-screen-select{width:100%}}
+@media(max-width:520px){.live-classroom-heading{align-items:flex-start;gap:.8rem}.live-classroom-heading-mark{display:none}.live-classroom-heading h1{font-size:2rem}.live-classroom-heading p{font-size:.9rem}.live-classroom-status-card dl{grid-template-columns:1fr;gap:.55rem}.live-classroom-status-card{border-radius:20px}.live-classroom-call{padding:.7rem;border-radius:20px}.live-classroom-call-top{align-items:flex-start;padding:.8rem}.live-classroom-call-top>div:first-child{align-items:flex-start;flex-direction:column;gap:.5rem}.live-classroom-controls{grid-template-columns:1fr 1fr;gap:.32rem;padding:.38rem;margin:.85rem auto 0;border-radius:13px}.live-classroom-controls .live-classroom-control{min-height:35px;padding:.38rem .25rem!important;font-size:.67rem!important;line-height:1.15;white-space:normal;overflow-wrap:anywhere;border-radius:9px!important}.live-classroom-screen-picker{display:grid;grid-template-columns:1fr}.live-classroom-screen-select{width:100%}}
 
 
 /* Advanced private recording playback */
@@ -149,7 +149,7 @@
   .live-classroom-call:fullscreen .live-classroom-controls{position:sticky;bottom:0}
 }
 
-.live-classroom-remote-audio{display:none}
+/* Keep remote audio elements in the media tree; display:none can suppress playback on mobile browsers. */
 
 
 /* Student immersive shared-screen view */

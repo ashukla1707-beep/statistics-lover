@@ -98,18 +98,28 @@ function getInitialRecordingDelay(startAt: number) {
   return Math.max(0, startAt - Date.now() + 1000)
 }
 
-function ParticipantAudio({ participant }: { participant: Participant }) {
+function ParticipantAudio({
+  participant,
+  onPlaybackBlocked,
+}: {
+  participant: Participant
+  onPlaybackBlocked: () => void
+}) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const audio = participant.getTrackPublication(Track.Source.Microphone)?.track
 
   useEffect(() => {
     const element = audioRef.current
     if (!audio || !element) return
+    element.autoplay = true
+    element.muted = false
+    element.volume = 1
     audio.attach(element)
+    void element.play().catch(onPlaybackBlocked)
     return () => { audio.detach(element) }
-  }, [audio])
+  }, [audio, onPlaybackBlocked])
 
-  return <audio ref={audioRef} autoPlay className="live-classroom-remote-audio" />
+  return <audio ref={audioRef} autoPlay playsInline className="live-classroom-remote-audio" />
 }
 
 function VideoTile({
@@ -117,12 +127,14 @@ function VideoTile({
   local,
   screenShare = false,
   onOpenImmersive,
+  onPlaybackBlocked,
   immersive = false,
 }: {
   participant: Participant
   local: boolean
   screenShare?: boolean
   onOpenImmersive?: () => void
+  onPlaybackBlocked?: () => void
   immersive?: boolean
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -131,9 +143,13 @@ function VideoTile({
   useEffect(() => {
     const element = videoRef.current
     if (!video || !element) return
+    element.autoplay = true
+    element.playsInline = true
+    element.muted = local || screenShare
     video.attach(element)
+    void element.play().catch(() => onPlaybackBlocked?.())
     return () => { video.detach(element) }
-  }, [video])
+  }, [video, local, screenShare, onPlaybackBlocked])
 
   return (
     <article className={`live-classroom-tile${screenShare ? ' live-classroom-tile-screen' : ''}${immersive ? ' live-classroom-tile-immersive' : ''}`}
@@ -181,6 +197,8 @@ export function LiveClassroomPage() {
   const [mediaPermissionNotice, setMediaPermissionNotice] = useState<string | null>(null)
   const [mediaPermissionOverrides, setMediaPermissionOverrides] = useState<MediaPermissionOverrides>({})
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false)
+  const [videoPlaybackBlocked, setVideoPlaybackBlocked] = useState(false)
+  const [mediaPlaybackUnlocked, setMediaPlaybackUnlocked] = useState(false)
   const [cameraEnabled, setCameraEnabled] = useState(true)
   const [cameraAllowed, setCameraAllowed] = useState(true)
   const [cameraRequestPending, setCameraRequestPending] = useState(false)
@@ -194,6 +212,8 @@ export function LiveClassroomPage() {
   const [recordingMessage, setRecordingMessage] = useState<string | null>(null)
   const [networkQuality, setNetworkQuality] = useState('unknown')
   const [error, setError] = useState<string | null>(null)
+  const markAudioPlaybackBlocked = useCallback(() => setAudioPlaybackBlocked(true), [])
+  const markVideoPlaybackBlocked = useCallback(() => setVideoPlaybackBlocked(true), [])
   const screenShareSupported = typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getDisplayMedia)
   const roomRef = useRef<Room | null>(null)
   const callContainerRef = useRef<HTMLElement | null>(null)
@@ -319,6 +339,11 @@ export function LiveClassroomPage() {
       const nextRoom = new Room({
         adaptiveStream: true,
         dynacast: true,
+        audioCaptureDefaults: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
         publishDefaults: { screenShareEncoding: { maxBitrate: 8_000_000, maxFramerate: 30 } },
       })
       roomRef.current = nextRoom
@@ -370,6 +395,9 @@ export function LiveClassroomPage() {
       nextRoom.on(RoomEvent.Reconnected, refreshRoomMedia)
       nextRoom.on(RoomEvent.AudioPlaybackStatusChanged, () => {
         setAudioPlaybackBlocked(!nextRoom.canPlaybackAudio)
+      })
+      nextRoom.on(RoomEvent.VideoPlaybackStatusChanged, () => {
+        setVideoPlaybackBlocked(!nextRoom.canPlaybackVideo)
       })
       nextRoom.on(RoomEvent.TrackMuted, refreshRoomMedia)
       nextRoom.on(RoomEvent.TrackUnmuted, refreshRoomMedia)
@@ -462,6 +490,8 @@ export function LiveClassroomPage() {
         setFeaturedScreenShare(null)
         setImmersiveScreenShare(null)
         setAudioPlaybackBlocked(false)
+        setVideoPlaybackBlocked(false)
+        setMediaPlaybackUnlocked(false)
         screenShareSubscriptionRetriesRef.current.clear()
       })
 
@@ -475,6 +505,8 @@ export function LiveClassroomPage() {
         }
       }
       setAudioPlaybackBlocked(!nextRoom.canPlaybackAudio)
+      setVideoPlaybackBlocked(!nextRoom.canPlaybackVideo)
+      setMediaPlaybackUnlocked(false)
       const localMicrophoneAllowed = access.canManageRecording === true
         || isMicrophoneAllowed(nextRoom.localParticipant)
       const localCameraAllowed = access.canManageRecording === true
@@ -659,15 +691,23 @@ export function LiveClassroomPage() {
     }
   }
 
-  async function enableClassAudioPlayback() {
+  async function enableClassMediaPlayback() {
     if (!room) return
     try {
       await room.startAudio()
-      setAudioPlaybackBlocked(!room.canPlaybackAudio)
-      if (!room.canPlaybackAudio) setError('Your browser is still blocking class audio. Check the tab/site sound permission and tap Enable sound again.')
-      else setError(null)
+      await room.startVideo()
+      const audioReady = room.canPlaybackAudio
+      const videoReady = room.canPlaybackVideo
+      setAudioPlaybackBlocked(!audioReady)
+      setVideoPlaybackBlocked(!videoReady)
+      setMediaPlaybackUnlocked(audioReady && videoReady)
+      if (!audioReady || !videoReady) {
+        setError('Your browser is still blocking classroom audio or video. Check site permissions and tap Enable audio & video again.')
+      } else {
+        setError(null)
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Class audio could not be enabled.')
+      setError(cause instanceof Error ? cause.message : 'Class audio and video could not be enabled.')
     }
   }
 
@@ -844,6 +884,7 @@ export function LiveClassroomPage() {
                     local={participant.identity === room.localParticipant.identity}
                     screenShare
                     immersive
+                    onPlaybackBlocked={markVideoPlaybackBlocked}
                     onOpenImmersive={() => toggleImmersiveScreenShare(participant.identity)}
                   />
                 ))}
@@ -953,7 +994,13 @@ export function LiveClassroomPage() {
               participant.identity !== room.localParticipant.identity
               && (isTeacherParticipant(participant)
                 || (isStudentParticipant(participant) && isMicrophoneAllowed(participant, mediaPermissionOverrides)))
-            ).map((participant) => <ParticipantAudio key={participant.identity} participant={participant} />)}
+            ).map((participant) => (
+              <ParticipantAudio
+                key={participant.identity}
+                participant={participant}
+                onPlaybackBlocked={markAudioPlaybackBlocked}
+              />
+            ))}
             <div className={`live-classroom-grid${featuredScreenShare ? ' has-featured-screen' : ''}${studentView ? ' student-focused' : ''}`}>
               {visibleParticipants.map((participant) => (
                 <Fragment key={participant.identity}>
@@ -963,18 +1010,24 @@ export function LiveClassroomPage() {
                         participant={participant}
                         local={participant.identity === room.localParticipant.identity}
                         screenShare
+                        onPlaybackBlocked={markVideoPlaybackBlocked}
                         onOpenImmersive={studentView ? () => toggleImmersiveScreenShare(participant.identity) : undefined}
                       />
                     </div>
                   )}
                   <div key={`${participant.identity}-camera`} className={featuredScreenShare === participant.identity ? 'live-classroom-featured-presenter' : ''}>
-                    <VideoTile participant={participant} local={participant.identity === room.localParticipant.identity} />
+                    <VideoTile
+                    participant={participant}
+                    local={participant.identity === room.localParticipant.identity}
+                    onPlaybackBlocked={markVideoPlaybackBlocked}
+                  />
                   </div>
                   {participant.getTrackPublication(Track.Source.ScreenShare) && !featuredScreenShare && (
                     <VideoTile key={`${participant.identity}-screen`}
                         participant={participant}
                         local={participant.identity === room.localParticipant.identity}
                         screenShare
+                        onPlaybackBlocked={markVideoPlaybackBlocked}
                         onOpenImmersive={studentView ? () => toggleImmersiveScreenShare(participant.identity) : undefined}
                       />
                   )}
@@ -982,9 +1035,9 @@ export function LiveClassroomPage() {
               ))}
             </div>
             <div className="live-classroom-controls">
-              {audioPlaybackBlocked && (
-                <button className="button live-classroom-control live-classroom-enable-audio" type="button" onClick={() => void enableClassAudioPlayback()}>
-                  Enable class sound
+              {(!mediaPlaybackUnlocked || audioPlaybackBlocked || videoPlaybackBlocked) && (
+                <button className="button live-classroom-control live-classroom-enable-audio" type="button" onClick={() => void enableClassMediaPlayback()}>
+                  Enable audio &amp; video
                 </button>
               )}
               <button

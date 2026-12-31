@@ -3066,3 +3066,10 @@ User requested a premium meeting-style UI before resuming Live Classroom accepta
 - Browser test on HLS.js and native HLS paths: quality selector, seeking, ±10s, speed, resume, fullscreen and PiP.
 - Test responsive control layout on desktop/mobile.
 - Existing live screen share, MP4/R2 recording, Drive handoff and attendance acceptance tests remain pending. User has not yet resumed the real classroom tests.
+
+
+### Follow-up validation note — 2026-12-31
+- Vercel build for 6b2f4a5 initially failed because RecordingPlayerPage stage ref was typed as HTMLElement while the rendered element was a div. Fixed in a3df86919b010dcc9dd50c943ae7e709b0dcfae1; Vercel Preview deployment dpl_D2h9XEqLmJ7eaG5i4zTAQfoQTZxE is READY for that code.
+- GitHub Quality run 1079 typecheck and 33 tests passed, but ESLint flagged synchronous resume-state initialization inside an effect. Fixed by reading the saved position in lazy useState initializers in 2a4135b795ec4736d2ccf2096aad9b4cc3c2aa5c.
+- Quality run 1082 is pending/running for 2a4135b. The latest Preview deployment dpl_B2XZBAz6rgUxwpK3AVvhfofbKQRw is BUILDING for the same commit. Do not treat it as passed until complete.
+- The READY preview at a3df869 includes the main playback features but predates the small lint cleanup commit 2a4135b. The next deployment should supersede it.

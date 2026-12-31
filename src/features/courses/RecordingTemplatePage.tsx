@@ -69,16 +69,16 @@ function RecordingAudio({ track }: { track: RemoteTrack }) {
 export function RecordingTemplatePage() {
   const [presenterIdentity, setPresenterIdentity] = useState<string | null>(null)
   const [tracks, setTracks] = useState<RecordingTrack[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('url') && params.get('token') ? null : 'Recording connection details are missing.'
+  })
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const serverUrl = params.get('url')
     const token = params.get('token')
-    if (!serverUrl || !token) {
-      setError('Recording connection details are missing.')
-      return
-    }
+    if (!serverUrl || !token) return
 
     const room = new Room({ adaptiveStream: false, dynacast: false })
     let active = true
@@ -162,7 +162,6 @@ export function RecordingTemplatePage() {
       if (startFallback !== undefined) window.clearTimeout(startFallback)
       room.removeAllListeners()
       void room.disconnect()
-      setTracks([])
     }
   }, [])
 

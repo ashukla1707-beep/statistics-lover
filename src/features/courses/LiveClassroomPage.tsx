@@ -311,7 +311,7 @@ export function LiveClassroomPage() {
         </header>
 
         {!room && (
-          <section className="live-classroom-status-card">
+          <section className={`live-classroom-status-card${classState?.state === 'ended' ? ' is-ended' : ''}`}>
             {isScheduled ? (
               <>
                 <span className="live-classroom-status">Scheduled</span>

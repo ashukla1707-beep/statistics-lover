@@ -69,6 +69,7 @@ export function LiveClassroomPage() {
   const [recordingMessage, setRecordingMessage] = useState<string | null>(null)
   const [networkQuality, setNetworkQuality] = useState('unknown')
   const [error, setError] = useState<string | null>(null)
+  const screenShareSupported = typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getDisplayMedia)
   const roomRef = useRef<Room | null>(null)
   const recordingStartTimerRef = useRef<number | null>(null)
 
@@ -266,12 +267,20 @@ export function LiveClassroomPage() {
 
   async function toggleScreenShare() {
     if (!room) return
+    if (!screenShareEnabled && !screenShareSupported) {
+      setError('Screen sharing is not supported by this browser. Please use a desktop browser with screen-capture support, such as the latest Chrome or Edge.')
+      return
+    }
     try {
       const next = !screenShareEnabled
       await room.localParticipant.setScreenShareEnabled(next)
       setScreenShareEnabled(next)
+      setError(null)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Screen sharing could not be started.')
+      const message = cause instanceof Error ? cause.message : 'Screen sharing could not be started.'
+      setError(/getDisplayMedia|not supported|unsupported/i.test(message)
+        ? 'This browser does not support screen sharing. Try the latest desktop Chrome or Edge browser.'
+        : message)
     }
   }
 
@@ -404,8 +413,8 @@ export function LiveClassroomPage() {
               <button className={`button live-classroom-control${cameraEnabled ? '' : ' is-off'}`} type="button" onClick={() => void toggleCamera()} aria-label={cameraEnabled ? 'Turn camera off' : 'Turn camera on'} title={cameraEnabled ? 'Turn camera off' : 'Turn camera on'}>
                 {cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
               </button>
-              {classState?.canManageRecording && <button className={`button live-classroom-control live-classroom-share${screenShareEnabled ? ' is-active' : ''}`} type="button" onClick={() => void toggleScreenShare()} aria-label={screenShareEnabled ? 'Stop sharing screen' : 'Share screen'} title={screenShareEnabled ? 'Stop sharing screen' : 'Share screen'}>
-                {screenShareEnabled ? 'Stop sharing screen' : 'Share screen'}
+              {classState?.canManageRecording && <button className={`button live-classroom-control live-classroom-share${screenShareEnabled ? ' is-active' : ''}`} type="button" disabled={!screenShareEnabled && !screenShareSupported} onClick={() => void toggleScreenShare()} aria-label={screenShareEnabled ? 'Stop sharing screen' : 'Share screen'} title={!screenShareSupported ? 'Screen sharing is not supported in this browser' : screenShareEnabled ? 'Stop sharing screen' : 'Share screen'}>
+                {screenShareEnabled ? 'Stop sharing screen' : screenShareSupported ? 'Share screen' : 'Screen share unavailable'}
               </button>}
               <button className="button live-classroom-control live-classroom-leave" type="button" onClick={leaveClassroom}><span aria-hidden="true">↗</span> Leave</button>
             </div>

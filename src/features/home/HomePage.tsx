@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+import brandLogo from '../../assets/statistics-lover-logo-clean.jpg'
 import { SectionHeading } from '../../components/ui/SectionHeading'
 import { siteConfig } from '../../config/site'
 import { FeatureCard } from './components/FeatureCard'
@@ -43,13 +45,27 @@ export function HomePage() {
             </h1>
             <p>{siteConfig.description}</p>
             <div className="hero-actions">
-              <a className="button" href="/store">Browse Courses</a>
-              <a className="button button-secondary" href="/login">Student Login</a>
+              <Link className="button" to="/store">Browse Courses</Link>
+              <Link className="button button-secondary" to="/login">Student Login</Link>
             </div>
             <div className="hero-trust" aria-label="Platform highlights">
               <span>Live & recorded classes</span>
               <span>Tests & analytics</span>
               <span>Assignments & resources</span>
+            </div>
+          </div>
+
+          <div className="hero-visual" aria-label="Statistics Lover learning platform">
+            <div className="logo-card">
+              <img src={brandLogo} alt="Statistics Lover" width="420" height="420" fetchPriority="high" />
+            </div>
+            <div className="floating-card floating-card-top" aria-hidden="true">
+              <strong>Learn</strong>
+              <span>Live & recorded classes</span>
+            </div>
+            <div className="floating-card floating-card-bottom" aria-hidden="true">
+              <strong>Practice</strong>
+              <span>Tests, PYQs & assignments</span>
             </div>
           </div>
         </div>
@@ -105,7 +121,7 @@ export function HomePage() {
           <p>
             Previous-year questions, notes and other released resources can be organized by batch, subject, module or lecture instead of being scattered across separate pages and links.
           </p>
-          <a className="button" href="/store">Explore available batches</a>
+          <Link className="button" to="/store">Explore available batches</Link>
         </div>
       </section>
 
@@ -116,8 +132,8 @@ export function HomePage() {
           <p>
             Use the course store to browse available batches, sign in to continue learning, or contact Statistics Lover if you need help choosing the right course.
           </p>
-          <div className="hero-actions" style={{ justifyContent: 'center' }}>
-            <a className="button" href="/login">Open student portal</a>
+          <div className="hero-actions home-contact-actions">
+            <Link className="button" to="/login">Open student portal</Link>
             <a className="button button-secondary" href={`https://wa.me/${siteConfig.whatsappNumber}`} target="_blank" rel="noreferrer">
               Contact on WhatsApp
             </a>

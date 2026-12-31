@@ -5,11 +5,36 @@ import {
   Room,
   RoomEvent,
   Track,
+  type Participant as LiveKitParticipant,
 } from 'livekit-client'
 import { BackLink } from '../../components/ui/BackLink'
 import { getLiveClassroomState, type LiveClassroomState } from './liveClassroomService'
-import { startLiveClassroomRecording, stopLiveClassroomRecording, type RecordingRunState } from './liveClassroomRecordingService'
+import {
+  setLiveClassroomStudentMicrophone,
+  startLiveClassroomRecording,
+  stopLiveClassroomRecording,
+  type RecordingRunState,
+} from './liveClassroomRecordingService'
 import '../../styles/live-classroom.css'
+
+const MICROPHONE_CONTROL_TOPIC = 'statistics-lover-microphone-control'
+
+function getParticipantMetadata(participant: LiveKitParticipant): Record<string, unknown> {
+  try {
+    return JSON.parse(participant.metadata || '{}') as Record<string, unknown>
+  } catch {
+    return {}
+  }
+}
+
+function isStudentParticipant(participant: LiveKitParticipant) {
+  return getParticipantMetadata(participant).recordingRole === 'student'
+}
+
+function isMicrophoneAllowed(participant: LiveKitParticipant) {
+  const metadata = getParticipantMetadata(participant)
+  return metadata.recordingRole === 'teacher' || metadata.microphoneAllowed === true
+}
 
 function formatTime(value?: string) {
   if (!value) return '—'
@@ -62,6 +87,10 @@ export function LiveClassroomPage() {
   const [room, setRoom] = useState<Room | null>(null)
   const [busy, setBusy] = useState(false)
   const [microphoneEnabled, setMicrophoneEnabled] = useState(true)
+  const [microphoneAllowed, setMicrophoneAllowed] = useState(true)
+  const [microphoneRequestPending, setMicrophoneRequestPending] = useState(false)
+  const [pendingMicrophoneRequests, setPendingMicrophoneRequests] = useState<string[]>([])
+  const [microphoneActionIdentity, setMicrophoneActionIdentity] = useState<string | null>(null)
   const [cameraEnabled, setCameraEnabled] = useState(true)
   const [screenShareEnabled, setScreenShareEnabled] = useState(false)
   const [featuredScreenShare, setFeaturedScreenShare] = useState<string | null>(null)
@@ -162,6 +191,40 @@ export function LiveClassroomPage() {
       nextRoom.on(RoomEvent.TrackPublished, () => updateParticipants(nextRoom))
       nextRoom.on(RoomEvent.TrackMuted, () => updateParticipants(nextRoom))
       nextRoom.on(RoomEvent.TrackUnmuted, () => updateParticipants(nextRoom))
+      nextRoom.on(RoomEvent.ParticipantMetadataChanged, (_previousMetadata, participant) => {
+        updateParticipants(nextRoom)
+        if (participant.identity === nextRoom.localParticipant.identity) {
+          const allowed = isMicrophoneAllowed(participant)
+          setMicrophoneAllowed(allowed)
+          setMicrophoneRequestPending(false)
+          if (!allowed) {
+            void nextRoom.localParticipant.setMicrophoneEnabled(false)
+              .then(() => setMicrophoneEnabled(false))
+              .catch(() => setMicrophoneEnabled(false))
+          }
+        }
+      })
+      nextRoom.on(RoomEvent.ParticipantPermissionsChanged, (_previousPermissions, participant) => {
+        if (participant.identity === nextRoom.localParticipant.identity) {
+          setMicrophoneAllowed(isMicrophoneAllowed(participant))
+        }
+        updateParticipants(nextRoom)
+      })
+      nextRoom.on(RoomEvent.DataReceived, (payload, sender, _kind, topic) => {
+        if (!access.canManageRecording || topic !== MICROPHONE_CONTROL_TOPIC || !sender || !isStudentParticipant(sender)) return
+        try {
+          const message = JSON.parse(new TextDecoder().decode(payload)) as { type?: unknown }
+          if (message.type === 'request-microphone') {
+            setPendingMicrophoneRequests((current) => current.includes(sender.identity)
+              ? current
+              : [...current, sender.identity])
+          } else if (message.type === 'cancel-microphone-request') {
+            setPendingMicrophoneRequests((current) => current.filter((identity) => identity !== sender.identity))
+          }
+        } catch {
+          // Ignore malformed classroom control packets.
+        }
+      })
       nextRoom.on(RoomEvent.ConnectionQualityChanged, () => updateParticipants(nextRoom))
       nextRoom.on(RoomEvent.Disconnected, () => {
         setRoom(null)
@@ -175,11 +238,18 @@ export function LiveClassroomPage() {
       })
 
       await nextRoom.connect(access.serverUrl, access.participantToken)
-      await nextRoom.localParticipant.setMicrophoneEnabled(true)
+      const localMicrophoneAllowed = access.canManageRecording
+        || isMicrophoneAllowed(nextRoom.localParticipant)
+      if (access.canManageRecording) {
+        await nextRoom.localParticipant.setMicrophoneEnabled(true)
+      }
       await nextRoom.localParticipant.setCameraEnabled(true)
       setRoom(nextRoom)
       updateParticipants(nextRoom)
-      setMicrophoneEnabled(true)
+      setMicrophoneAllowed(localMicrophoneAllowed)
+      setMicrophoneEnabled(access.canManageRecording)
+      setMicrophoneRequestPending(false)
+      setPendingMicrophoneRequests([])
       setCameraEnabled(true)
       setScreenShareEnabled(false)
       setFeaturedScreenShare(null)
@@ -256,10 +326,35 @@ export function LiveClassroomPage() {
   }
 
   async function toggleMicrophone() {
-    if (!room) return
+    if (!room || !microphoneAllowed) return
     const next = !microphoneEnabled
     await room.localParticipant.setMicrophoneEnabled(next)
     setMicrophoneEnabled(next)
+  }
+
+  async function requestMicrophone() {
+    if (!room || microphoneAllowed || microphoneRequestPending) return
+    const payload = new TextEncoder().encode(JSON.stringify({ type: 'request-microphone' }))
+    await room.localParticipant.publishData(payload, {
+      reliable: true,
+      topic: MICROPHONE_CONTROL_TOPIC,
+    })
+    setMicrophoneRequestPending(true)
+  }
+
+  async function changeStudentMicrophone(student: LiveKitParticipant, enabled: boolean) {
+    if (!room || !classState?.canManageRecording || !isStudentParticipant(student)) return
+    setMicrophoneActionIdentity(student.identity)
+    setError(null)
+    try {
+      await setLiveClassroomStudentMicrophone(lectureId, student.identity, enabled)
+      setPendingMicrophoneRequests((current) => current.filter((identity) => identity !== student.identity))
+      updateParticipants(room)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Student microphone permission could not be updated.')
+    } finally {
+      setMicrophoneActionIdentity(null)
+    }
   }
 
   async function toggleCamera() {
@@ -397,6 +492,50 @@ export function LiveClassroomPage() {
                 </button>
               </div>
             )}
+            {classState?.canManageRecording && participants.some((participant) =>
+              participant.identity !== room.localParticipant.identity && isStudentParticipant(participant)
+            ) && (
+              <section className="live-classroom-audio-approvals" aria-label="Student microphone approvals">
+                <div className="live-classroom-audio-approvals-heading">
+                  <div>
+                    <h3>Student microphones</h3>
+                    <p>Allow a student to ask a doubt. Only approved student microphones enter the recording.</p>
+                  </div>
+                  <span>{participants.filter((participant) =>
+                    participant.identity !== room.localParticipant.identity
+                    && isStudentParticipant(participant)
+                    && isMicrophoneAllowed(participant)
+                  ).length} speaking permission(s)</span>
+                </div>
+                <div className="live-classroom-audio-approvals-list">
+                  {participants.filter((participant) =>
+                    participant.identity !== room.localParticipant.identity && isStudentParticipant(participant)
+                  ).map((participant) => {
+                    const allowed = isMicrophoneAllowed(participant)
+                    const requested = pendingMicrophoneRequests.includes(participant.identity)
+                    const busyForStudent = microphoneActionIdentity === participant.identity
+                    return (
+                      <div className="live-classroom-audio-approval" key={participant.identity}>
+                        <div>
+                          <strong>{participant.name || 'Student'}</strong>
+                          <span className={requested ? 'is-requested' : allowed ? 'is-approved' : ''}>
+                            {requested ? 'Requested to speak' : allowed ? 'Microphone allowed' : 'Microphone locked'}
+                          </span>
+                        </div>
+                        <button
+                          className="button button-secondary"
+                          type="button"
+                          disabled={microphoneActionIdentity !== null}
+                          onClick={() => void changeStudentMicrophone(participant, !allowed)}
+                        >
+                          {busyForStudent ? 'Updating…' : allowed ? 'Revoke microphone' : 'Allow microphone'}
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            )}
             <div className={`live-classroom-grid${featuredScreenShare ? ' has-featured-screen' : ''}`}>
               {participants.map((participant) => (
                 <Fragment key={participant.identity}>
@@ -415,9 +554,28 @@ export function LiveClassroomPage() {
               ))}
             </div>
             <div className="live-classroom-controls">
-              <button className={`button live-classroom-control${microphoneEnabled ? '' : ' is-off'}`} type="button" onClick={() => void toggleMicrophone()} aria-label={microphoneEnabled ? 'Mute microphone' : 'Unmute microphone'} title={microphoneEnabled ? 'Mute microphone' : 'Unmute microphone'}>
-                {microphoneEnabled ? 'Mute microphone' : 'Unmute microphone'}
+              <button
+                className={`button live-classroom-control${microphoneEnabled ? '' : ' is-off'}`}
+                type="button"
+                onClick={() => void toggleMicrophone()}
+                disabled={!microphoneAllowed}
+                aria-label={!microphoneAllowed ? 'Microphone locked by teacher' : microphoneEnabled ? 'Mute microphone' : 'Unmute microphone'}
+                title={!microphoneAllowed ? 'The teacher must allow your microphone first' : microphoneEnabled ? 'Mute microphone' : 'Unmute microphone'}
+              >
+                {!microphoneAllowed ? 'Microphone locked' : microphoneEnabled ? 'Mute microphone' : 'Unmute microphone'}
               </button>
+              {!classState?.canManageRecording && !microphoneAllowed && (
+                <button
+                  className="button live-classroom-control"
+                  type="button"
+                  disabled={microphoneRequestPending}
+                  onClick={() => void requestMicrophone().catch((cause: unknown) =>
+                    setError(cause instanceof Error ? cause.message : 'Your speaking request could not be sent.')
+                  )}
+                >
+                  {microphoneRequestPending ? 'Request sent · Waiting' : 'Raise hand · Request to speak'}
+                </button>
+              )}
               <button className={`button live-classroom-control${cameraEnabled ? '' : ' is-off'}`} type="button" onClick={() => void toggleCamera()} aria-label={cameraEnabled ? 'Turn camera off' : 'Turn camera on'} title={cameraEnabled ? 'Turn camera off' : 'Turn camera on'}>
                 {cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
               </button>

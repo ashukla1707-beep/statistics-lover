@@ -491,7 +491,7 @@ Deno.serve(async (req: Request) => {
       const stopStatus = normalizeEgressStatus(stopResult?.status);
       const { error: statusUpdateError } = await admin.from("live_classroom_recordings")
         .update({
-          provider_status: stopStatus === "EGRESS_ENDING" ? "EGRESS_STOP_REQUESTED" : stopStatus,
+          provider_status: "EGRESS_STOP_REQUESTED",
           updated_at: new Date().toISOString(),
         })
         .eq("id", activeRecording.id)
@@ -587,7 +587,7 @@ Deno.serve(async (req: Request) => {
               const stopStatus = normalizeEgressStatus(stopped?.status);
               await admin.from("live_classroom_recordings")
                 .update({
-                  provider_status: stopStatus === "EGRESS_ENDING" ? "EGRESS_STOP_REQUESTED" : stopStatus,
+                  provider_status: "EGRESS_STOP_REQUESTED",
                   updated_at: new Date().toISOString(),
                 })
                 .eq("id", activeRecording.id)

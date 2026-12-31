@@ -2877,3 +2877,48 @@ Development archive scheduler is active:
 - Development Supabase contains the applied migrations and verified automatic archive/permanent-delete acceptance. Production Supabase was not modified.
 - No Production deployment was initiated by this assistant. Check any automatic `develop` deployment separately before proceeding.
 - Next step: inspect post-merge `develop` build/deployment status and plan a Production release only after separate explicit approval.
+
+
+---
+
+## LATEST PROJECT REVIEW — POST-PR #97 / NEXT PRIORITY (2026-12-31)
+
+This review supersedes earlier handoff statements that PR #97 was draft/unmerged or that post-merge deployment status still needed checking.
+
+### Current verified repository state
+- Canonical ongoing-development branch: `develop`.
+- `develop` head at this review: `8499287e3b3d1ed5aabbd3aae5586c11268f9645` (documentation-only project-context commit after PR #97 merge).
+- Production branch `main` head: `a432fb11eb5aa7145dc7cb3fc64defa8843ef667`.
+- PR #97 (Batch Lifecycle Management) is closed and merged. Merge commit: `6584eb360b94764ebc295451fec9f3fa859358d0`.
+- GitHub Quality completed successfully on both the PR merge commit (`52914774895`) and the latest `develop` documentation commit (`52914809635`).
+- Vercel Preview for exact PR #97 merge commit is READY: `https://statistics-lover-gt5mytp2o-statistics-lover.vercel.app` (deployment `dpl_23kuy6nmkRq1CxeEEACdLL18qrTw`).
+- Latest Vercel `develop` Preview is READY for `8499287...`: `https://statistics-lover-avd3qc1cu-statistics-lover.vercel.app` (deployment `dpl_9GgAYeiWHSn9CjGK7wCgoAou3XZa`).
+- These are Preview deployments (`target=null`), not Production releases.
+
+### Current main/develop divergence — freshly checked 2026-12-31
+- GitHub compare `main...develop`: `develop` is 842 commits ahead; `main` is 51 commits ahead of `develop`; compare reports 222 changed paths.
+- The inverse compare `develop...main` enumerates the 51 main-only commits. They span legacy/release-era web, Android startup/player behavior, logo/assets, student result/solution and topic-insight behavior, plus other cleanup. Do not blindly merge all 51 commits; group and inspect their actual diffs against current `develop`, since many may be superseded by newer implementations.
+- Vercel latest deployment record with Production target and the aliases `statistics-lover.vercel.app` / `statistics-lover-statistics-lover.vercel.app` is deployment `dpl_BM1uqe8QyYVzZwUJ9s6Ncnr3wMAg`, source branch `feature/exam-platform-expansion`, commit `00a42910e7c8884ffa346e5c35a1c8c7307e231c`, state READY.
+- A separate READY Production-target deployment for the current `main` head `a432fb1...` exists (`dpl_CkgXgdYc5imicppCZsqwEDhSwKXU`) but its alias is `statistics-lover-git-main-statistics-lover.vercel.app`, not the canonical `statistics-lover.vercel.app` alias.
+- This production alias/source-branch arrangement must be explicitly reconciled during release review. Do not change aliases, deploy, or assume a `main` merge will automatically make the intended build live.
+- No Production deployment or Production Supabase change was performed during this review.
+
+### Next approved work — release-readiness reconciliation (audit first; no release authorization)
+The owner-approved next task from the earlier release milestone remains the highest priority:
+1. Inventory and review all 51 main-only commits against current `develop`. Group commits by behavior and inspect affected files; preserve required production-only fixes and Android/web behavior without reintroducing superseded implementations.
+2. Reconcile the migration source-of-truth gap before creating any release PR:
+   - Identify the actual migration runner and ordering rules for legacy `database/migrations` versus active `supabase/migrations`.
+   - Compare source files to Development and Production migration ledgers separately.
+   - Resolve historical duplicate prefixes only after mapping exact applied versions; never blindly rename/replay already-applied migrations.
+   - Restore/locate authoritative SQL source for live student topic-insight functionality (earlier audit identified `0033_student_topic_insights_and_private_test_rank.sql`, `0034_student_assessment_section_topic_fallback.sql`, and a third live aggregation migration missing from the reviewed source trees).
+   - Produce a canonical ordered migration manifest and validate a clean Development bootstrap path.
+3. Review the candidate release's Supabase schema, RLS/Storage policies, functions, secrets/configuration and data compatibility.
+4. Only after the reconciliation is complete, prepare a focused `develop` → `main` release PR, exact-head CI/Preview checks, release notes, migration plan and rollback plan.
+5. Present the release candidate and blockers to the owner. **Do not merge the release PR, deploy to Production, modify Production Supabase, change Vercel aliases, or publish an APK without separate explicit approval.**
+
+### Other open items — not the immediate next task
+- Android Razorpay UPI end-to-end handoff remains unverified on the production domain and a physical Android device; use only an approved sandbox/test flow.
+- Private lecture-video delivery in the `lecture-videos` bucket still needs real-video and physical-device acceptance; current Free-plan per-file guardrail is 45 MiB.
+- A distinct full Study Material module (theory/notes/formulas/diagrams/solved examples with its own persistence, staff editor and student access) is still listed as a product gap; the existence of batch learning resources/Google Drive links is not proof this separate module is complete. Re-audit current `develop` code before scoping it.
+- Deletion of the six Development tests and their 22 attempts remains explicitly deferred. Do not remove them or their answer/snapshot history without the owner's renewed scope and confirmation.
+- Cloudflare Worker/Stream archive/upload branches remain deferred/reverted; Vercel is the active frontend host.

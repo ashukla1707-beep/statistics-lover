@@ -36,22 +36,37 @@ function isTeacherParticipant(participant: Participant) {
   return getParticipantMetadata(participant).recordingRole === 'teacher'
 }
 
-function isCameraAllowed(participant: Participant) {
+type MediaPermissionOverrides = Record<string, { cameraAllowed?: boolean; microphoneAllowed?: boolean }>
+
+function isCameraAllowed(participant: Participant, overrides: MediaPermissionOverrides = {}) {
+  const override = overrides[participant.identity]?.cameraAllowed
+  if (typeof override === 'boolean') return override
   const metadata = getParticipantMetadata(participant)
   return metadata.recordingRole === 'teacher' || metadata.cameraAllowed === true
 }
 
-function isMicrophoneAllowed(participant: Participant) {
+function isMicrophoneAllowed(participant: Participant, overrides: MediaPermissionOverrides = {}) {
+  const override = overrides[participant.identity]?.microphoneAllowed
+  if (typeof override === 'boolean') return override
   const metadata = getParticipantMetadata(participant)
   return metadata.recordingRole === 'teacher' || metadata.microphoneAllowed === true
 }
 
-function reconcileStudentSubscriptions(activeRoom: Room) {
+function reconcileStudentSubscriptions(activeRoom: Room, overrides: MediaPermissionOverrides = {}) {
   if (!isStudentParticipant(activeRoom.localParticipant)) return
   for (const participant of activeRoom.remoteParticipants.values()) {
-    if (!isStudentParticipant(participant)) continue
+    const teacher = isTeacherParticipant(participant)
+    const student = isStudentParticipant(participant)
     for (const publication of participant.trackPublications.values()) {
-      const shouldSubscribe = publication.source === Track.Source.Microphone && isMicrophoneAllowed(participant)
+      let shouldSubscribe = false
+      if (teacher) {
+        shouldSubscribe = publication.source === Track.Source.Camera
+          || publication.source === Track.Source.Microphone
+          || publication.source === Track.Source.ScreenShare
+      } else if (student) {
+        shouldSubscribe = publication.source === Track.Source.Microphone
+          && isMicrophoneAllowed(participant, overrides)
+      }
       if (publication.isSubscribed !== shouldSubscribe) publication.setSubscribed(shouldSubscribe)
     }
   }
@@ -90,11 +105,7 @@ function VideoTile({
   immersive?: boolean
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
   const video = participant.getTrackPublication(screenShare ? Track.Source.ScreenShare : Track.Source.Camera)?.track
-  const audio = screenShare
-    ? participant.getTrackPublication(Track.Source.ScreenShareAudio)?.track
-    : participant.getTrackPublication(Track.Source.Microphone)?.track
 
   useEffect(() => {
     const element = videoRef.current
@@ -102,13 +113,6 @@ function VideoTile({
     video.attach(element)
     return () => { video.detach(element) }
   }, [video])
-
-  useEffect(() => {
-    const element = audioRef.current
-    if (!audio || !element) return
-    audio.attach(element)
-    return () => { audio.detach(element) }
-  }, [audio])
 
   return (
     <article className={`live-classroom-tile${screenShare ? ' live-classroom-tile-screen' : ''}${immersive ? ' live-classroom-tile-immersive' : ''}`}
@@ -120,7 +124,6 @@ function VideoTile({
         ) : (
           <div className="live-classroom-avatar">{(participant.name || participant.identity).slice(0, 1).toUpperCase()}</div>
         )}
-        <audio ref={audioRef} autoPlay />
       </div>
       {screenShare && onOpenImmersive && (
         <button
@@ -155,6 +158,8 @@ export function LiveClassroomPage() {
   const [microphoneActionIdentity, setMicrophoneActionIdentity] = useState<string | null>(null)
   const [allMicrophonesBusy, setAllMicrophonesBusy] = useState(false)
   const [mediaPermissionNotice, setMediaPermissionNotice] = useState<string | null>(null)
+  const [mediaPermissionOverrides, setMediaPermissionOverrides] = useState<MediaPermissionOverrides>({})
+  const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false)
   const [cameraEnabled, setCameraEnabled] = useState(true)
   const [cameraAllowed, setCameraAllowed] = useState(true)
   const [cameraRequestPending, setCameraRequestPending] = useState(false)
@@ -172,6 +177,16 @@ export function LiveClassroomPage() {
   const roomRef = useRef<Room | null>(null)
   const callContainerRef = useRef<HTMLElement | null>(null)
   const recordingStartTimerRef = useRef<number | null>(null)
+  const mediaPermissionOverridesRef = useRef<MediaPermissionOverrides>({})
+
+  function setMediaPermissionOverride(identity: string, changes: { cameraAllowed?: boolean; microphoneAllowed?: boolean }) {
+    const next = {
+      ...mediaPermissionOverridesRef.current,
+      [identity]: { ...mediaPermissionOverridesRef.current[identity], ...changes },
+    }
+    mediaPermissionOverridesRef.current = next
+    setMediaPermissionOverrides(next)
+  }
 
   const refreshState = useCallback(async () => {
     if (!lectureId) return
@@ -246,12 +261,22 @@ export function LiveClassroomPage() {
   }, [classState?.endsAt, classState?.canManageRecording, lectureId, room])
 
   const updateParticipants = useCallback((activeRoom: Room) => {
-    setParticipants([activeRoom.localParticipant, ...activeRoom.remoteParticipants.values()])
+    const allParticipants = [activeRoom.localParticipant, ...activeRoom.remoteParticipants.values()]
+    setParticipants(allParticipants)
     setNetworkQuality(String(activeRoom.localParticipant.connectionQuality || 'unknown').toLowerCase())
-    setScreenShareEnabled(Boolean(activeRoom.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.track))
-    const activeShare = [activeRoom.localParticipant, ...activeRoom.remoteParticipants.values()]
-      .find((participant) => participant.getTrackPublication(Track.Source.ScreenShare)?.track)
-    setFeaturedScreenShare(activeShare?.identity ?? null)
+    setScreenShareEnabled(Boolean(activeRoom.localParticipant.getTrackPublication(Track.Source.ScreenShare)))
+    const activeSharers = allParticipants.filter((participant) => {
+      const publication = participant.getTrackPublication(Track.Source.ScreenShare)
+      return Boolean(publication && !publication.isMuted)
+    })
+    setFeaturedScreenShare((current) => {
+      if (current && activeSharers.some((participant) => participant.identity === current)) return current
+      const teacherShare = activeSharers.find((participant) => isTeacherParticipant(participant))
+      return (teacherShare ?? activeSharers[0])?.identity ?? null
+    })
+    setImmersiveScreenShare((current) =>
+      current && activeSharers.some((participant) => participant.identity === current) ? current : null
+    )
   }, [])
 
   async function joinClassroom() {
@@ -277,7 +302,7 @@ export function LiveClassroomPage() {
       })
       roomRef.current = nextRoom
       const refreshRoomMedia = () => {
-        reconcileStudentSubscriptions(nextRoom)
+        reconcileStudentSubscriptions(nextRoom, mediaPermissionOverridesRef.current)
         updateParticipants(nextRoom)
       }
       nextRoom.on(RoomEvent.ParticipantConnected, refreshRoomMedia)
@@ -287,10 +312,20 @@ export function LiveClassroomPage() {
       nextRoom.on(RoomEvent.LocalTrackPublished, refreshRoomMedia)
       nextRoom.on(RoomEvent.LocalTrackUnpublished, refreshRoomMedia)
       nextRoom.on(RoomEvent.TrackPublished, refreshRoomMedia)
+      nextRoom.on(RoomEvent.TrackUnpublished, refreshRoomMedia)
+      nextRoom.on(RoomEvent.TrackSubscriptionPermissionChanged, refreshRoomMedia)
+      nextRoom.on(RoomEvent.Reconnected, refreshRoomMedia)
+      nextRoom.on(RoomEvent.AudioPlaybackStatusChanged, () => {
+        setAudioPlaybackBlocked(!nextRoom.canPlaybackAudio)
+      })
       nextRoom.on(RoomEvent.TrackMuted, refreshRoomMedia)
       nextRoom.on(RoomEvent.TrackUnmuted, refreshRoomMedia)
       nextRoom.on(RoomEvent.ParticipantMetadataChanged, (_previousMetadata, participant) => {
-        reconcileStudentSubscriptions(nextRoom)
+        setMediaPermissionOverride(participant.identity, {
+          cameraAllowed: isCameraAllowed(participant),
+          microphoneAllowed: isMicrophoneAllowed(participant),
+        })
+        reconcileStudentSubscriptions(nextRoom, mediaPermissionOverridesRef.current)
         updateParticipants(nextRoom)
         if (participant.identity === nextRoom.localParticipant.identity) {
           const micAllowed = isMicrophoneAllowed(participant)
@@ -313,11 +348,13 @@ export function LiveClassroomPage() {
         }
       })
       nextRoom.on(RoomEvent.ParticipantPermissionsChanged, (_previousPermissions, participant) => {
+        const microphoneNowAllowed = isMicrophoneAllowed(participant, mediaPermissionOverridesRef.current)
+        const cameraNowAllowed = isCameraAllowed(participant, mediaPermissionOverridesRef.current)
         if (participant.identity === nextRoom.localParticipant.identity) {
-          setMicrophoneAllowed(isMicrophoneAllowed(participant))
-          setCameraAllowed(isCameraAllowed(participant))
+          setMicrophoneAllowed(microphoneNowAllowed)
+          setCameraAllowed(cameraNowAllowed)
         }
-        reconcileStudentSubscriptions(nextRoom)
+        reconcileStudentSubscriptions(nextRoom, mediaPermissionOverridesRef.current)
         updateParticipants(nextRoom)
       })
       nextRoom.on(RoomEvent.DataReceived, (payload, sender, _kind, topic) => {
@@ -366,10 +403,20 @@ export function LiveClassroomPage() {
         recordingStartTimerRef.current = null
         setScreenShareEnabled(false)
         setFeaturedScreenShare(null)
+        setImmersiveScreenShare(null)
+        setAudioPlaybackBlocked(false)
       })
 
       await nextRoom.connect(access.serverUrl, access.participantToken)
-      reconcileStudentSubscriptions(nextRoom)
+      reconcileStudentSubscriptions(nextRoom, mediaPermissionOverridesRef.current)
+      for (const participant of nextRoom.remoteParticipants.values()) {
+        if (!isTeacherParticipant(participant)) continue
+        for (const source of [Track.Source.Camera, Track.Source.Microphone, Track.Source.ScreenShare]) {
+          const publication = participant.getTrackPublication(source)
+          if (publication && !publication.isSubscribed) publication.setSubscribed(true)
+        }
+      }
+      setAudioPlaybackBlocked(!nextRoom.canPlaybackAudio)
       const localMicrophoneAllowed = access.canManageRecording === true
         || isMicrophoneAllowed(nextRoom.localParticipant)
       const localCameraAllowed = access.canManageRecording === true
@@ -382,6 +429,7 @@ export function LiveClassroomPage() {
       }
       setRoom(nextRoom)
       updateParticipants(nextRoom)
+      reconcileStudentSubscriptions(nextRoom, mediaPermissionOverridesRef.current)
       setMicrophoneAllowed(localMicrophoneAllowed)
       setMicrophoneEnabled(access.canManageRecording === true)
       setMicrophoneRequestPending(false)
@@ -467,8 +515,15 @@ export function LiveClassroomPage() {
   async function toggleMicrophone() {
     if (!room || !microphoneAllowed) return
     const next = !microphoneEnabled
-    await room.localParticipant.setMicrophoneEnabled(next)
-    setMicrophoneEnabled(next)
+    try {
+      await room.localParticipant.setMicrophoneEnabled(next)
+      setMicrophoneEnabled(next)
+      setError(null)
+    } catch (cause) {
+      setError(cause instanceof Error
+        ? `Microphone could not be ${next ? 'started' : 'muted'}: ${cause.message}`
+        : 'Microphone could not be changed. Check browser microphone permission and selected input.')
+    }
   }
 
   async function requestMediaAccess() {
@@ -493,7 +548,11 @@ export function LiveClassroomPage() {
     setMicrophoneActionIdentity(student.identity)
     setError(null)
     try {
-      await setLiveClassroomStudentMedia(lectureId, student.identity, mediaType, enabled)
+      const result = await setLiveClassroomStudentMedia(lectureId, student.identity, mediaType, enabled)
+      setMediaPermissionOverride(student.identity, {
+        cameraAllowed: result.cameraAllowed ?? (mediaType === 'camera' ? enabled : isCameraAllowed(student, mediaPermissionOverridesRef.current)),
+        microphoneAllowed: result.microphoneAllowed ?? (mediaType === 'microphone' ? enabled : isMicrophoneAllowed(student, mediaPermissionOverridesRef.current)),
+      })
       if (mediaType === 'microphone') {
         setPendingMicrophoneRequests((current) => current.filter((identity) => identity !== student.identity))
       } else {
@@ -517,6 +576,7 @@ export function LiveClassroomPage() {
       setMediaPermissionNotice(result.message ?? `Microphone access allowed for ${result.updatedCount ?? 0} student(s).`)
       if (result.studentIdentities?.length) {
         const approved = result.studentIdentities
+        for (const identity of approved) setMediaPermissionOverride(identity, { microphoneAllowed: true })
         setPendingMicrophoneRequests((current) => current.filter((identity) => !approved.includes(identity)))
       }
       updateParticipants(room)
@@ -530,8 +590,27 @@ export function LiveClassroomPage() {
   async function toggleCamera() {
     if (!room || !cameraAllowed) return
     const next = !cameraEnabled
-    await room.localParticipant.setCameraEnabled(next)
-    setCameraEnabled(next)
+    try {
+      await room.localParticipant.setCameraEnabled(next)
+      setCameraEnabled(next)
+      setError(null)
+    } catch (cause) {
+      setError(cause instanceof Error
+        ? `Camera could not be ${next ? 'started' : 'stopped'}: ${cause.message}`
+        : 'Camera could not be changed. Check browser camera permission.')
+    }
+  }
+
+  async function enableClassAudioPlayback() {
+    if (!room) return
+    try {
+      await room.startAudio()
+      setAudioPlaybackBlocked(!room.canPlaybackAudio)
+      if (!room.canPlaybackAudio) setError('Your browser is still blocking class audio. Check the tab/site sound permission and tap Enable sound again.')
+      else setError(null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Class audio could not be enabled.')
+    }
   }
 
   async function toggleScreenShare() {
@@ -772,8 +851,8 @@ export function LiveClassroomPage() {
                   {participants.filter((participant) =>
                     participant.identity !== room.localParticipant.identity && isStudentParticipant(participant)
                   ).map((participant) => {
-                    const cameraGranted = isCameraAllowed(participant)
-                    const microphoneGranted = isMicrophoneAllowed(participant)
+                    const cameraGranted = isCameraAllowed(participant, mediaPermissionOverrides)
+                    const microphoneGranted = isMicrophoneAllowed(participant, mediaPermissionOverrides)
                     const cameraRequested = pendingCameraRequests.includes(participant.identity)
                     const microphoneRequested = pendingMicrophoneRequests.includes(participant.identity)
                     const busyForStudent = microphoneActionIdentity === participant.identity
@@ -812,16 +891,16 @@ export function LiveClassroomPage() {
                 </div>
               </section>
             )}
-            {studentView && participants.filter((participant) =>
+            {participants.filter((participant) =>
               participant.identity !== room.localParticipant.identity
-              && isStudentParticipant(participant)
-              && isMicrophoneAllowed(participant)
+              && (isTeacherParticipant(participant)
+                || (isStudentParticipant(participant) && isMicrophoneAllowed(participant, mediaPermissionOverrides)))
             ).map((participant) => <ParticipantAudio key={participant.identity} participant={participant} />)}
             <div className={`live-classroom-grid${featuredScreenShare ? ' has-featured-screen' : ''}${studentView ? ' student-focused' : ''}`}>
               {visibleParticipants.map((participant) => (
                 <Fragment key={participant.identity}>
                   {participant.getTrackPublication(Track.Source.ScreenShare)?.track && featuredScreenShare === participant.identity && (
-                    <div className="live-classroom-featured-screen">
+                    <div className="live-classroom-featured-screen" key={`${participant.identity}-screen`}>
                       <VideoTile
                         participant={participant}
                         local={participant.identity === room.localParticipant.identity}
@@ -830,11 +909,11 @@ export function LiveClassroomPage() {
                       />
                     </div>
                   )}
-                  <div className={featuredScreenShare === participant.identity ? 'live-classroom-featured-presenter' : ''}>
+                  <div key={`${participant.identity}-camera`} className={featuredScreenShare === participant.identity ? 'live-classroom-featured-presenter' : ''}>
                     <VideoTile participant={participant} local={participant.identity === room.localParticipant.identity} />
                   </div>
                   {participant.getTrackPublication(Track.Source.ScreenShare)?.track && !featuredScreenShare && (
-                    <VideoTile
+                    <VideoTile key={`${participant.identity}-screen`}
                         participant={participant}
                         local={participant.identity === room.localParticipant.identity}
                         screenShare
@@ -845,6 +924,11 @@ export function LiveClassroomPage() {
               ))}
             </div>
             <div className="live-classroom-controls">
+              {audioPlaybackBlocked && (
+                <button className="button live-classroom-control live-classroom-enable-audio" type="button" onClick={() => void enableClassAudioPlayback()}>
+                  Enable class sound
+                </button>
+              )}
               <button
                 className={`button live-classroom-control${microphoneEnabled ? '' : ' is-off'}`}
                 type="button"

@@ -3073,3 +3073,34 @@ User requested a premium meeting-style UI before resuming Live Classroom accepta
 - GitHub Quality run 1079 typecheck and 33 tests passed, but ESLint flagged synchronous resume-state initialization inside an effect. Fixed by reading the saved position in lazy useState initializers in 2a4135b795ec4736d2ccf2096aad9b4cc3c2aa5c.
 - Quality run 1082 is pending/running for 2a4135b. The latest Preview deployment dpl_B2XZBAz6rgUxwpK3AVvhfofbKQRw is BUILDING for the same commit. Do not treat it as passed until complete.
 - The READY preview at a3df869 includes the main playback features but predates the small lint cleanup commit 2a4135b. The next deployment should supersede it.
+
+
+## LATEST HANDOFF — TEACHER-ONLY HIGH-QUALITY CLASS RECORDING (2026-12-31)
+
+### Owner requirement
+- The owner does not want a meeting-grid recording containing student tiles. The recording should show only the teacher teaching and the screen the teacher shares.
+- The recording layout should use the shared screen as the dominant full-canvas content and the teacher camera as a small inset. When no screen is shared, the teacher camera fills the video.
+- Capture only the selected teacher's microphone. Student cameras, student microphones and all other student tracks must be excluded from the recording.
+- Screen text, formulae and diagrams must remain readable; do not stretch or upscale a low-resolution source.
+
+### Implemented on PR #99 feature branch (not yet end-to-end retested)
+- Added `src/features/courses/RecordingTemplatePage.tsx` and `src/styles/recording-template.css`, exposed at the public `/recording-template` route for LiveKit Egress custom RoomComposite rendering.
+- The token endpoint now signs trusted participant metadata: `recordingRole=teacher` for authorized staff (assigned teachers/admin/owner/content manager) and `recordingRole=student` for enrolled students. This role is server-derived, not user-editable metadata.
+- The template connects with `autoSubscribe: false`; it subscribes only to camera, microphone and screen-share tracks from the selected teacher/presenter. It does not subscribe to student camera/audio tracks. Its audio output attaches only the selected teacher's microphone.
+- The template composes teacher screen share as the main image (contain/no crop) and teacher camera as a small lower-right inset. If the teacher is not sharing, the camera fills the recording stage.
+- The classroom publisher requests 1920×1080/30fps screen capture, `contentHint: detail`, no screen-share audio and 8 Mbps screen-share encoding.
+- Egress now uses custom template URL from the current trusted Statistics Lover Vercel origin, `teacher-lecture` layout, 1920×1080/30fps output, 8 Mbps video and 192 kbps audio. Only the known Statistics Lover Vercel app/deployment hosts are accepted for the template URL.
+- The older two successful MP4s in Development predate this template and were created using the old grid layout. Do not imply those files were retroactively changed.
+
+### Required acceptance test after CI and Preview are ready
+1. Start a fresh Development live lecture with one assigned teacher and at least two students.
+2. Join all participants, verify the classroom still shows normal student tiles during the live meeting, and start teacher screen sharing.
+3. Confirm the resulting MP4 includes the teacher's shared screen as the main canvas, teacher camera as inset, and teacher microphone audio only. Confirm no student video or student audio is present.
+4. Inspect actual MP4 metadata/dimensions and visually check readable text, formulas and diagrams at 1080p. Compare source screen quality with the resulting MP4; do not claim 4K or source-quality passthrough because this is a composed 1080p output.
+5. Re-test a lecture with no screen sharing to confirm the teacher camera fills the recording.
+6. Verify R2 ready/download, manual Drive upload/link save and guarded temporary deletion as before.
+
+### Safety and rollout boundary
+- PR #99 stays open, draft and unmerged. Do not change Production or merge without explicit owner approval.
+- The branch changes have not yet completed GitHub Quality or a fresh custom-template Egress acceptance test. Existing old-layout MP4 rows only prove the previous MP4/R2 flow.
+- LiveKit documents custom RoomComposite templates as the supported way to filter tracks/participants and gives a 1080p/30, 4500 kbps preset as standard. Our current branch uses custom 8 Mbps/30 encoding with 1080p output; actual perceived quality still depends on source capture and network. See LiveKit custom-template and Egress encoding docs.

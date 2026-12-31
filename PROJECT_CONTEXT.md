@@ -3026,3 +3026,43 @@ This is the newest status and supersedes earlier recording notes above wherever 
    - Drive link save is protected and R2 deletion remains blocked until the Drive link is saved.
 6. Keep attendance acceptance separate. Owner explicitly deferred the 6-minute student threshold test; do not poll or ask them to reconnect until they resume it.
 7. Update this file after verified outcomes, not assumptions.
+
+## 2026-12-31 — premium classroom UI and playback controls
+
+User requested a premium meeting-style UI before resuming Live Classroom acceptance testing. The user then asked for video quality, forward/backward controls and a playback timeline. Changes below are on the feature branch only; PR #99 remains draft/unmerged and Production must remain untouched.
+
+### Live Classroom UI
+- src/features/courses/LiveClassroomPage.tsx and src/styles/live-classroom.css were redesigned with a premium dark meeting stage, refined schedule card, responsive control dock and improved shared-screen selection.
+- Existing working controls retained: microphone, camera, staff screen share start/stop, feature shared screen/show everyone, leave classroom.
+- Added a local connection-quality indicator based on LiveKit participant connection quality and RoomEvent.ConnectionQualityChanged. This is a status indicator, not a manual live camera bitrate selector.
+- Screen sharing remains staff-only under the existing canManageRecording permission gate.
+- UI commits:
+  - 8249c1d06d187bd00c633a596d27cdd98bc3adad — Live Classroom structure/control polish.
+  - b84c8e7ca22b16d34aae6419611244d5e4c0d8f8 — premium Live Classroom CSS redesign.
+  - 6b2f4a52d6fcafc6040702e6dfaf009b486bc25c — live connection-quality indicator.
+  - b6b36dd1ae9b304001117ea9b341b7989487aedb — connection-quality styling.
+
+### Private recording playback UI
+- src/features/courses/RecordingPlayerPage.tsx now uses a custom player control surface while retaining the existing authenticated lecture-recording-playback HLS manifest request and private signed segment delivery.
+- Implemented:
+  - timeline seek/scrub with elapsed and total time;
+  - 10-second backward and forward actions;
+  - play/pause;
+  - playback speed choices from 0.5× to 2×;
+  - HLS quality selector with Auto and available manifest levels (for browsers using hls.js; native HLS browsers may expose Auto only);
+  - local resume position saved per recording on the current device, with Resume or Start over choice;
+  - fullscreen and Picture-in-Picture where browser APIs support them.
+- No public playback URL or access policy was changed. Native video download controls are suppressed with controlsList="nodownload" as before.
+- The saved recording schema/service currently does not supply chapter/bookmark metadata. Chapter markers and teacher-created bookmarks are NOT implemented; do not render fake chapters or claim they work.
+- The playback quality selector controls HLS playback rendition only. The live classroom currently shows connection quality but does not expose a manual live camera resolution selector.
+- Playback UI commits:
+  - ed69d95184e424bd8e49948ddc1ac0c6bfa90bcb — advanced recording player controls.
+  - c7d6b3de7dcbe21f1a577be05e94dff03ffe99df — playback control styling.
+  - 82b809b9140c97745f8f60d8c5965f69598bbc82 — keep Auto quality selection state stable.
+
+### Validation still required
+- GitHub Quality workflow must complete on the latest branch head. Do not call this code tested until migration check, TypeScript, tests, lint and build pass.
+- Verify the new Preview deployment corresponds to the latest commit before asking the user to review it.
+- Browser test on HLS.js and native HLS paths: quality selector, seeking, ±10s, speed, resume, fullscreen and PiP.
+- Test responsive control layout on desktop/mobile.
+- Existing live screen share, MP4/R2 recording, Drive handoff and attendance acceptance tests remain pending. User has not yet resumed the real classroom tests.

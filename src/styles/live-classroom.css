@@ -141,7 +141,7 @@
 .live-classroom-call:fullscreen{width:100vw;height:100vh;max-width:none;margin:0;padding:clamp(.7rem,2vw,1.4rem);overflow:auto;border:0;border-radius:0;background:#0c1423}
 .live-classroom-call:fullscreen .live-classroom-grid{max-width:1800px;margin-inline:auto}
 .live-classroom-call:fullscreen .live-classroom-controls{position:sticky;bottom:10px}
-.live-classroom-call:fullscreen .live-classroom-call-top{max-width:1800px;margin-inline:auto .}
+.live-classroom-call:fullscreen .live-classroom-call-top{max-width:1800px;margin-inline:auto}
 @media(max-width:760px){
   .live-classroom-student-access-actions{justify-content:flex-start}
   .live-classroom-student-access-actions .button{flex:1}

@@ -26,11 +26,11 @@ function getParticipantMetadata(participant: Participant): Record<string, unknow
   }
 }
 
-function isStudentParticipant(participant: LiveKitParticipant) {
+function isStudentParticipant(participant: Participant) {
   return getParticipantMetadata(participant).recordingRole === 'student'
 }
 
-function isMicrophoneAllowed(participant: LiveKitParticipant) {
+function isMicrophoneAllowed(participant: Participant) {
   const metadata = getParticipantMetadata(participant)
   return metadata.recordingRole === 'teacher' || metadata.microphoneAllowed === true
 }

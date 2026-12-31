@@ -3282,3 +3282,13 @@ Project ID: wjsudutyvsssfhrdqvbr.
 - Fresh Preview for latest code is blocked by Vercel API deployment quota.
 - Fresh end-to-end recording acceptance is pending. This is the next task, not a completed feature.
 - Separate Live Classroom audio permission/playback acceptance described above also remains pending where noted in earlier sections.
+
+
+## 2027-01-01 — Live classroom join button duration mismatch
+
+- User reported that the student learning page showed **Join live classroom** for lecture `ad test 1`, but the classroom page returned `This lecture has no scheduled live classroom.`
+- Development root cause was confirmed in the database: lecture `ac6daaf2-c537-427e-82e8-af3e67fc6048` was `live`/ `published`, scheduled for 2027-01-01 01:10 Asia/Kolkata, but had duration 5 minutes. The live-classroom migration intentionally allows session durations only from 10 to 360 minutes; the lecture-level constraint allows 1 to 1440 minutes. The `lectures_sync_live_classroom_session` trigger correctly skipped creating a session because 5 minutes is below its minimum. Meanwhile `LearningPage.tsx` displayed the built-in Join action for any positive duration, unlike `DeliveryManagementPage.tsx`, which already required at least 10 minutes.
+- Immediate Development-only repair: updated this test lecture duration from 5 to 10 minutes, preserving its 01:10 start. Verified a `live_classroom_sessions` row was created with room `sl-ac6daaf2c537427e82e8af3e67fc6048`, join window already open, end time 01:20 Asia/Kolkata, status `open`. No Production data changed.
+- Application fix: `src/features/courses/LearningPage.tsx` now shows its internal LiveKit Join action only when the lecture has a schedule and duration >= 10 minutes, matching the DB/session and Delivery Management rules. This commit is intended to prevent false built-in Join buttons for invalid short sessions. Keep PR #99 draft/unmerged; do not deploy Production.
+- User should refresh the Development Preview and try **Join live classroom** for the repaired test lecture. Existing Vercel daily deployment quota blocker may still prevent a new Preview from latest branch head; do not share a Preview unless its READY deployment matches the latest commit.
+- Further check: inspect the lecture editor's duration input/validation so administrators are warned before saving a live/hybrid lecture shorter than 10 minutes. Keep the minimum aligned with the DB rule unless product requirements explicitly change it.

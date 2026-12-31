@@ -15,13 +15,26 @@ type RecordingTrack = {
   track: RemoteTrack
 }
 
-function isTeacher(participant: RemoteParticipant) {
+type RecordingParticipantMetadata = {
+  recordingRole?: unknown
+  microphoneAllowed?: unknown
+}
+
+function getParticipantMetadata(participant: RemoteParticipant): RecordingParticipantMetadata {
   try {
-    const metadata = JSON.parse(participant.metadata || '{}') as { recordingRole?: unknown }
-    return metadata.recordingRole === 'teacher'
+    return JSON.parse(participant.metadata || '{}') as RecordingParticipantMetadata
   } catch {
-    return false
+    return {}
   }
+}
+
+function isTeacher(participant: RemoteParticipant) {
+  return getParticipantMetadata(participant).recordingRole === 'teacher'
+}
+
+function hasApprovedStudentMicrophone(participant: RemoteParticipant) {
+  const metadata = getParticipantMetadata(participant)
+  return metadata.recordingRole === 'student' && metadata.microphoneAllowed === true
 }
 
 function getPresenter(room: Room): RemoteParticipant | null {
@@ -103,11 +116,14 @@ export function RecordingTemplatePage() {
       setPresenterIdentity(nextIdentity)
 
       for (const participant of room.remoteParticipants.values()) {
+        const teacherTrack = participant.identity === nextIdentity
+          && isTeacher(participant)
+        const approvedStudentAudio = hasApprovedStudentMicrophone(participant)
         for (const publication of participant.trackPublications.values()) {
           if (!(publication instanceof RemoteTrackPublication)) continue
-          const shouldSubscribe = participant.identity === nextIdentity
-            && isTeacher(participant)
-            && isRecordableSource(publication.source)
+          const shouldSubscribe = teacherTrack
+            ? isRecordableSource(publication.source)
+            : approvedStudentAudio && publication.source === Track.Source.Microphone
           publication.setSubscribed(shouldSubscribe)
         }
       }
@@ -119,6 +135,7 @@ export function RecordingTemplatePage() {
       reconcileSubscriptions()
     })
     room.on(RoomEvent.TrackPublished, reconcileSubscriptions)
+    room.on(RoomEvent.ParticipantMetadataChanged, reconcileSubscriptions)
     room.on(RoomEvent.TrackUnpublished, (publication, participant) => {
       setTracks((current) => current.filter((item) =>
         !(item.identity === participant.identity && item.source === publication.source),
@@ -126,10 +143,14 @@ export function RecordingTemplatePage() {
       reconcileSubscriptions()
     })
     room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
-      if (!active || !isTeacher(participant) || !isRecordableSource(publication.source)) return
-      const presenter = getPresenter(room)
-      if (presenter?.identity !== participant.identity) return
-      setPresenterIdentity(participant.identity)
+      if (!active) return
+      const teacherTrack = isTeacher(participant)
+        && getPresenter(room)?.identity === participant.identity
+        && isRecordableSource(publication.source)
+      const approvedStudentAudio = hasApprovedStudentMicrophone(participant)
+        && publication.source === Track.Source.Microphone
+      if (!teacherTrack && !approvedStudentAudio) return
+      if (teacherTrack) setPresenterIdentity(participant.identity)
       setTracks((current) => [
         ...current.filter((item) => !(item.identity === participant.identity && item.source === publication.source)),
         { identity: participant.identity, source: publication.source, track },
@@ -169,6 +190,9 @@ export function RecordingTemplatePage() {
   const screenShare = presenterTracks.find((item) => item.source === Track.Source.ScreenShare)?.track
   const camera = presenterTracks.find((item) => item.source === Track.Source.Camera)?.track
   const microphone = presenterTracks.find((item) => item.source === Track.Source.Microphone)?.track
+  const approvedStudentMicrophones = tracks.filter((item) =>
+    item.source === Track.Source.Microphone && item.identity !== presenterIdentity,
+  )
 
   return (
     <main className="recording-template-stage" aria-label="Teacher lecture recording">
@@ -187,6 +211,9 @@ export function RecordingTemplatePage() {
             <RecordingVideo track={camera} className="recording-template-teacher-inset" />
           )}
           {microphone && <RecordingAudio track={microphone} />}
+          {approvedStudentMicrophones.map((item) => (
+            <RecordingAudio key={item.identity} track={item.track} />
+          ))}
         </>
       )}
     </main>

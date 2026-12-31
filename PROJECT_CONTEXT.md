@@ -1,6 +1,17 @@
 # Statistics Lover — Project Handoff Context
 
-## Latest handoff update — December 31, 2026: LiveKit MP4 recording workflow
+## Latest handoff update — December 31, 2026: teacher-only video and teacher-approved student audio
+
+This update supersedes older recording notes later in this file where they conflict.
+
+- Live classroom recording target: actual teacher screen-share content as the main 16:9 canvas, with the teacher camera inset; teacher camera fills the canvas when no screen share is active. Request 1920×1080/30fps high-detail screen sharing and 8 Mbps MP4 video encoding. Actual capture sharpness still depends on browser/display capture and network delivery.
+- Student cameras must never be included in the MP4. The teacher microphone is always included. Student microphones are blocked by default and are added to the recording only for the specific student approved by the teacher; the student then explicitly unmutes. The teacher can revoke that student's permission, which mutes an active mic and removes microphone publishing permission.
+- Student UX: raise hand / request to speak. Teacher UX: per-student **Allow microphone** and **Revoke microphone** controls. Server checks teacher assignment/admin authority, active room participation, student identity/role and batch enrollment before changing LiveKit permissions. Student clients cannot edit their trusted role or microphone permission metadata.
+- The recording template subscribes to teacher camera/microphone/screen-share and only those student microphone tracks with trusted server metadata `microphoneAllowed=true`. It never subscribes to student cameras or screen-share audio.
+- These changes are committed on `feature/integrated-live-classroom-attendance` in draft PR #99. GitHub Quality run #1113 passed migration check, TypeScript, unit-test step, ESLint and build. Vercel did not create a Preview for the latest commit because the project reported a build-rate limit. The current per-student audio changes have not yet been deployed to Supabase Development; do not deploy the API lockdown without the matching frontend Preview because it would temporarily prevent student microphones in the existing UI.
+- The latest head remains in draft PR #99, unmerged. Production Supabase and Vercel remain untouched. A fresh multi-participant acceptance test is still required before claiming the custom recording and permission flow works end-to-end.
+
+## Earlier handoff update — December 31, 2026: LiveKit MP4 recording workflow
 
 This update supersedes older recording notes later in this file where they conflict.
 
@@ -10,9 +21,9 @@ This update supersedes older recording notes later in this file where they confl
 - Temporary recording storage: private Cloudflare R2 bucket. LiveKit Egress writes an MP4 object; the signed download URL is issued only to staff authorized for that lecture. The UI and backend both require a saved Google Drive file link for that lecture before the temporary R2 object can be deleted.
 - The Watch recording link field is now available for Live-only lectures that have the integrated classroom. Saving the Google Drive link uses existing protected delivery-source checks. Students still need active batch access, and lecture publication/release and delivery availability checks remain in force. Google Drive file sharing must also allow the intended students to view it.
 - Supabase Development migration `live_classroom_recordings_r2_mp4` applied: adds `file_path` and `temporary_deleted_at`, and allows a file-path recording without an HLS playlist.
-- Supabase Development Edge Functions deployed: `livekit-recording` v2 and `livekit-webhook` v9. Both use Cloudflare R2 S3 credentials server-side. The webhook validates MP4 completion by checking the R2 object.
-- Required Supabase Development Edge Function Secrets (not yet configured): `R2_ENDPOINT`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. R2 S3 region is `auto`. Never paste these keys into chat, Git, browser code or Vercel frontend configuration.
-- R2 bucket/API token and end-to-end MP4 test remain outstanding. Set a short lifecycle expiration (for example, 14 days) as a backup for temporary files staff do not manually delete.
+- Historical initial deployment versions were `livekit-recording` v2 and `livekit-webhook` v9; later Development rollout reached `livekit-recording` v5, `livekit-token` v11 and `livekit-webhook` v10 before this per-student microphone update. The current per-student permission code remains branch-only until Preview validation.
+- Supabase Development Edge Function Secrets `R2_ENDPOINT`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` are configured. R2 S3 region is `auto`. Never paste these keys into chat, Git, browser code or Vercel frontend configuration.
+- The private Development R2 bucket and secrets are configured. End-to-end MP4 and fresh teacher-only template acceptance still need testing. Set a short lifecycle expiration (for example, 14 days) as a backup for temporary files staff do not manually delete.
 - No R2 recording/download/Drive-link student acceptance test has been completed yet. Do not describe the flow as end-to-end verified until it has been tested.
 - Supabase Development migration `allow_live_lecture_recording_links` is also applied. It updates the student-safe delivery RPC so a published Live-only lecture can expose its saved Google Drive Watch link, while preserving enrollment, publication/release and availability-window guards.
 - The previous Supabase HLS bucket/playback code remains as legacy support but is not the target for new classroom recordings. The existing separate lecture-video upload feature remains unchanged.

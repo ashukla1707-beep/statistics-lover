@@ -33,12 +33,24 @@ export function RecordingPlayerPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [duration, setDuration] = useState(0)
-  const [currentTime, setCurrentTime] = useState(0)
+  const [currentTime, setCurrentTime] = useState(() => {
+    if (!resumeKey) return 0
+    try {
+      const saved = Number(localStorage.getItem(resumeKey))
+      return Number.isFinite(saved) && saved > 5 ? saved : 0
+    } catch { return 0 }
+  })
   const [playing, setPlaying] = useState(false)
   const [playbackRate, setPlaybackRate] = useState(1)
   const [qualityOptions, setQualityOptions] = useState<QualityOption[]>([])
   const [qualityIndex, setQualityIndex] = useState(-1)
-  const [resumeAvailable, setResumeAvailable] = useState(false)
+  const [resumeAvailable] = useState(() => {
+    if (!resumeKey) return false
+    try {
+      const saved = Number(localStorage.getItem(resumeKey))
+      return Number.isFinite(saved) && saved > 5
+    } catch { return false }
+  })
   const [showResume, setShowResume] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
 
@@ -175,15 +187,6 @@ export function RecordingPlayerPage() {
     video.addEventListener('play', onPlay)
     video.addEventListener('pause', onPause)
     video.addEventListener('ended', onEnded)
-    if (resumeKey) {
-      try {
-        const saved = Number(localStorage.getItem(resumeKey))
-        if (Number.isFinite(saved) && saved > 5) {
-          setResumeAvailable(true)
-          setCurrentTime(saved)
-        }
-      } catch { /* Storage may be unavailable. */ }
-    }
     return () => {
       video.removeEventListener('timeupdate', onTime)
       video.removeEventListener('durationchange', onDuration)

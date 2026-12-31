@@ -40,6 +40,19 @@ type MediaPermissionOverrides = Record<string, { cameraAllowed?: boolean; microp
 
 function canParticipantPublishSource(participant: Participant, source: Track.Source, overrides: MediaPermissionOverrides = {}) {
   const metadata = getParticipantMetadata(participant)
+  const override = source === Track.Source.Camera
+    ? overrides[participant.identity]?.cameraAllowed
+    : overrides[participant.identity]?.microphoneAllowed
+  if (typeof override === 'boolean') return override
+
+  // These flags are written only by the authenticated server-side permission action.
+  // Prefer them over a possibly stale remote ParticipantPermission snapshot while the
+  // permission-change signal is propagating to every room participant.
+  const metadataPermission = source === Track.Source.Camera
+    ? metadata.cameraAllowed
+    : metadata.microphoneAllowed
+  if (typeof metadataPermission === 'boolean') return metadataPermission
+
   const permissions = participant.permissions
   if (permissions) {
     if (!permissions.canPublish) return false
@@ -49,18 +62,18 @@ function canParticipantPublishSource(participant: Participant, source: Track.Sou
         : source === Track.Source.Microphone
           ? 2
           : -1
-      return permissions.canPublishSources.some((allowedSource) => Number(allowedSource) === sourcePermissionValue)
+      return permissions.canPublishSources.some((allowedSource) => {
+        if (typeof allowedSource === 'number') return allowedSource === sourcePermissionValue
+        const normalizedSource = String(allowedSource).toLowerCase().replace(/-/g, '_')
+        return normalizedSource === source
+          || normalizedSource === (source === Track.Source.Camera ? 'camera' : 'microphone')
+      })
     }
     return metadata.recordingRole === 'teacher'
   }
-  const override = source === Track.Source.Camera
-    ? overrides[participant.identity]?.cameraAllowed
-    : overrides[participant.identity]?.microphoneAllowed
-  if (typeof override === 'boolean') return override
-  return metadata.recordingRole === 'teacher'
-    || (source === Track.Source.Camera ? metadata.cameraAllowed === true : metadata.microphoneAllowed === true)
-}
 
+  return metadata.recordingRole === 'teacher'
+}
 function isCameraAllowed(participant: Participant, overrides: MediaPermissionOverrides = {}) {
   return canParticipantPublishSource(participant, Track.Source.Camera, overrides)
 }
@@ -902,8 +915,7 @@ export function LiveClassroomPage() {
             <div className="live-classroom-audio-sinks" aria-hidden="true">
               {participants.filter((participant) =>
                 participant.identity !== room.localParticipant.identity
-                && (isTeacherParticipant(participant)
-                  || (isStudentParticipant(participant) && isMicrophoneAllowed(participant, mediaPermissionOverrides)))
+                && (isTeacherParticipant(participant) || isStudentParticipant(participant))
               ).map((participant) => (
                 <ParticipantAudio
                   key={participant.identity}

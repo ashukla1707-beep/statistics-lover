@@ -146,7 +146,7 @@ Deno.serve(async (req: Request) => {
         minutesUntilOpen: Math.max(0, Math.ceil((opensAt - now) / 60000)),
       });
     }
-    if (now >= endsAt || session.status === "ended") return json({ ...common, state: "ended" });
+    if (now >= endsAt || session.status === "ended" || session.status === "cancelled") return json({ ...common, state: "ended" });
 
     if (body.issueToken !== true) return json({ ...common, state: "open" });
 

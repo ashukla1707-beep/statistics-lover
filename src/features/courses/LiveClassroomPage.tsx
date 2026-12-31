@@ -654,9 +654,9 @@ export function LiveClassroomPage() {
               </section>
             )}
             {studentView && (
-              <p className="live-classroom-student-view-note">You’re seeing your own camera and the teacher’s live video and shared screen. Other students’ cameras are hidden.</p>
+              <p className="live-classroom-student-view-note">You’re seeing your own tile and the teacher’s live video and shared screen. Other students’ cameras are hidden.</p>
             )}
-            <div className={`live-classroom-grid${featuredScreenShare ? ' has-featured-screen' : ''}`}>
+            <div className={`live-classroom-grid${featuredScreenShare ? ' has-featured-screen' : ''}${studentView ? ' student-focused' : ''}`}>
               {visibleParticipants.map((participant) => (
                 <Fragment key={participant.identity}>
                   {participant.getTrackPublication(Track.Source.ScreenShare)?.track && featuredScreenShare === participant.identity && (

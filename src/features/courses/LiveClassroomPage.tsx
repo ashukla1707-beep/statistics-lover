@@ -331,9 +331,8 @@ export function LiveClassroomPage() {
       nextRoom.on(RoomEvent.TrackSubscribed, (_track, publication, participant) => {
         screenShareSubscriptionRetriesRef.current.delete(publication.trackSid)
         if (participant && isTeacherParticipant(participant)
-          && publication.source === Track.Source.ScreenShare
-          && error === 'Reconnecting to teacher shared screen…') {
-          setError(null)
+          && publication.source === Track.Source.ScreenShare) {
+          setError((current) => current === 'Reconnecting to teacher shared screen…' ? null : current)
         }
         refreshRoomMedia()
       })

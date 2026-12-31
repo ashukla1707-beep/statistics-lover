@@ -576,9 +576,9 @@ export function LiveClassroomPage() {
               </div>
               <div className="live-classroom-session-meta"><span className={`live-classroom-network is-${networkQuality}`}><i /> Connection: {networkQuality === 'excellent' ? 'Excellent' : networkQuality === 'good' ? 'Good' : networkQuality === 'poor' ? 'Weak' : networkQuality === 'lost' ? 'Reconnecting' : 'Checking'}</span><p>Scheduled end: {formatTime(classState?.endsAt)}</p></div>
             </div>
-            {participants.some((participant) => participant.getTrackPublication(Track.Source.ScreenShare)?.track) && (
+            {visibleParticipants.some((participant) => participant.getTrackPublication(Track.Source.ScreenShare)?.track) && (
               <div className="live-classroom-screen-picker" aria-label="Choose classroom view">
-                {participants.filter((participant) => participant.getTrackPublication(Track.Source.ScreenShare)?.track).map((participant) => (
+                {visibleParticipants.filter((participant) => participant.getTrackPublication(Track.Source.ScreenShare)?.track).map((participant) => (
                   <button
                     className={`button button-secondary live-classroom-screen-select${featuredScreenShare === participant.identity ? ' is-selected' : ''}`}
                     type="button"
@@ -589,54 +589,72 @@ export function LiveClassroomPage() {
                     View {participant.name || 'teacher'}’s shared screen
                   </button>
                 ))}
-                <button className="button button-secondary live-classroom-screen-select" type="button" onClick={() => setFeaturedScreenShare(null)} aria-pressed={featuredScreenShare === null}>
+                {!studentView && <button className="button button-secondary live-classroom-screen-select" type="button" onClick={() => setFeaturedScreenShare(null)} aria-pressed={featuredScreenShare === null}>
                   Show everyone
-                </button>
+                </button>}
               </div>
             )}
             {classState?.canManageRecording && participants.some((participant) =>
               participant.identity !== room.localParticipant.identity && isStudentParticipant(participant)
             ) && (
-              <section className="live-classroom-audio-approvals" aria-label="Student microphone approvals">
+              <section className="live-classroom-audio-approvals" aria-label="Student camera and microphone permissions">
                 <div className="live-classroom-audio-approvals-heading">
                   <div>
-                    <h3>Student microphones</h3>
-                    <p>Allow a student to ask a doubt. Only approved student microphones enter the recording.</p>
+                    <h3>Student permissions</h3>
+                    <p>Grant or revoke each student’s camera and microphone separately. Only approved student microphone audio can enter the recording.</p>
                   </div>
                   <span>{participants.filter((participant) =>
                     participant.identity !== room.localParticipant.identity
                     && isStudentParticipant(participant)
-                    && isMicrophoneAllowed(participant)
-                  ).length} speaking permission(s)</span>
+                    && (isCameraAllowed(participant) || isMicrophoneAllowed(participant))
+                  ).length} student(s) with access</span>
                 </div>
                 <div className="live-classroom-audio-approvals-list">
                   {participants.filter((participant) =>
                     participant.identity !== room.localParticipant.identity && isStudentParticipant(participant)
                   ).map((participant) => {
-                    const allowed = isMicrophoneAllowed(participant)
-                    const requested = pendingMicrophoneRequests.includes(participant.identity)
+                    const cameraGranted = isCameraAllowed(participant)
+                    const microphoneGranted = isMicrophoneAllowed(participant)
+                    const cameraRequested = pendingCameraRequests.includes(participant.identity)
+                    const microphoneRequested = pendingMicrophoneRequests.includes(participant.identity)
                     const busyForStudent = microphoneActionIdentity === participant.identity
                     return (
                       <div className="live-classroom-audio-approval" key={participant.identity}>
-                        <div>
+                        <div className="live-classroom-student-access-copy">
                           <strong>{participant.name || 'Student'}</strong>
-                          <span className={requested ? 'is-requested' : allowed ? 'is-approved' : ''}>
-                            {requested ? 'Requested to speak' : allowed ? 'Microphone allowed' : 'Microphone locked'}
+                          <span className={cameraRequested ? 'is-requested' : cameraGranted ? 'is-approved' : ''}>
+                            Camera · {cameraRequested ? 'Requested' : cameraGranted ? 'Allowed' : 'Locked'}
+                          </span>
+                          <span className={microphoneRequested ? 'is-requested' : microphoneGranted ? 'is-approved' : ''}>
+                            Microphone · {microphoneRequested ? 'Requested to speak' : microphoneGranted ? 'Allowed' : 'Locked'}
                           </span>
                         </div>
-                        <button
-                          className="button button-secondary"
-                          type="button"
-                          disabled={microphoneActionIdentity !== null}
-                          onClick={() => void changeStudentMicrophone(participant, !allowed)}
-                        >
-                          {busyForStudent ? 'Updating…' : allowed ? 'Revoke microphone' : 'Allow microphone'}
-                        </button>
+                        <div className="live-classroom-student-access-actions">
+                          <button
+                            className="button button-secondary"
+                            type="button"
+                            disabled={microphoneActionIdentity !== null}
+                            onClick={() => void changeStudentMedia(participant, 'camera', !cameraGranted)}
+                          >
+                            {busyForStudent ? 'Updating…' : cameraGranted ? 'Revoke camera' : 'Allow camera'}
+                          </button>
+                          <button
+                            className="button button-secondary"
+                            type="button"
+                            disabled={microphoneActionIdentity !== null}
+                            onClick={() => void changeStudentMedia(participant, 'microphone', !microphoneGranted)}
+                          >
+                            {busyForStudent ? 'Updating…' : microphoneGranted ? 'Revoke mic' : 'Allow mic'}
+                          </button>
+                        </div>
                       </div>
                     )
                   })}
                 </div>
               </section>
+            )}
+            {studentView && (
+              <p className="live-classroom-student-view-note">You’re seeing your own camera and the teacher’s live video and shared screen. Other students’ cameras are hidden.</p>
             )}
             <div className={`live-classroom-grid${featuredScreenShare ? ' has-featured-screen' : ''}`}>
               {participants.map((participant) => (

@@ -386,23 +386,37 @@ export function LiveClassroomPage() {
     setMicrophoneRequestPending(true)
   }
 
-  async function changeStudentMicrophone(student: Participant, enabled: boolean) {
+  async function requestCamera() {
+    if (!room || cameraAllowed || cameraRequestPending) return
+    const payload = new TextEncoder().encode(JSON.stringify({ type: 'request-camera' }))
+    await room.localParticipant.publishData(payload, {
+      reliable: true,
+      topic: MICROPHONE_CONTROL_TOPIC,
+    })
+    setCameraRequestPending(true)
+  }
+
+  async function changeStudentMedia(student: Participant, mediaType: 'camera' | 'microphone', enabled: boolean) {
     if (!room || !classState?.canManageRecording || !isStudentParticipant(student)) return
     setMicrophoneActionIdentity(student.identity)
     setError(null)
     try {
-      await setLiveClassroomStudentMicrophone(lectureId, student.identity, enabled)
-      setPendingMicrophoneRequests((current) => current.filter((identity) => identity !== student.identity))
+      await setLiveClassroomStudentMedia(lectureId, student.identity, mediaType, enabled)
+      if (mediaType === 'microphone') {
+        setPendingMicrophoneRequests((current) => current.filter((identity) => identity !== student.identity))
+      } else {
+        setPendingCameraRequests((current) => current.filter((identity) => identity !== student.identity))
+      }
       updateParticipants(room)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Student microphone permission could not be updated.')
+      setError(cause instanceof Error ? cause.message : `Student ${mediaType} permission could not be updated.`)
     } finally {
       setMicrophoneActionIdentity(null)
     }
   }
 
   async function toggleCamera() {
-    if (!room) return
+    if (!room || !cameraAllowed) return
     const next = !cameraEnabled
     await room.localParticipant.setCameraEnabled(next)
     setCameraEnabled(next)

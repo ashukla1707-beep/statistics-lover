@@ -44,7 +44,12 @@ function canParticipantPublishSource(participant: Participant, source: Track.Sou
   if (permissions) {
     if (!permissions.canPublish) return false
     if (permissions.canPublishSources.length > 0) {
-      return permissions.canPublishSources.includes(source)
+      const sourcePermissionValue = source === Track.Source.Camera
+        ? 1
+        : source === Track.Source.Microphone
+          ? 2
+          : -1
+      return permissions.canPublishSources.some((allowedSource) => Number(allowedSource) === sourcePermissionValue)
     }
     return metadata.recordingRole === 'teacher'
   }

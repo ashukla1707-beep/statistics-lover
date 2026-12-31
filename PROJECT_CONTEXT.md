@@ -3115,3 +3115,19 @@ User requested a premium meeting-style UI before resuming Live Classroom accepta
 - PR #99 stays open, draft and unmerged. Do not change Production or merge without explicit owner approval.
 - The branch changes have not yet completed GitHub Quality or a fresh custom-template Egress acceptance test. Existing old-layout MP4 rows only prove the previous MP4/R2 flow.
 - LiveKit documents custom RoomComposite templates as the supported way to filter tracks/participants and gives a 1080p/30, 4500 kbps preset as standard. Our current branch uses custom 8 Mbps/30 encoding with 1080p output; actual perceived quality still depends on source capture and network. See LiveKit custom-template and Egress encoding docs.
+
+
+## 2026-12-31 — focused student classroom view and teacher media controls
+
+Owner requested these UI changes before the next real classroom test. They are implemented on PR #99 feature branch only:
+
+- Student view renders the student's own camera tile plus teacher camera and teacher shared screen; other students' camera tiles are hidden from the student layout. Teacher view continues to show room participants.
+- Student camera and microphone publishing are denied by default in the signed LiveKit token. Teacher/admin can grant or revoke camera and microphone independently for each connected, enrolled student. Student-side request controls send camera/microphone requests to the teacher. Approved student microphone audio remains eligible for the teacher-focused recording; student cameras remain excluded from recording.
+- Revoke action mutes an already-published camera or microphone track and removes that source from the student's server-side LiveKit permission.
+- Full-screen action is available in the meeting controls to students and staff.
+- Teacher/admin gets a separate confirmed End class action. The server authorizes the assigned teacher/admin, stops active Egress, ends or cancels the session, deletes the LiveKit room to disconnect participants and prevent further joins. The existing scheduled finalizer completes attendance using the actual end time; attendance is not calculated client-side.
+- New actions on the existing livekit-recording Edge Function: setStudentMedia and endSession. The former setStudentMicrophone action remains backward compatible.
+- UI, server functions and docs are committed to feature/integrated-live-classroom-attendance. Head at the time of the first completed quality run: 53e27f4a67252a3335841a6a241eb79144fb0fb3; additional documentation commits followed.
+- GitHub Quality run #1128 for that implementation head completed successfully: migration version check, TypeScript, unit tests, ESLint and build all passed.
+- Changes have not been deployed to Supabase Development and no matching Vercel Preview has been verified. Do not deploy the new student camera lock before the matching Preview is available. Deploy livekit-token and livekit-recording together with that Preview, then run a fresh Development class with one teacher and multiple students.
+- PR #99 remains draft and unmerged. Production is untouched.

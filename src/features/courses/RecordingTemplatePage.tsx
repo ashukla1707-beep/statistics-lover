@@ -96,14 +96,15 @@ export function RecordingTemplatePage() {
     const room = new Room({ adaptiveStream: false, dynacast: false })
     let active = true
     let recordingSignalled = false
-    const startFallback = window.setTimeout(signalRecordingReady, 8000)
 
     const signalRecordingReady = () => {
       if (recordingSignalled || !active) return
       recordingSignalled = true
-      if (startFallback !== undefined) window.clearTimeout(startFallback)
+      window.clearTimeout(startFallback)
       console.log('START_RECORDING')
     }
+
+    const startFallback = window.setTimeout(signalRecordingReady, 8000)
 
     const removeParticipantTracks = (identity: string) => {
       setTracks((current) => current.filter((item) => item.identity !== identity))

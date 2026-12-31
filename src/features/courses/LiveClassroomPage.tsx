@@ -5,7 +5,6 @@ import {
   Room,
   RoomEvent,
   Track,
-  type Participant as LiveKitParticipant,
 } from 'livekit-client'
 import { BackLink } from '../../components/ui/BackLink'
 import { getLiveClassroomState, type LiveClassroomState } from './liveClassroomService'
@@ -19,7 +18,7 @@ import '../../styles/live-classroom.css'
 
 const MICROPHONE_CONTROL_TOPIC = 'statistics-lover-microphone-control'
 
-function getParticipantMetadata(participant: LiveKitParticipant): Record<string, unknown> {
+function getParticipantMetadata(participant: Participant): Record<string, unknown> {
   try {
     return JSON.parse(participant.metadata || '{}') as Record<string, unknown>
   } catch {
@@ -247,7 +246,7 @@ export function LiveClassroomPage() {
       setRoom(nextRoom)
       updateParticipants(nextRoom)
       setMicrophoneAllowed(localMicrophoneAllowed)
-      setMicrophoneEnabled(access.canManageRecording)
+      setMicrophoneEnabled(access.canManageRecording === true)
       setMicrophoneRequestPending(false)
       setPendingMicrophoneRequests([])
       setCameraEnabled(true)
@@ -342,7 +341,7 @@ export function LiveClassroomPage() {
     setMicrophoneRequestPending(true)
   }
 
-  async function changeStudentMicrophone(student: LiveKitParticipant, enabled: boolean) {
+  async function changeStudentMicrophone(student: Participant, enabled: boolean) {
     if (!room || !classState?.canManageRecording || !isStudentParticipant(student)) return
     setMicrophoneActionIdentity(student.identity)
     setError(null)

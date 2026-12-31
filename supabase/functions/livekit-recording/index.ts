@@ -583,7 +583,7 @@ Deno.serve(async (req: Request) => {
           try {
             const egress = await listRoomEgress(serverUrl, livekitApiKey, livekitApiSecret, session.room_name, activeRecording.egress_id);
             if (egress?.normalizedStatus === "EGRESS_ACTIVE") {
-              const stopped = await requestEgressStop(serverUrl, livekitApiKey, livekitApiSecret, activeRecording.egress_id);
+              await requestEgressStop(serverUrl, livekitApiKey, livekitApiSecret, activeRecording.egress_id);
               await admin.from("live_classroom_recordings")
                 .update({
                   provider_status: "EGRESS_STOP_REQUESTED",

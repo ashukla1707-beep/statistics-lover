@@ -215,19 +215,29 @@ export function LiveClassroomPage() {
       nextRoom.on(RoomEvent.ParticipantMetadataChanged, (_previousMetadata, participant) => {
         updateParticipants(nextRoom)
         if (participant.identity === nextRoom.localParticipant.identity) {
-          const allowed = isMicrophoneAllowed(participant)
-          setMicrophoneAllowed(allowed)
+          const micAllowed = isMicrophoneAllowed(participant)
+          const camAllowed = isCameraAllowed(participant)
+          setMicrophoneAllowed(micAllowed)
+          setCameraAllowed(camAllowed)
           setMicrophoneRequestPending(false)
-          if (!allowed) {
-            void nextRoom.localParticipant.setMicrophoneEnabled(false)
-              .then(() => setMicrophoneEnabled(false))
-              .catch(() => setMicrophoneEnabled(false))
+          setCameraRequestPending(false)
+          const disableRevokedMedia = async () => {
+            if (!micAllowed) {
+              await nextRoom.localParticipant.setMicrophoneEnabled(false).catch(() => undefined)
+              setMicrophoneEnabled(false)
+            }
+            if (!camAllowed) {
+              await nextRoom.localParticipant.setCameraEnabled(false).catch(() => undefined)
+              setCameraEnabled(false)
+            }
           }
+          void disableRevokedMedia()
         }
       })
       nextRoom.on(RoomEvent.ParticipantPermissionsChanged, (_previousPermissions, participant) => {
         if (participant.identity === nextRoom.localParticipant.identity) {
           setMicrophoneAllowed(isMicrophoneAllowed(participant))
+          setCameraAllowed(isCameraAllowed(participant))
         }
         updateParticipants(nextRoom)
       })
@@ -241,6 +251,12 @@ export function LiveClassroomPage() {
               : [...current, sender.identity])
           } else if (message.type === 'cancel-microphone-request') {
             setPendingMicrophoneRequests((current) => current.filter((identity) => identity !== sender.identity))
+          } else if (message.type === 'request-camera') {
+            setPendingCameraRequests((current) => current.includes(sender.identity)
+              ? current
+              : [...current, sender.identity])
+          } else if (message.type === 'cancel-camera-request') {
+            setPendingCameraRequests((current) => current.filter((identity) => identity !== sender.identity))
           }
         } catch {
           // Ignore malformed classroom control packets.
@@ -259,19 +275,26 @@ export function LiveClassroomPage() {
       })
 
       await nextRoom.connect(access.serverUrl, access.participantToken)
-      const localMicrophoneAllowed = access.canManageRecording
+      const localMicrophoneAllowed = access.canManageRecording === true
         || isMicrophoneAllowed(nextRoom.localParticipant)
+      const localCameraAllowed = access.canManageRecording === true
+        || isCameraAllowed(nextRoom.localParticipant)
       if (access.canManageRecording) {
         await nextRoom.localParticipant.setMicrophoneEnabled(true)
       }
-      await nextRoom.localParticipant.setCameraEnabled(true)
+      if (localCameraAllowed) {
+        await nextRoom.localParticipant.setCameraEnabled(true)
+      }
       setRoom(nextRoom)
       updateParticipants(nextRoom)
       setMicrophoneAllowed(localMicrophoneAllowed)
       setMicrophoneEnabled(access.canManageRecording === true)
       setMicrophoneRequestPending(false)
       setPendingMicrophoneRequests([])
-      setCameraEnabled(true)
+      setCameraAllowed(localCameraAllowed)
+      setCameraEnabled(localCameraAllowed)
+      setCameraRequestPending(false)
+      setPendingCameraRequests([])
       setScreenShareEnabled(false)
       setFeaturedScreenShare(null)
 

@@ -151,6 +151,7 @@ Deno.serve(async (req: Request) => {
       action?: unknown;
       lectureId?: unknown;
       recordingId?: unknown;
+      templateBaseUrl?: unknown;
     } | null;
     if (!body || !["start", "stop", "publish", "unpublish", "download", "deleteTemporary"].includes(String(body.action))) {
       return json({ error: "A valid recording action is required." }, 400);
@@ -163,6 +164,32 @@ Deno.serve(async (req: Request) => {
     if (body.action === "start") {
       if (typeof body.lectureId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.lectureId)) {
         return json({ error: "A valid lectureId is required." }, 400);
+      }
+
+      const requestOrigin = req.headers.get("origin") ?? "";
+      let templateUrl: URL;
+      try {
+        templateUrl = new URL(typeof body.templateBaseUrl === "string" ? body.templateBaseUrl : "");
+      } catch {
+        return json({ error: "The lecture recording template URL is invalid." }, 400);
+      }
+      let originUrl: URL;
+      try {
+        originUrl = new URL(requestOrigin);
+      } catch {
+        return json({ error: "The recording must be started from the Statistics Lover Preview or app." }, 400);
+      }
+      const isStatisticsLoverDeployment = originUrl.hostname === "statistics-lover.vercel.app"
+        || /^statistics-lover-[a-z0-9-]+-statistics-lover\\.vercel\\.app$/i.test(originUrl.hostname);
+      if (
+        originUrl.protocol !== "https:"
+        || !isStatisticsLoverDeployment
+        || templateUrl.origin !== originUrl.origin
+        || templateUrl.pathname !== "/recording-template"
+        || templateUrl.search
+        || templateUrl.hash
+      ) {
+        return json({ error: "The recording template must be served by this Statistics Lover deployment." }, 400);
       }
 
       const { data: session, error: sessionError } = await admin
@@ -263,7 +290,16 @@ Deno.serve(async (req: Request) => {
         },
         body: JSON.stringify({
           room_name: session.room_name,
-          template: { layout: "grid" },
+          template: { layout: "teacher-lecture", custom_base_url: templateUrl.toString() },
+          advanced: {
+            width: 1920,
+            height: 1080,
+            framerate: 30,
+            video_bitrate: 8000,
+            audio_bitrate: 192,
+            audio_frequency: 48000,
+            key_frame_interval: 2,
+          },
           outputs: [{
             file: {
               file_type: "MP4",

@@ -78,7 +78,9 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
         if(!batch){setLoading(false);return}
         setBatchId(batch.id)
         const subjectRows=await listManagedSubjects(batch.id);if(!active)return;setSubjects(subjectRows)
-        const subject=saved.subjectId?subjectRows.find(x=>x.id===saved.subjectId)??subjectRows[0]:null
+        const subject=saved.subjectId!==undefined
+          ?(saved.subjectId?subjectRows.find(x=>x.id===saved.subjectId)??subjectRows[0]??null:null)
+          :subjectRows[0]??null
         if(!subject){setSubjectId('');setModuleId('');setLectureId('');setModules([]);setLectures([]);setQuestions(await listManagedQuestions());if(active)setLoading(false);return}
         setSubjectId(subject.id)
         const [moduleRows,questionRows]=await Promise.all([listManagedModules(subject.id),listManagedQuestions(subject.id)])

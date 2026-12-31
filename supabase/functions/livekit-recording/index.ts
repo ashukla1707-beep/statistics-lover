@@ -22,7 +22,11 @@ function base64Url(value: Uint8Array) {
   return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
-async function signServerToken(apiKey: string, apiSecret: string) {
+async function signServerToken(
+  apiKey: string,
+  apiSecret: string,
+  videoGrants: Record<string, unknown> = { roomRecord: true },
+) {
   const now = Math.floor(Date.now() / 1000);
   const header = base64Url(encoder.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
   const claims = {
@@ -30,7 +34,7 @@ async function signServerToken(apiKey: string, apiSecret: string) {
     sub: "statistics-lover-recording-service",
     nbf: now - 5,
     exp: now + 5 * 60,
-    video: { roomRecord: true },
+    video: videoGrants,
   };
   const payload = base64Url(encoder.encode(JSON.stringify(claims)));
   const input = `${header}.${payload}`;
@@ -153,7 +157,7 @@ Deno.serve(async (req: Request) => {
       recordingId?: unknown;
       templateBaseUrl?: unknown;
     } | null;
-    if (!body || !["start", "stop", "publish", "unpublish", "download", "deleteTemporary"].includes(String(body.action))) {
+    if (!body || !["start", "stop", "publish", "unpublish", "download", "deleteTemporary", "setStudentMicrophone"].includes(String(body.action))) {
       return json({ error: "A valid recording action is required." }, 400);
     }
 
@@ -393,6 +397,138 @@ Deno.serve(async (req: Request) => {
         recordingId: activeRecording.id,
         egressId: activeRecording.egress_id,
         message: "Recording is stopping. The private HLS upload will be verified before it can be published.",
+      });
+    }
+
+    if (body.action === "setStudentMicrophone") {
+      if (
+        typeof body.lectureId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.lectureId)
+        || typeof body.studentId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.studentId)
+        || typeof body.enabled !== "boolean"
+      ) {
+        return json({ error: "A valid lecture, student and microphone permission are required." }, 400);
+      }
+
+      const { data: session, error: sessionError } = await admin
+        .from("live_classroom_sessions")
+        .select("id,lecture_id,room_name,scheduled_at,ends_at,status")
+        .eq("lecture_id", body.lectureId)
+        .maybeSingle();
+      if (sessionError) throw sessionError;
+      if (!session || session.status === "cancelled" || session.status === "ended") {
+        return json({ error: "This classroom session is no longer active." }, 409);
+      }
+      if (Date.now() >= Date.parse(session.ends_at)) {
+        return json({ error: "The scheduled lecture has ended." }, 409);
+      }
+
+      const { moduleRow, subject } = await loadLectureScope(admin, session.lecture_id);
+      const allowed = await canManageLecture(admin, user.id, subject.batch_id, moduleRow.subject_id, session.scheduled_at);
+      if (!allowed) return json({ error: "Only the assigned teacher or an administrator can manage student microphones." }, 403);
+
+      const { data: enrollments, error: enrollmentError } = await admin
+        .from("enrollments")
+        .select("id,status,access_starts_at,access_ends_at")
+        .eq("student_id", body.studentId)
+        .eq("batch_id", subject.batch_id)
+        .in("status", ["active", "completed"]);
+      if (enrollmentError) throw enrollmentError;
+      const scheduledAt = Date.parse(session.scheduled_at);
+      const enrolled = (enrollments ?? []).some((item) =>
+        (!item.access_starts_at || Date.parse(item.access_starts_at) <= scheduledAt)
+        && (!item.access_ends_at || Date.parse(item.access_ends_at) > scheduledAt)
+      );
+      if (!enrolled) return json({ error: "This participant is not enrolled in the lecture batch." }, 403);
+
+      const livekitUrl = Deno.env.get("LIVEKIT_URL")?.trim();
+      const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY")?.trim();
+      const livekitApiSecret = Deno.env.get("LIVEKIT_API_SECRET")?.trim();
+      if (!livekitUrl || !livekitApiKey || !livekitApiSecret) {
+        return json({ error: "LiveKit is not configured for microphone permissions." }, 503);
+      }
+
+      const serverUrl = livekitUrl.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:").replace(/\/$/, "");
+      const adminToken = await signServerToken(livekitApiKey, livekitApiSecret, {
+        roomAdmin: true,
+        room: session.room_name,
+      });
+      const roomHeaders = {
+        Authorization: `Bearer ${adminToken}`,
+        "Content-Type": "application/json",
+      };
+
+      const participantResponse = await fetch(`${serverUrl}/twirp/livekit.RoomService/GetParticipant`, {
+        method: "POST",
+        headers: roomHeaders,
+        body: JSON.stringify({ room: session.room_name, identity: body.studentId }),
+      });
+      const participantInfo = await participantResponse.json().catch(() => null) as {
+        metadata?: string;
+        tracks?: Array<{ sid?: string; source?: string }>;
+      } | null;
+      if (!participantResponse.ok || !participantInfo) {
+        return json({ error: "The student must be connected to this live classroom before microphone access can be changed." }, 409);
+      }
+
+      let participantMetadata: Record<string, unknown>;
+      try {
+        participantMetadata = JSON.parse(participantInfo.metadata || "{}") as Record<string, unknown>;
+      } catch {
+        return json({ error: "The participant role could not be verified." }, 403);
+      }
+      if (participantMetadata.recordingRole !== "student") {
+        return json({ error: "Microphone permissions can only be changed for enrolled students." }, 403);
+      }
+
+      // Mute any already-published microphone before revoking its source permission.
+      // This prevents an existing audio track from continuing to reach the class.
+      if (body.enabled === false) {
+        const microphoneTracks = (participantInfo.tracks ?? []).filter((track) =>
+          track.source === "MICROPHONE" && typeof track.sid === "string" && track.sid.length > 0
+        );
+        for (const track of microphoneTracks) {
+          const muteResponse = await fetch(`${serverUrl}/twirp/livekit.RoomService/MutePublishedTrack`, {
+            method: "POST",
+            headers: roomHeaders,
+            body: JSON.stringify({
+              room: session.room_name,
+              identity: body.studentId,
+              track_sid: track.sid,
+              muted: true,
+            }),
+          });
+          if (!muteResponse.ok) {
+            const muteData = await muteResponse.json().catch(() => null) as { msg?: string; error?: string } | null;
+            throw new Error(muteData?.msg || muteData?.error || "Could not mute the student's microphone.");
+          }
+        }
+      }
+
+      participantMetadata.microphoneAllowed = body.enabled;
+      const updateResponse = await fetch(`${serverUrl}/twirp/livekit.RoomService/UpdateParticipant`, {
+        method: "POST",
+        headers: roomHeaders,
+        body: JSON.stringify({
+          room: session.room_name,
+          identity: body.studentId,
+          metadata: JSON.stringify(participantMetadata),
+          permission: {
+            can_publish_sources: body.enabled ? ["CAMERA", "MICROPHONE"] : ["CAMERA"],
+          },
+        }),
+      });
+      const updateData = await updateResponse.json().catch(() => null) as { msg?: string; error?: string } | null;
+      if (!updateResponse.ok) {
+        throw new Error(updateData?.msg || updateData?.error || "LiveKit could not update the student's microphone permission.");
+      }
+
+      return json({
+        state: "ready",
+        studentIdentity: body.studentId,
+        microphoneAllowed: body.enabled,
+        message: body.enabled
+          ? "The student may now turn on their microphone."
+          : "The student's microphone has been disabled.",
       });
     }
 

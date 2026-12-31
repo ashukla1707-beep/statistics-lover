@@ -179,6 +179,7 @@ export function RecordingTemplatePage() {
       .catch((cause: unknown) => {
         const message = cause instanceof Error ? cause.message : 'The recording layout could not connect to the classroom.'
         console.error('recording-template room connection failed', message)
+        window.clearTimeout(startFallback)
         if (active) setError(message)
       })
 

@@ -3211,3 +3211,74 @@ Owner requested these UI changes before the next real classroom test. They are i
 - GitHub Quality run #1172 (run ID `53009417953`) completed successfully: migration-version check, TypeScript, SVG unit tests, ESLint and production build all passed.
 - Vercel has not produced a Preview for commit `d8898f0a3c7869f90f51661839aae7813923cd94`; the status check reports the deployment-rate-limit/upgrade gate. Do not reuse an older Preview URL to test these commits. No fresh end-to-end mobile classroom test has been performed with this code yet.
 - These changes remain in PR #99, which is still draft and unmerged. Development backend functions remain as previously deployed; no Production code, configuration, database or deployment was changed.
+## 2027-01-01 — Recording reliability investigation and follow-up (handoff-critical)
+
+This is the latest active task. A new chat should read this section before making changes and continue from the exact branch/commit below.
+
+### Scope and diagnosis
+- Owner asked to fix recording. Investigated the Development recording lifecycle across src/features/courses/RecordingTemplatePage.tsx, supabase/functions/livekit-token/index.ts, supabase/functions/livekit-recording/index.ts, and livekit-webhook.
+- The failed Development test session was observed ending in LiveKit Egress status EGRESS_ABORTED. Its scheduled lecture had two room-start/finish cycles, and LiveKit room lifecycle was a credible failure contributor.
+- The token function did not explicitly create/configure the LiveKit room. LiveKit's default empty-room/departure timeout is 20 seconds; Egress does not itself keep an otherwise-empty room alive. The room could therefore close between participants or during recording/template lifecycle.
+- The custom recording page previously waited for a teacher track subscription or delayed fallback before logging START_RECORDING. This could delay Egress readiness if no eligible teacher track was subscribed promptly. A custom LiveKit template must signal readiness/start using the expected START_RECORDING log marker.
+- These are code-level mitigations based on the observed aborted Egress and lifecycle behaviour. A successful end-to-end MP4 has NOT yet been demonstrated after these changes. Do not describe recording as fully resolved until a new live test verifies it.
+
+### Changes committed
+Branch: feature/integrated-live-classroom-attendance
+PR: #99, target develop, remains OPEN, DRAFT, UNMERGED.
+Latest branch head at handoff: cc9536f8a6a25b856e7571c057b766c21d2acc9e.
+
+1. supabase/functions/livekit-token/index.ts
+   - Added ensureClassroomRoom(...), using the existing LiveKit API key/secret to call LiveKit RoomService CreateRoom.
+   - Explicitly sets empty_timeout and departure_timeout to the remaining scheduled lecture duration plus 300 seconds, with a 300-second minimum.
+   - Handles an already-existing room (HTTP 409 / already-exists) as non-fatal; other failures abort token issuance with a clear error.
+   - Invoked before generating/returning the participant token.
+   - Intended to keep the room available across short participant disconnect/reconnect gaps and the recording window.
+
+2. src/features/courses/RecordingTemplatePage.tsx
+   - Sends START_RECORDING immediately after the recording template successfully connects and reconciles subscriptions; the waiting-for-teacher layout is itself recordable.
+   - Adds an 8-second readiness fallback for a slow room connection.
+   - Cancels the fallback if the connection fails, and surfaces the connection error rather than falsely signalling readiness.
+   - Keeps track subscription handling so eligible teacher tracks and approved student microphone tracks can be added when available.
+   - Watchdog declaration order and lint were corrected in follow-up commits; latest file at branch head is authoritative.
+
+### Commits and CI
+- 526343d6ec14ef9a4f520f3b41f96735825f8f2e — fix: keep live classrooms alive through recording sessions (room retention + first template readiness change).
+- d870d228366b333571da03962016b12fe622c014 — initial recording-template watchdog lint correction; Quality run #1185 failed.
+- 4e3e4e486c7160598c79fb1c2e2796430919916c — follow-up lint correction; Quality run #1186 failed (the next declaration-order correction superseded it).
+- ded9f931076042fedc09fd13aac1e2fbcda13393 — initialize watchdog after readiness callback; Quality run #1187 was still running when superseded.
+- cc9536f8a6a25b856e7571c057b766c21d2acc9e — cancel watchdog on connection failure; latest branch head.
+- GitHub Quality run #1188 (run ID 53024675648) for latest head cc9536f... completed SUCCESS. Confirmed steps: migration-version check, TypeScript, SVG unit tests (33 tests), ESLint, production build.
+
+### Supabase Development state
+Project ID: wjsudutyvsssfhrdqvbr.
+- livekit-token v14 — ACTIVE; deployed after adding room retention.
+- livekit-recording v10 — ACTIVE.
+- livekit-webhook v10 — ACTIVE.
+- Only Development was changed. Do not deploy to Production without explicit owner approval.
+- Existing R2 private bucket/secrets and MP4 storage configuration are described earlier in this file and in docs/INTEGRATED_LIVE_CLASSROOM.md; do not expose secrets or change bucket policy casually.
+
+### Vercel Preview blocker — important
+- Existing available Preview https://statistics-lover-hvpgse0gt-statistics-lover.vercel.app is READY for commit 526343d6ec14ef9a4f520f3b41f96735825f8f2e. It contains the room-retention change but DOES NOT include the latest RecordingTemplatePage.tsx changes from cc9536f.... Do not use it as a complete test of the latest recording fix.
+- Attempt to create a fresh Preview for cc9536f... was rejected by Vercel with HTTP 402 api-deployments-free-per-day: more than 100 deployments in 24 hours; retry after 86400 seconds / capacity reset. Do not repeatedly retry or alter billing/team settings. Owner may need to wait for quota reset or resolve Vercel plan/quota. No Production deployment was attempted.
+- Once Vercel quota allows, create a Preview for exact commit cc9536f8a6a25b856e7571c057b766c21d2acc9e (or later latest branch head), verify READY and exact SHA before sharing URL.
+
+### Exact next actions
+1. Re-read latest branch files and PR #99 before editing; current head may have advanced.
+2. When Vercel Preview capacity is restored, deploy/verify the latest branch head (at handoff cc9536f...) and share only the exact READY Preview URL with matching SHA.
+3. Run a fresh Development test lecture/session with teacher and student on separate devices/browser contexts. Avoid reusing the old aborted session.
+4. Verify:
+   - Recording Egress starts once (not duplicate start attempts) and webhook receives egress_started.
+   - Teacher camera + teacher screen-share are captured as intended; student camera remains excluded.
+   - Student microphone is absent until teacher approval and student explicitly unmutes; approved audio is captured; revoke stops it.
+   - Short participant disconnect/rejoin does not abort or prematurely end the room/recording.
+   - At scheduled end or teacher End class, Egress stops cleanly and webhook receives egress_ended.
+   - R2 HeadObject confirms a non-empty MP4; recording row transitions to ready; download/playback succeeds.
+   - No duplicate Egress jobs, stale recording rows, or EGRESS_ABORTED status.
+5. If it still fails, inspect Supabase Development Edge Function logs and LiveKit Egress events for the exact new session and correlate egress_started, egress_updated, egress_ended, room events, and R2 upload result. Do not guess from the previous session.
+6. Update both PROJECT_CONTEXT.md and docs/INTEGRATED_LIVE_CLASSROOM.md after acceptance. Keep PR #99 draft/unmerged and Production untouched unless owner explicitly says otherwise.
+
+### Handoff boundary
+- Recording code changes are committed; CI passed; Development token function v14 is active.
+- Fresh Preview for latest code is blocked by Vercel API deployment quota.
+- Fresh end-to-end recording acceptance is pending. This is the next task, not a completed feature.
+- Separate Live Classroom audio permission/playback acceptance described above also remains pending where noted in earlier sections.

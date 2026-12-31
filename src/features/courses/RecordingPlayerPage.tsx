@@ -27,7 +27,7 @@ function getQualityLabel(level: Level) {
 export function RecordingPlayerPage() {
   const { recordingId = '' } = useParams()
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const stageRef = useRef<HTMLElement | null>(null)
+  const stageRef = useRef<HTMLDivElement | null>(null)
   const hlsRef = useRef<Hls | null>(null)
   const resumeKey = recordingId ? `sl-recording-position:${recordingId}` : ''
   const [loading, setLoading] = useState(true)

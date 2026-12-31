@@ -67,6 +67,7 @@ export function LiveClassroomPage() {
   const [featuredScreenShare, setFeaturedScreenShare] = useState<string | null>(null)
   const [recordingStatus, setRecordingStatus] = useState<RecordingRunState | null>(null)
   const [recordingMessage, setRecordingMessage] = useState<string | null>(null)
+  const [networkQuality, setNetworkQuality] = useState('unknown')
   const [error, setError] = useState<string | null>(null)
   const roomRef = useRef<Room | null>(null)
   const recordingStartTimerRef = useRef<number | null>(null)
@@ -122,6 +123,7 @@ export function LiveClassroomPage() {
 
   const updateParticipants = useCallback((activeRoom: Room) => {
     setParticipants([activeRoom.localParticipant, ...activeRoom.remoteParticipants.values()])
+    setNetworkQuality(String(activeRoom.localParticipant.connectionQuality || 'unknown').toLowerCase())
     setScreenShareEnabled(Boolean(activeRoom.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.track))
     const activeShare = [activeRoom.localParticipant, ...activeRoom.remoteParticipants.values()]
       .find((participant) => participant.getTrackPublication(Track.Source.ScreenShare)?.track)
@@ -155,10 +157,12 @@ export function LiveClassroomPage() {
       nextRoom.on(RoomEvent.TrackPublished, () => updateParticipants(nextRoom))
       nextRoom.on(RoomEvent.TrackMuted, () => updateParticipants(nextRoom))
       nextRoom.on(RoomEvent.TrackUnmuted, () => updateParticipants(nextRoom))
+      nextRoom.on(RoomEvent.ConnectionQualityChanged, () => updateParticipants(nextRoom))
       nextRoom.on(RoomEvent.Disconnected, () => {
         setRoom(null)
         roomRef.current = null
         setParticipants([])
+        setNetworkQuality('unknown')
         if (recordingStartTimerRef.current !== null) window.clearTimeout(recordingStartTimerRef.current)
         recordingStartTimerRef.current = null
         setScreenShareEnabled(false)
@@ -278,6 +282,7 @@ export function LiveClassroomPage() {
     roomRef.current = null
     setRoom(null)
     setParticipants([])
+    setNetworkQuality('unknown')
     setScreenShareEnabled(false)
     setFeaturedScreenShare(null)
   }
@@ -355,7 +360,7 @@ export function LiveClassroomPage() {
                     : recordingMessage || (recordingStatus || classState?.recordingState)}
                 </p>}
               </div>
-              <p>Scheduled end: {formatTime(classState?.endsAt)}</p>
+              <div className="live-classroom-session-meta"><span className={`live-classroom-network is-${networkQuality}`}><i /> Connection: {networkQuality === 'excellent' ? 'Excellent' : networkQuality === 'good' ? 'Good' : networkQuality === 'poor' ? 'Weak' : networkQuality === 'lost' ? 'Reconnecting' : 'Checking'}</span><p>Scheduled end: {formatTime(classState?.endsAt)}</p></div>
             </div>
             {participants.some((participant) => participant.getTrackPublication(Track.Source.ScreenShare)?.track) && (
               <div className="live-classroom-screen-picker" aria-label="Choose classroom view">

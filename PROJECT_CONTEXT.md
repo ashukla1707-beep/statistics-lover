@@ -1,5 +1,16 @@
 # Statistics Lover — Project Handoff Context
 
+## Latest handoff update — December 31, 2026: student classroom UI polish
+
+- Student meeting view no longer renders the recording-privacy banner or the explanatory note about hidden peer cameras. Recording-state disclosure remains visible only to authorized teachers/admins.
+- The teacher's shared-screen tile now supports double-click/double-tap and a dedicated **Expand screen** control. Student immersive mode displays only the shared screen, using the screen's full available viewport with `object-fit: contain`; students can exit with **Exit screen view** or Escape. Browser Fullscreen API is attempted when supported; the CSS viewport overlay remains the fallback.
+- UI changes are in `src/features/courses/LiveClassroomPage.tsx` and `src/styles/live-classroom.css`, documented in `docs/INTEGRATED_LIVE_CLASSROOM.md`, on the existing draft PR #99 feature branch.
+- GitHub Quality run #1147 passed migration checks, TypeScript, unit tests, ESLint and production build for the student UI update.
+- The matching Vercel Preview has not been created for the latest UI commit because the Vercel project reported its daily deployment rate limit. Do not use an older Preview to validate the new UI. Preview/visual acceptance remains pending.
+- Development Supabase `livekit-recording` is v7; its action allow-list now accepts both `endSession` and `setStudentMedia`. `livekit-token` remains v12 and `livekit-webhook` v10. Production is unchanged.
+- PR #99 remains open, draft and unmerged. Next acceptance after a matching Preview is available: check that students see neither internal notice, then test screen expand/double-tap, screen-only view, exit control and Escape on mobile and desktop. Do not create another class until the UI is accepted.
+
+
 ## Latest handoff update — December 31, 2026: teacher-only video and teacher-approved student audio
 
 This update supersedes older recording notes later in this file where they conflict.

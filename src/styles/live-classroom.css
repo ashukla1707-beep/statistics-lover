@@ -166,3 +166,5 @@
   .live-classroom-screen-expand{top:.55rem;right:.55rem;min-height:40px;padding:.5rem .65rem}
   .live-classroom-screen-immersive{height:100vh;height:100dvh}
 }
+
+.live-classroom-call.is-screen-immersive{position:static;overflow:visible;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none}

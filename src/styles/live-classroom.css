@@ -175,3 +175,7 @@
 .live-classroom-grant-all:disabled{opacity:.55;cursor:not-allowed}
 .live-classroom-permission-notice{margin:0;color:#80e2c2;font-size:.74rem;line-height:1.45}
 @media(max-width:760px){.live-classroom-audio-approvals-heading{align-items:stretch}.live-classroom-grant-all{width:100%}}
+
+.live-classroom-enable-audio{border:1px solid rgba(82,211,181,.55)!important;background:rgba(43,157,143,.22)!important;color:#b2f3e7!important;box-shadow:0 0 0 1px rgba(82,211,181,.12) inset}
+.live-classroom-enable-audio:hover{background:rgba(43,157,143,.34)!important}
+.live-classroom-remote-audio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}

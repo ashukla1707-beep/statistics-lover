@@ -657,7 +657,7 @@ export function LiveClassroomPage() {
               <p className="live-classroom-student-view-note">You’re seeing your own camera and the teacher’s live video and shared screen. Other students’ cameras are hidden.</p>
             )}
             <div className={`live-classroom-grid${featuredScreenShare ? ' has-featured-screen' : ''}`}>
-              {participants.map((participant) => (
+              {visibleParticipants.map((participant) => (
                 <Fragment key={participant.identity}>
                   {participant.getTrackPublication(Track.Source.ScreenShare)?.track && featuredScreenShare === participant.identity && (
                     <div className="live-classroom-featured-screen">
@@ -693,15 +693,35 @@ export function LiveClassroomPage() {
                     setError(cause instanceof Error ? cause.message : 'Your speaking request could not be sent.')
                   )}
                 >
-                  {microphoneRequestPending ? 'Request sent · Waiting' : 'Raise hand · Request to speak'}
+                  {microphoneRequestPending ? 'Mic request sent' : 'Raise hand · Request mic'}
                 </button>
               )}
-              <button className={`button live-classroom-control${cameraEnabled ? '' : ' is-off'}`} type="button" onClick={() => void toggleCamera()} aria-label={cameraEnabled ? 'Turn camera off' : 'Turn camera on'} title={cameraEnabled ? 'Turn camera off' : 'Turn camera on'}>
-                {cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+              <button className={`button live-classroom-control${cameraEnabled ? '' : ' is-off'}`} type="button" onClick={() => void toggleCamera()} disabled={!cameraAllowed} aria-label={!cameraAllowed ? 'Camera locked by teacher' : cameraEnabled ? 'Turn camera off' : 'Turn camera on'} title={!cameraAllowed ? 'The teacher must allow your camera first' : cameraEnabled ? 'Turn camera off' : 'Turn camera on'}>
+                {!cameraAllowed ? 'Camera locked' : cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
               </button>
+              {!classState?.canManageRecording && !cameraAllowed && (
+                <button
+                  className="button live-classroom-control"
+                  type="button"
+                  disabled={cameraRequestPending}
+                  onClick={() => void requestCamera().catch((cause: unknown) =>
+                    setError(cause instanceof Error ? cause.message : 'Your camera access request could not be sent.')
+                  )}
+                >
+                  {cameraRequestPending ? 'Camera request sent' : 'Request camera access'}
+                </button>
+              )}
               {classState?.canManageRecording && <button className={`button live-classroom-control live-classroom-share${screenShareEnabled ? ' is-active' : ''}`} type="button" disabled={!screenShareEnabled && !screenShareSupported} onClick={() => void toggleScreenShare()} aria-label={screenShareEnabled ? 'Stop sharing screen' : 'Share screen'} title={!screenShareSupported ? 'Screen sharing is not supported in this browser' : screenShareEnabled ? 'Stop sharing screen' : 'Share screen'}>
                 {screenShareEnabled ? 'Stop sharing screen' : screenShareSupported ? 'Share screen' : 'Screen share unavailable'}
               </button>}
+              <button className="button live-classroom-control live-classroom-fullscreen" type="button" onClick={() => void toggleFullscreen()} aria-label={isFullscreen ? 'Exit full screen' : 'Enter full screen'}>
+                {isFullscreen ? 'Exit full screen' : 'Full screen'}
+              </button>
+              {classState?.canManageRecording && (
+                <button className="button live-classroom-control live-classroom-end" type="button" onClick={() => void endClassForEveryone()} disabled={endingClass}>
+                  {endingClass ? 'Ending class…' : 'End class'}
+                </button>
+              )}
               <button className="button live-classroom-control live-classroom-leave" type="button" onClick={leaveClassroom}><span aria-hidden="true">↗</span> Leave</button>
             </div>
           </section>

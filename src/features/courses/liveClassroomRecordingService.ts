@@ -8,6 +8,8 @@ export interface RecordingRunResult {
   egressId?: string
   message?: string
   error?: string
+  microphoneAllowed?: boolean
+  studentIdentity?: string
 }
 
 async function invokeRecording(body: Record<string, unknown>): Promise<RecordingRunResult> {
@@ -51,4 +53,11 @@ export async function startLiveClassroomRecording(lectureId: string, templateBas
 
 export async function stopLiveClassroomRecording(lectureId: string): Promise<RecordingRunResult> {
   return invokeRecording({ action: 'stop', lectureId })
+}
+export async function setLiveClassroomStudentMicrophone(
+  lectureId: string,
+  studentId: string,
+  enabled: boolean,
+): Promise<RecordingRunResult> {
+  return invokeRecording({ action: 'setStudentMicrophone', lectureId, studentId, enabled })
 }

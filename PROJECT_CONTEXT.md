@@ -2836,3 +2836,30 @@ Development archive scheduler is active:
 - Data retention for the test batch and uploaded Drive resource metadata: **verified**.
 - Permanent deletion flow: previously synthetic-tested only; still requires separate UI acceptance with a disposable test batch before merge/release.
 - Do not delete \`Batch Deletion 1\` during the archive acceptance; it is retained as the archived test record.
+
+
+---
+
+### Permanent deletion browser acceptance — Razorpay sandbox batch (2026-12-31)
+
+- Owner completed the Admin UI permanent-deletion flow for **[SANDBOX] Razorpay ₹1 Payment Test** (batch ID `ad5d1c9f-d089-4808-b6be-fd65ca9ecdcf`) in Development and reported that it worked successfully.
+- Pre-deletion Development verification:
+  - Parent course: **[SANDBOX] Razorpay Payment Verification**.
+  - Subject: **Shubhu 2**.
+  - 30 reusable Question Bank questions were linked to the subject and all 30 already had the correct five-field origin snapshot for course/batch/subject (module/lecture were not populated).
+  - 120 options; no separate answer-key rows for this question set (correct choices are represented on the options).
+  - The batch had 1 assessment test, 1 enrollment, 5 orders, 5 payments, 5 receipts and 1 offer.
+- Post-deletion verification in Development:
+  - Batch row: 0; subjects: 0; tests: 0; enrollments: 0; assignments: 0; announcements: 0; learning resources: 0; offers: 0; orders: 0; associated payments: 0; associated receipts: 0.
+  - All 30 Question Bank questions remain.
+  - All 120 Question Bank options remain.
+  - All 30 questions retain the original labels: course **[SANDBOX] Razorpay Payment Verification**, batch **[SANDBOX] Razorpay ₹1 Payment Test**, subject **Shubhu 2**.
+  - All 30 questions have subject/module/lecture taxonomy links detached (NULL); no origin-label failures.
+  - Parent course still exists (1 row). No question rows/options were deleted.
+- This is successful end-to-end Admin UI deletion acceptance against a real Development sandbox batch, beyond the earlier synthetic transaction/rollback tests. The owner confirmed the UI flow completed successfully.
+- Current feature branch commit at this handoff: `fac1129b098c64c04ca164533d81f72ee8089167`.
+- GitHub Quality run `52913192677` completed successfully on `fac1129...`.
+- Latest Vercel Preview for the same branch commit is READY: `https://statistics-lover-hygz1axn4-statistics-lover.vercel.app` (deployment `dpl_HkGQr9vRwYzPLTPweHYentM2GN6F`).
+- Cloudflare Workers branch preview deployed commit `fac1129...`: `https://19ac854d-statistics-lover.hiddenlovewithstatistics.workers.dev`.
+- PR #97 remains open, draft and unmerged. Do not merge or deploy to Production without explicit owner approval. Production Supabase and Production deployment have not been changed.
+- Batch Lifecycle Management acceptance status: automatic archive verified; student access restriction verified; Admin permanent deletion UI verified; reusable Question Bank preservation and origin metadata verified. Remaining steps are final PR review and explicit approval before merge/release.

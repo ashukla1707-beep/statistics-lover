@@ -165,6 +165,7 @@ Deno.serve(async (req: Request) => {
       iss: livekitApiKey,
       sub: user.id,
       name: profile?.full_name || (staffAllowed ? "Teacher" : "Student"),
+      metadata: JSON.stringify({ recordingRole: staffAllowed ? "teacher" : "student" }),
       nbf: Math.floor(now / 1000) - 5,
       exp: expiry,
       video: {

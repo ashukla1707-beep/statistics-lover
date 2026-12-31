@@ -157,3 +157,38 @@
   .home-final-section{padding:54px 0}
   .home-whatsapp-link{margin-top:17px}
 }
+
+
+/* Final homepage whitespace correction: compact section rhythm without changing content or behaviour. */
+.home-platform-section,
+.home-performance-section,
+.home-journey-section,
+.home-resources-section{padding-top:42px;padding-bottom:42px}
+.home-platform-section .feature-grid{margin-top:24px}
+.home-performance-grid{gap:36px}
+.home-performance-points{gap:10px;margin:18px 0}
+.home-journey-section .journey-steps{margin-top:24px}
+.journey-steps article{min-height:190px;padding:21px}
+.journey-icon{margin-bottom:18px}
+.home-resources-panel{padding:32px;gap:34px}
+.home-final-section{padding:56px 0}
+@media(max-width:900px){
+  .home-platform-section,
+  .home-performance-section,
+  .home-journey-section,
+  .home-resources-section{padding-top:36px;padding-bottom:36px}
+  .home-performance-grid{gap:28px}
+  .home-resources-panel{padding:28px}
+}
+@media(max-width:620px){
+  .home-platform-section,
+  .home-performance-section,
+  .home-journey-section,
+  .home-resources-section{padding-top:30px;padding-bottom:30px}
+  .home-platform-section .feature-grid{margin-top:20px}
+  .home-journey-section .journey-steps{margin-top:20px}
+  .journey-steps article{min-height:0;padding:20px}
+  .journey-icon{margin-bottom:14px}
+  .home-resources-panel{padding:20px}
+  .home-final-section{padding:44px 0}
+}

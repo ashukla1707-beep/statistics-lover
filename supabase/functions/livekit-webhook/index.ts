@@ -121,6 +121,7 @@ Deno.serve(async (req: Request) => {
         details?: string;
         error?: string;
         errorCode?: number;
+        error_code?: number;
         backupStorageUsed?: boolean;
         fileResults?: Array<{
           filename?: string;
@@ -159,13 +160,13 @@ Deno.serve(async (req: Request) => {
       const providerDiagnostics = [
         egress.details ? "details=" + egress.details : "",
         egress.error ? "error=" + egress.error : "",
-        egress.errorCode !== undefined ? "error_code=" + egress.errorCode : "",
+        (egress.errorCode ?? egress.error_code) !== undefined ? "error_code=" + (egress.errorCode ?? egress.error_code) : "",
       ].filter(Boolean).join(" | ").slice(0, 1000);
       console.info("livekit-webhook egress event", {
         event: event.event,
         egressId: egress.egressId,
         status: String(egress.status ?? ""),
-        errorCode: egress.errorCode ?? null,
+        errorCode: egress.errorCode ?? egress.error_code ?? null,
         error: egress.error ?? null,
       });
       const { error } = await admin.rpc("apply_livekit_egress_event", {

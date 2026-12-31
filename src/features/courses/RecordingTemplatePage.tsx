@@ -96,15 +96,23 @@ export function RecordingTemplatePage() {
     const room = new Room({ adaptiveStream: false, dynacast: false })
     let active = true
     let recordingSignalled = false
+    let startSignalScheduled = false
 
-    const signalRecordingReady = () => {
-      if (recordingSignalled || !active) return
-      recordingSignalled = true
-      window.clearTimeout(startFallback)
-      console.log('START_RECORDING')
+    const signalRecordingReady = (reason: string) => {
+      if (recordingSignalled || startSignalScheduled || !active || room.state !== 'connected') return
+      startSignalScheduled = true
+      // Let React commit the connected-room view before telling LiveKit to capture it.
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+        if (!active || room.state !== 'connected' || recordingSignalled) return
+        recordingSignalled = true
+        console.info('RECORDING_TEMPLATE_READY', {
+          reason,
+          presenterConnected: getPresenter(room) !== null,
+          remoteParticipantCount: room.remoteParticipants.size,
+        })
+        console.log('START_RECORDING')
+      }))
     }
-
-    const startFallback = window.setTimeout(signalRecordingReady, 8000)
 
     const removeParticipantTracks = (identity: string) => {
       setTracks((current) => current.filter((item) => item.identity !== identity))
@@ -156,7 +164,7 @@ export function RecordingTemplatePage() {
         ...current.filter((item) => !(item.identity === participant.identity && item.source === publication.source)),
         { identity: participant.identity, source: publication.source, track },
       ])
-      signalRecordingReady()
+      signalRecordingReady('recordable-track-subscribed')
     })
     room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
       track.detach()
@@ -172,20 +180,18 @@ export function RecordingTemplatePage() {
       .then(() => {
         if (!active) return
         reconcileSubscriptions()
-        // The initial "waiting for teacher" view is already recordable. Signal now,
-        // rather than making Egress wait for an optional track-subscription event.
-        signalRecordingReady()
+        // The connected waiting/presenter layout is now rendered. Only send START_RECORDING
+        // after the room is connected and the browser has committed that view.
+        signalRecordingReady('room-connected')
       })
       .catch((cause: unknown) => {
         const message = cause instanceof Error ? cause.message : 'The recording layout could not connect to the classroom.'
-        console.error('recording-template room connection failed', message)
-        window.clearTimeout(startFallback)
+        console.error('RECORDING_TEMPLATE_CONNECT_ERROR', message)
         if (active) setError(message)
       })
 
     return () => {
       active = false
-      if (startFallback !== undefined) window.clearTimeout(startFallback)
       room.removeAllListeners()
       void room.disconnect()
     }

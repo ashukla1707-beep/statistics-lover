@@ -2922,3 +2922,15 @@ The owner-approved next task from the earlier release milestone remains the high
 - A distinct full Study Material module (theory/notes/formulas/diagrams/solved examples with its own persistence, staff editor and student access) is still listed as a product gap; the existence of batch learning resources/Google Drive links is not proof this separate module is complete. Re-audit current `develop` code before scoping it.
 - Deletion of the six Development tests and their 22 attempts remains explicitly deferred. Do not remove them or their answer/snapshot history without the owner's renewed scope and confirmation.
 - Cloudflare Worker/Stream archive/upload branches remain deferred/reverted; Vercel is the active frontend host.
+
+
+---
+
+### Owner clarification — Production feature parity with develop (2026-12-31)
+
+- Owner confirms that **all features currently present in Production are also represented in `develop`**.
+- Treat `develop` as the canonical, more complete feature line; the 51 commits shown as main-only in GitHub's ancestry comparison are **not a list of missing Production features**. Commit ancestry divergence does not establish feature divergence.
+- Do not bulk-merge `main` into `develop`, cherry-pick all 51 main-only commits, or reintroduce older implementations simply because those commits are absent from `develop` history.
+- The purpose of any remaining `main` comparison is narrow release assurance only: check whether a main-only change contains a production configuration, schema/migration source, asset, Android/native integration, hotfix or behavior that is genuinely absent from current `develop`. If its behavior is already present or superseded by a newer implementation in `develop`, record it as covered/superseded and do not port the old commit.
+- Preserve the established release workflow: prepare a reviewed `develop` → `main` release PR only after backend/migration source-of-truth checks. No Production deployment, Production Supabase mutation, alias change or APK publication without the owner's separate explicit approval.
+- Highest-priority release-readiness work remains migration provenance/ordering and clean Development bootstrap validation, plus verifying the Vercel Production alias/deployment mapping. This is not permission to import the main-only commit list.

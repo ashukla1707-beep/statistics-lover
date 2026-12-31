@@ -1,5 +1,16 @@
 # Statistics Lover — Project Handoff Context
 
+## Latest handoff update — January 1, 2027: teacher cannot hear approved student microphone
+
+- Follow-up user test confirmed: fullscreen now preserves teacher audio/video/screen sharing when expanded; teacher media also remains healthy when granting student mic/camera. Remaining symptom: teacher sees the student's camera but cannot hear the student's microphone.
+- Hardened the teacher-side approval check against event-order/stale-snapshot races. It now prioritizes the authenticated server action's immediate local permission result and the participant metadata updated by the server before consulting the remote LiveKit `ParticipantPermission` snapshot. Student join tokens keep `canUpdateOwnMetadata: false`, so students cannot self-approve by editing that metadata.
+- Teacher audio sink elements are now mounted for every remote classroom student, not conditionally hidden by a potentially stale microphone permission snapshot. The teacher-side subscription reconciler still subscribes only to microphone publications whose server-managed permission is approved, and unsubscribes when that permission is revoked.
+- Fix commit: `4cbf8a7cf205c7b9c16be5027cbb268c6d9671ef` (`Make approved student audio subscription resilient to permission event timing`). GitHub Quality run #1181 (run ID `53020986938`) PASSED migration validation, TypeScript, SVG unit tests, ESLint and production build.
+- Matching Vercel Preview is READY: `https://statistics-lover-9kcbk550e-statistics-lover.vercel.app`, deployment `dpl_41R8xszHVxuTP4vpHm6JAQkhR8Xo`, built from the fix commit above. This frontend-only fix does not require a new Supabase deployment; Development remains `livekit-recording` v10, `livekit-token` v13, `livekit-webhook` v10 (all ACTIVE).
+- Separate-device acceptance remains pending: teacher grants mic; student explicitly unmutes; teacher hears the student in both standard and fullscreen views; revoking mic stops that student's audio; teacher camera/mic/screen share remain unaffected. User must validate with a newly joined session against this exact Preview. Do not create a test class automatically.
+- PR #99 remains open, draft and unmerged. Production remains unchanged.
+
+
 ## Latest handoff update — December 31, 2026: Live Classroom fullscreen audio and teacher media-permission reliability
 
 - Confirmed fullscreen audio regression: the student immersive shared-screen branch previously replaced the normal classroom layout and unmounted every remote `ParticipantAudio` player. The remote audio sinks now live in a persistent, off-screen container outside the normal/immersive layout switch, so entering or exiting shared-screen fullscreen does not remove remote audio playback elements.

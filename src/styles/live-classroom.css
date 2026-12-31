@@ -96,3 +96,10 @@
 .recording-player-resume button:first-of-type{background:#247d78}
 .recording-player-resume-link{justify-self:start;padding:.3rem 0;border:0;background:transparent;color:#8cebd7;font-size:.78rem;font-weight:750;cursor:pointer}
 @media(max-width:650px){.recording-player-controls{padding:.8rem}.recording-player-control-row{align-items:flex-start;flex-direction:column}.recording-player-options{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.recording-player-options label{justify-content:space-between}.recording-player-options button{width:100%}.recording-player-options select{max-width:100%}.recording-player-stage{min-height:180px}}
+
+.live-classroom-session-meta{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.live-classroom-network{display:inline-flex;align-items:center;gap:.45rem;color:#b8c6dc;font-size:.72rem;font-weight:750}
+.live-classroom-network i{width:7px;height:7px;border-radius:50%;background:#9aa8bd;box-shadow:0 0 0 4px rgba(154,168,189,.12)}
+.live-classroom-network.is-excellent i,.live-classroom-network.is-good i{background:#42d6ad;box-shadow:0 0 0 4px rgba(66,214,173,.13)}
+.live-classroom-network.is-poor i{background:#f4c66e;box-shadow:0 0 0 4px rgba(244,198,110,.13)}
+.live-classroom-network.is-lost i{background:#fb7777;box-shadow:0 0 0 4px rgba(251,119,119,.13)}

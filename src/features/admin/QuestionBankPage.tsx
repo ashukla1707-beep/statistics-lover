@@ -43,6 +43,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
   const [subjects,setSubjects]=useState<ManagedSubject[]>([]),[modules,setModules]=useState<ManagedModule[]>([]),[lectures,setLectures]=useState<ManagedLecture[]>([])
   const [questions,setQuestions]=useState<ManagedQuestion[]>([]),[form,setForm]=useState<FormState|null>(null)
   const [courseId,setCourseId]=useState(''),[batchId,setBatchId]=useState(''),[subjectId,setSubjectId]=useState(''),[moduleId,setModuleId]=useState(''),[lectureId,setLectureId]=useState('')
+  const [independentLibrarySelected,setIndependentLibrarySelected]=useState(false)
   const [typeFilter,setTypeFilter]=useState<'all'|AssessmentQuestionType>('all'),[sourceFilter,setSourceFilter]=useState<'all'|AssessmentQuestionSource>('all'),[questionQuery,setQuestionQuery]=useState('')
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null)
   const editorRef=useRef<HTMLElement>(null)
@@ -56,7 +57,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
   async function refresh(id=subjectId){setQuestions(await listManagedQuestions(id||undefined))}
   async function chooseLecture(id:string,known=lectures){setLectures(known);setLectureId(id);setForm(null)}
   async function chooseModule(id:string,known=modules){setModules(known);setModuleId(id);setLectureId('');setForm(null);if(!id){setLectures([]);return}const rows=await listManagedLectures(id);setLectures(rows)}
-  async function chooseSubject(id:string,known=subjects){setSubjects(known);setSubjectId(id);setModuleId('');setLectureId('');setLectures([]);setForm(null);if(!id){setModules([]);setQuestions(await listManagedQuestions());return}const [m,q]=await Promise.all([listManagedModules(id),listManagedQuestions(id)]);setModules(m);setQuestions(q)}
+  async function chooseSubject(id:string,known=subjects){setSubjects(known);setSubjectId(id);setIndependentLibrarySelected(!id);setModuleId('');setLectureId('');setLectures([]);setForm(null);if(!id){setModules([]);setQuestions(await listManagedQuestions());return}const [m,q]=await Promise.all([listManagedModules(id),listManagedQuestions(id)]);setModules(m);setQuestions(q)}
   async function chooseBatch(id:string,known=batches){setBatches(known);setBatchId(id);setSubjectId('');setModuleId('');setLectureId('');setModules([]);setLectures([]);setQuestions([]);setForm(null);if(!id){setSubjects([]);return}const rows=await listManagedSubjects(id);setSubjects(rows);if(rows[0])await chooseSubject(rows[0].id,rows)}
   async function chooseCourse(id:string,known=courses){setCourses(known);setCourseId(id);setBatchId('');setSubjectId('');setModuleId('');setLectureId('');setSubjects([]);setModules([]);setLectures([]);setQuestions([]);setForm(null);if(!id){setBatches([]);return}const rows=await listManagedBatches(id);setBatches(rows);if(rows[0])await chooseBatch(rows[0].id,rows)}
 
@@ -68,7 +69,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
         const rows=await listManagedCourses()
         if(!active)return
         setCourses(rows)
-        let saved:Partial<{courseId:string;batchId:string;subjectId:string;moduleId:string;lectureId:string;typeFilter:'all'|AssessmentQuestionType;sourceFilter:'all'|AssessmentQuestionSource;questionQuery:string;form:FormState|null}>={}
+        let saved:Partial<{courseId:string;batchId:string;subjectId:string;independentLibrarySelected:boolean;moduleId:string;lectureId:string;typeFilter:'all'|AssessmentQuestionType;sourceFilter:'all'|AssessmentQuestionSource;questionQuery:string;form:FormState|null}>={}
         try{const raw=localStorage.getItem(draftKey!)??sessionStorage.getItem(draftKey!);if(raw){const parsed=JSON.parse(raw);if(parsed?.version===1&&parsed?.userId===identity.userId)saved=parsed}}catch{/* Ignore unavailable or malformed local drafts. */}
         const course=rows.find(x=>x.id===saved.courseId)??rows[0]
         if(!course||!active)return
@@ -78,9 +79,12 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
         if(!batch){setLoading(false);return}
         setBatchId(batch.id)
         const subjectRows=await listManagedSubjects(batch.id);if(!active)return;setSubjects(subjectRows)
-        const subject=saved.subjectId?subjectRows.find(x=>x.id===saved.subjectId)??subjectRows[0]:null
-        if(!subject){setSubjectId('');setModuleId('');setLectureId('');setModules([]);setLectures([]);setQuestions(await listManagedQuestions());if(active)setLoading(false);return}
-        setSubjectId(subject.id)
+        const subject=saved.independentLibrarySelected===true
+          ?null
+          :saved.subjectId?subjectRows.find(x=>x.id===saved.subjectId)??subjectRows[0]??null
+          :subjectRows[0]??null
+        if(!subject){setSubjectId('');setIndependentLibrarySelected(saved.independentLibrarySelected===true);setModuleId('');setLectureId('');setModules([]);setLectures([]);setQuestions(await listManagedQuestions());if(active)setLoading(false);return}
+        setSubjectId(subject.id);setIndependentLibrarySelected(false)
         const [moduleRows,questionRows]=await Promise.all([listManagedModules(subject.id),listManagedQuestions(subject.id)])
         if(!active)return
         setModules(moduleRows);setQuestions(questionRows)
@@ -98,7 +102,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
 
   useEffect(()=>{
     if(loading||!draftKey||!identity?.userId)return
-    const snapshot={version:1,userId:identity.userId,courseId,batchId,subjectId,moduleId,lectureId,typeFilter,sourceFilter,questionQuery,form,updatedAt:Date.now()}
+    const snapshot={version:1,userId:identity.userId,courseId,batchId,subjectId,independentLibrarySelected,moduleId,lectureId,typeFilter,sourceFilter,questionQuery,form,updatedAt:Date.now()}
     const persistSnapshot=()=>{
       const serialized=JSON.stringify(snapshot)
       try{localStorage.setItem(draftKey,serialized)}catch{/* Fall back to session storage when persistent storage is unavailable. */}
@@ -114,7 +118,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
       window.removeEventListener('beforeunload',persistSnapshot)
       document.removeEventListener('visibilitychange',persistWhenHidden)
     }
-  },[loading,draftKey,identity?.userId,courseId,batchId,subjectId,moduleId,lectureId,typeFilter,sourceFilter,questionQuery,form])
+  },[loading,draftKey,identity?.userId,courseId,batchId,subjectId,independentLibrarySelected,moduleId,lectureId,typeFilter,sourceFilter,questionQuery,form])
 
   function changeType(type:AssessmentQuestionType){
     setForm((current)=>current&&({...current,type,options:(type==='single_choice'||type==='multiple_choice')?(current.options.length>=2?current.options:[{text:'',isCorrect:true},{text:'',isCorrect:false}]):current.options}))

@@ -28,14 +28,37 @@ type RazorpayPayment = {
 const encoder = new TextEncoder();
 const allowedOrigins = new Set([
   "https://statistics-lover.vercel.app",
+  "https://statistics-lover-1vdszueug-statistics-lover.vercel.app",
   "https://statistics-lover-git-develop-statistics-lover.vercel.app",
   "https://hstatistics.workers.dev",
 ]);
 
+function isAllowedOrigin(origin: string) {
+  if (allowedOrigins.has(origin)) return true;
+  if (!origin) return false;
+
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) {
+      return false;
+    }
+
+    const hostname = parsed.hostname.toLowerCase();
+    const isVercelPreview =
+      /^statistics-lover-[a-z0-9-]+-statistics-lover\.vercel\.app$/.test(hostname);
+    const isProjectCloudflareWorker =
+      /^[a-z0-9-]+\.hiddenlovewithstatistics\.workers\.dev$/.test(hostname);
+
+    return isVercelPreview || isProjectCloudflareWorker;
+  } catch {
+    return false;
+  }
+}
+
 function corsHeaders(req: Request) {
   const origin = req.headers.get("origin") ?? "";
   return {
-    "access-control-allow-origin": allowedOrigins.has(origin) ? origin : "https://statistics-lover.vercel.app",
+    ...(isAllowedOrigin(origin) ? { "access-control-allow-origin": origin } : {}),
     "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
     "access-control-allow-methods": "POST, OPTIONS",
     "vary": "Origin",
@@ -282,6 +305,38 @@ Deno.serve(async (req: Request) => {
           },
         },
       });
+    }
+
+    if (action === "reconcile") {
+      if (!order.provider_order_reference) return json(req, { paid: false, reason: "gateway_order_missing" }, 409);
+      const listed = await razorpayFetch(keyId, keySecret, `/orders/${encodeURIComponent(order.provider_order_reference)}/payments`);
+      const items = Array.isArray(listed.items) ? listed.items as RazorpayPayment[] : [];
+      const captured = items.find((item) =>
+        item.order_id === order.provider_order_reference &&
+        (item.status === "captured" || item.captured === true) &&
+        Number(item.amount) === order.total_minor &&
+        String(item.currency ?? "").toUpperCase() === order.currency &&
+        typeof item.id === "string" && item.id.length > 0
+      );
+      if (!captured) return json(req, { paid: false, reason: "no_captured_payment" });
+      const { error: recordError } = await admin.rpc("record_verified_commerce_payment", {
+        target_order: order.id,
+        payment_provider: "razorpay",
+        provider_event_id: `payment:${captured.id}:captured`,
+        provider_payment_reference: captured.id,
+        amount_minor: order.total_minor,
+        currency: order.currency,
+        payload: {
+          source: "razorpay_order_reconciliation",
+          razorpay_order_id: order.provider_order_reference,
+          razorpay_payment_id: captured.id,
+          status: captured.status ?? "captured",
+          captured: true,
+          method: captured.method ?? null,
+        },
+      });
+      if (recordError) throw recordError;
+      return json(req, { paid: true, orderId: order.id, paymentId: captured.id });
     }
 
     if (action === "verify") {

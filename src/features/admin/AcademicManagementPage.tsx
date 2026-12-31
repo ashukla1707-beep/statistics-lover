@@ -5,6 +5,8 @@ import {
   createManagedCourse,
   deleteManagedBatch,
   deleteManagedCourse,
+  getManagedBatchDeletePreview,
+  processPendingBatchStorageCleanup,
   listManagedBatches,
   listManagedCourses,
   updateManagedBatch,
@@ -172,6 +174,11 @@ export function AcademicManagementPage() {
   }, [])
 
   useEffect(() => {
+    if (!canDelete) return
+    void processPendingBatchStorageCleanup().catch(() => undefined)
+  }, [canDelete])
+
+  useEffect(() => {
     if (!selectedCourseId) return
 
     let active = true
@@ -312,6 +319,76 @@ export function AcademicManagementPage() {
     }
   }
 
+  async function removeBatch(batch: ManagedBatch) {
+    if (!canDelete || !selectedCourse) return
+
+    setSaving(true)
+    setPageError(null)
+    setNotice(null)
+
+    try {
+      const preview = await getManagedBatchDeletePreview(batch.id)
+      const blockers = preview.crossBatchReferencesBlockingDeletion + preview.externalOrdersBlockingDeletion
+      if (blockers > 0) {
+        window.alert(
+          `Batch “${batch.title}” cannot be deleted yet. There are ${preview.crossBatchReferencesBlockingDeletion} references from other batches and ${preview.externalOrdersBlockingDeletion} external orders referencing its offers. Resolve those references first. No data was changed.`,
+        )
+        return
+      }
+
+      const counts = preview.counts
+      const summary = [
+        `Permanently delete batch: ${preview.batchTitle}`,
+        '',
+        `Students affected: ${counts.studentsAffected}`,
+        `Enrollments: ${counts.enrollments}`,
+        `Tests / schedules / attempts: ${counts.tests} / ${counts.schedules} / ${counts.attempts}`,
+        `Assignments / submissions / attachments: ${counts.assignments} / ${counts.assignmentSubmissions} / ${counts.assignmentAttachments}`,
+        `Announcements / inbox notifications / learning resources: ${counts.announcements} / ${counts.inAppNotifications} / ${counts.learningResources}`,
+        `Subjects / modules / lectures: ${counts.subjects} / ${counts.modules} / ${counts.lectures}`,
+        `Orders / payments / receipts / sandbox orders: ${counts.commerceOrders} / ${counts.commercePayments} / ${counts.commerceReceipts} / ${counts.commerceSandboxOrders}`,
+        `Private lecture video files / assignment attachments to remove: ${counts.lectureVideoAssets} / ${counts.assignmentAttachments}`,
+        '',
+        `Question Bank questions preserved: ${counts.questionBankQuestionsPreserved}`,
+        'Question text, options, answer keys, explanations and visuals will not be deleted.',
+        'The parent course and all student accounts will remain.',
+        '',
+        'This action is permanent and cannot be undone.',
+      ].join('\n')
+
+      if (!window.confirm(summary)) return
+
+      const typedTitle = window.prompt(
+        `To confirm permanent deletion, type the exact batch name:\n${batch.title}`,
+      )
+      if (typedTitle !== batch.title) {
+        if (typedTitle !== null) setNotice('Batch deletion cancelled because the batch name did not match.')
+        return
+      }
+
+      const deletion = await deleteManagedBatch(batch.id)
+      let cleanup = { cleaned: 0, pending: deletion.storageCleanupPending }
+      try {
+        cleanup = await processPendingBatchStorageCleanup()
+      } catch {
+        // The database purge already committed. The private cleanup queue remains
+        // available for a retry when an Admin next opens this page.
+      }
+
+      setBatches(await listManagedBatches(selectedCourse.id))
+      setBatchForm(null)
+      setNotice(
+        cleanup.pending === 0
+          ? `Batch “${deletion.batchTitle}” permanently deleted. ${cleanup.cleaned} private video file(s) removed.`
+          : `Batch “${deletion.batchTitle}” deleted. ${cleanup.pending} private video file(s) remain queued for cleanup and will be retried.`,
+      )
+    } catch (error) {
+      setPageError(errorMessage(error))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function removeCourse(course: ManagedCourse) {
     if (!canDelete || !window.confirm(`Delete course “${course.title}”? This only works when no batch depends on it.`)) return
 
@@ -331,22 +408,6 @@ export function AcademicManagementPage() {
     }
   }
 
-  async function removeBatch(batch: ManagedBatch) {
-    if (!canDelete || !selectedCourse || !window.confirm(`Delete batch “${batch.title}”? This only works when no enrollment depends on it.`)) return
-
-    setSaving(true)
-    setPageError(null)
-    try {
-      await deleteManagedBatch(batch.id)
-      setBatches(await listManagedBatches(selectedCourse.id))
-      setBatchForm(null)
-      setNotice('Batch deleted.')
-    } catch (error) {
-      setPageError(errorMessage(error))
-    } finally {
-      setSaving(false)
-    }
-  }
 
   return (
     <section className="admin-page">
@@ -554,7 +615,7 @@ export function AcademicManagementPage() {
                             if (batch) void removeBatch(batch)
                           }}
                         >
-                          Delete batch
+                          Delete batch permanently
                         </button>
                       )}
                     </div>

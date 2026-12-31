@@ -77,7 +77,7 @@ export async function loadStudentCourseEnrollments(
   const rows = (data ?? []) as unknown as EnrollmentQueryRow[]
 
   return rows.flatMap((row) => {
-    if (!row.batch?.course) return []
+    if (!row.batch?.course || row.batch.status === 'archived') return []
 
     return [
       {

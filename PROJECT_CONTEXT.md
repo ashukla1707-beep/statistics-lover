@@ -2698,3 +2698,168 @@ Owner's explicit desired lifecycle:
 - First audit whole ownership graph and choose a reliable scheduled worker supported by current deployment. Implement in a dedicated branch/PR based on the newly updated `develop`. Test in Development with synthetic batch data and prove the reusable Question Bank survives archive and purge.
 - The owner has not specified a delay for retaining archived batches before manual deletion; do not create auto-purge. Auto-archive is required; permanent deletion remains Admin-driven.
 - Do not touch Production Supabase or deploy Production without separate release approval.
+
+
+---
+
+## LATEST HANDOFF — BATCH LIFECYCLE IMPLEMENTED IN DEVELOPMENT; PR #97 DRAFT (2026-12-30)
+
+This section supersedes the older "implementation pending" status above. Earlier owner policy remains authoritative.
+
+### Branch and review
+- Feature branch: `feature/batch-lifecycle-management`.
+- Latest implementation commit at this handoff: `f01275b104fde4e7c2ffd032df17fdb1cb3eb4a1`.
+- Draft PR #97 to `develop`: https://github.com/ashukla1707-beep/statistics-lover/pull/97
+- PR is open, draft, mergeable, and **not merged**.
+- Base `develop` at PR creation: `6eed36b2f4f7be96adb94fc4c716a78a74fd72ff`.
+- GitHub Quality run #941 / run ID `52731062641` passed on the latest implementation commit: migration-version check, TypeScript typecheck, all 33 tests, ESLint, and Vite build.
+- Earlier Quality run(s) failed only on an unused local `pending` counter in `academicAdminService.ts`; that was removed and latest run is green.
+
+### Development database changes
+Only Development Supabase project `wjsudutyvsssfhrdqvbr` has been changed. Production Supabase has not been modified.
+
+Applied migrations in this work:
+- `20261230100900_batch_lifecycle_archiving.sql`
+- `20261230101500_batch_deletion_preview_and_atomic_purge.sql`
+- `20261230102000_batch_delete_storage_and_inbox_cleanup.sql`
+- `20261230102500_batch_delete_preserve_question_origins.sql`
+- `20261230103000_batch_delete_detach_question_taxonomy_first.sql`
+- `20261230104000_batch_delete_guard_cross_enrollment_refs.sql`
+- `20261230105000_batch_delete_assignment_attachments.sql`
+- `20261230106000_batch_delete_assignment_attachment_scope.sql`
+
+Development archive scheduler is active:
+- Cron job: `statistics-lover-archive-expired-batches`.
+- Schedule: `30 18 * * *` GMT/UTC, equal to 00:00 Asia/Kolkata.
+- Archive predicate: `ends_on < (now() at time zone 'Asia/Kolkata')::date`; batches stay active through their full stated end date.
+- Student batch/subject access and teacher access reject archived batches; assignment and attendance RPCs use central batch access checks; a database trigger prevents inserting new attempts for archived batches. Archived batches are hidden from the student course list.
+- The cron is active; current Dev checks had zero overdue batches pending.
+
+### Permanent Admin deletion
+- Added Admin/Owner-gated public RPCs `get_managed_batch_delete_preview` and `delete_managed_batch`, backed by private SECURITY DEFINER functions with explicit role checks.
+- Admin UI shows dependency counts, blocker counts and an irreversible confirmation; it requires typing the exact batch title. Direct table deletion is no longer used.
+- Transactional purge locks the batch, recomputes preview, blocks cross-batch enrollment/test/assignment/attendance/taxonomy and external-offer references, and deletes dependencies in order: attempts, commerce payment/receipt/order rows, tests, enrollments, assignments, announcements, learning resources, teacher assignments, offers, batch, then lecture/module/subject taxonomy.
+- Announcement deletion removes its source-linked in-app notifications; notification outbox cascades through announcements.
+- Private lecture-video objects and assignment-submission attachments are queued before metadata cascades. Admin/Owner storage cleanup removes queued objects and marks queue entries completed/failed for retry.
+- Preview counts include sandbox orders and assignment attachments.
+- Question Bank invariants: never delete question rows, options, answer keys, explanations, visuals or visual storage. All five origin labels are snapshotted, then only subject/module/lecture taxonomy IDs are detached **before** deleting the batch. Parent course and student profiles/accounts remain.
+- Any unexpected references or blockers fail the transaction rather than partially deleting unrelated-batch data.
+- No automatic purge/retention timer was added.
+
+### Verification performed in Development
+- Preview RPC was called against the existing `[SANDBOX] Razorpay ₹1 Payment Test` batch. It reported 1 test, 1 enrollment, 5 orders, 5 payments, 5 receipts, 5 sandbox-order rows and 30 reusable Question Bank questions. The batch was not deleted.
+- Comprehensive synthetic end-to-end test called the same public deletion RPC as the Admin UI inside BEGIN/ROLLBACK. It checked batch content removal, Question Bank question/options/key/explanation and all five origin labels preserved, in-app notification removal, and queued assignment attachment + lecture-video paths. The transaction was rolled back; no synthetic rows persisted.
+- A simulated non-admin student was denied the deletion preview.
+- A simpler earlier rollback test also verified taxonomy removal and Question Bank preservation.
+- Existing Razorpay sandbox batch and its live Development data remain intact.
+- Supabase security advisor still reports existing unrelated findings on public commerce-config / Razorpay sandbox RPC exposure and Auth leaked-password protection; no new security finding was reported for the private batch deletion functions.
+
+### Preview/deployment caveats
+- Vercel manual deployment API returned HTTP 402 `api-deployments-free-per-day` (daily limit, retry after 24 hours). The newest Vercel Preview currently available for this branch is older commit `4455f4e88636b039e4fb3c34fec43fd2aa0b52d3`, so it does not contain the latest deletion UI and should not be used for final browser acceptance.
+- GitHub's external Cloudflare Workers check on an earlier PR commit completed successfully and its detail URL identified the feature-branch preview path `production/previews/feature-batch-lifecycle-management`. This is a branch preview build, not an intentionally triggered Production release.
+- Do not merge PR #97 or make a Production deployment until the owner separately approves. Next task: generate/obtain a current Preview once Vercel deployment limits permit, test the Admin deletion preview UI without deleting the existing real sandbox batch, then seek review/release approval.
+
+
+### Development checkout test — free batch + no-gateway enrollment (2026-12-30)
+
+- Razorpay's warning email confirms the feature-branch \`workers.dev\` domain is not registered for this merchant account. Do not try another paid transaction from that preview domain until the merchant registers the appropriate domain in Razorpay.
+- The CORS allowlist for the Development Supabase \`razorpay-checkout\` Edge Function was updated and is active on version 24. JWT verification remains enabled. It permits the project's generated Vercel Preview hostnames and the project's \`*.hiddenlovewithstatistics.workers.dev\` hostnames; unknown origins receive no \`Access-Control-Allow-Origin\` response.
+- Added \`20261230161856_free_batch_order_auto_enrollment.sql\`: zero-total commerce orders are finalized server-side as manual/no-payment-required orders, with a zero-value verified ledger record, receipt and enrollment created atomically.
+- Updated the Store page to show **Enroll for free** and skip Razorpay for a zero-priced offer, even while paid checkout remains enabled. Student order history now labels the result as **Free enrollment**.
+- Development-only test batch \`Batch Deletion 1\` (batch ID \`e9db0855-3859-4836-91f0-4d8ab38a302f\`) has list price ₹1.00 and sale price ₹0.00. Razorpay's global Development gate remains enabled for other paid offers.
+- Two stale pending ₹1 Razorpay orders created during the failed browser attempts were cancelled; no corresponding \`commerce_payments\` rows existed. The synthetic DB test verified free-order fulfilment and then removed its test order, zero-value payment/receipt and enrollment. The student currently has no active enrollment for this batch, so the UI click-through test can be performed cleanly.
+- Latest Vercel Preview is READY for feature branch commit \`cc2effb4b36a13ebeb9a947ab0cf9b30efe09a80\`: https://statistics-lover-6prwep631-statistics-lover.vercel.app
+- The Quality workflow for the latest commit was still queued at handoff; do not call the latest CI green until that run completes.
+- \`Batch Deletion 1\` ends on 2026-12-30 and will auto-archive after the end of that date (00:00 Asia/Kolkata on 2026-12-31). Test before that cutoff.
+- PR #97 remains draft and unmerged. Production Supabase and Production deployment were not changed.
+
+
+### Pre-archive free-enrollment browser acceptance — 2026-12-30 (latest handoff)
+
+- The owner reports completing the student-side browser flow on the latest Vercel Preview: opened the test batch as a student, enrolled for free, uploaded the batch content, and opened the enrolled batch/content. Archive behavior is intentionally left for the midnight check.
+- Independently verified in Development Supabase:
+  - Test batch: **Batch Deletion 1**, ID \`e9db0855-3859-4836-91f0-4d8ab38a302f\`.
+  - Batch remains \`active\` as of the latest pre-midnight query; \`ends_on = 2026-12-30\`.
+  - Offer retains \`list_price_minor = 100\` (₹1.00) and has \`sale_price_minor = 0\` (₹0.00); offer remains active until batch archive.
+  - Student free order \`SL-202612-0000053\` is \`paid\` at \`total_minor = 0\`, provider \`manual\` (no gateway).
+  - Zero-value ledger entry is \`verified\`, event \`free-enrollment:<order-id>\`, amount ₹0.
+  - Zero-value receipt \`SLR-202612-0000013\` exists, total ₹0.
+  - Active enrollment exists for the student in this batch. The owner reports content was uploaded and opened successfully.
+- Two earlier pending ₹1 Razorpay orders created during the failed paid-checkout attempts are cancelled. No corresponding captured Razorpay payment rows exist; do not retry paid checkout from the unregistered Preview origin.
+- Razorpay's warning email explicitly says the feature-branch Cloudflare \`workers.dev\` domain is not registered with this merchant account. The CORS correction (Development Edge Function \`razorpay-checkout\` v24) remains in place, but that only fixes browser-origin handling; it does **not** register the merchant domain with Razorpay. Paid checkout from Preview remains blocked until the appropriate domain is registered/configured in Razorpay.
+- Zero-value order support is in Development: migration \`20261230161856_free_batch_order_auto_enrollment\` makes zero-total orders finalize server-side in one transaction, creating the verified zero-value ledger row, receipt and enrollment; Store page shows **Enroll for free** and never launches Razorpay for a zero-priced offer. Student order history labels it **Free enrollment**.
+- Current Vercel Preview for the current branch head \`8305fb436523f4add5ce6d90fe5e4c4dc6190631\` is READY:
+  \`https://statistics-lover-5rn9e1duo-statistics-lover.vercel.app\`.
+  The free-enrollment UI code is included; the deploy has been fetched and the StorePage JavaScript bundle was confirmed to contain **Enroll for free**, **Free enrollment**, and **No payment required**.
+- GitHub Quality run \`52790929974\` for branch head \`8305fb4...\` was still queued at the time of this handoff. Do not mark the latest branch CI green until a completed successful run is confirmed. Earlier lifecycle implementation CI run \`52731485925\` passed on commit \`41db72a...\`.
+- PR #97 remains **draft/open/unmerged**. Current head at handoff: \`8305fb436523f4add5ce6d90fe5e4c4dc6190631\`. Do not merge or deploy to Production without separate explicit approval.
+- Production Supabase and Production deployment remain untouched.
+
+#### Midnight archive acceptance — next task (not yet performed)
+
+- Batch \`Batch Deletion 1\` is active through the full date \`2026-12-30\`. Automatic archive should run at **00:00 Asia/Kolkata on 2026-12-31** (cron \`30 18 * * *\` UTC) because the predicate is \`ends_on < (now() at time zone 'Asia/Kolkata')::date\`.
+- After midnight, verify in Development:
+  1. Cron job \`statistics-lover-archive-expired-batches\` ran successfully and batch status is archived.
+  2. Batch disappears from student discovery/store/course lists.
+  3. Student access to batch pages, uploaded content, lectures/resources and tests is denied, including direct links and new test/practice attempt creation.
+  4. Admin can still see the archived batch and its historical records/content.
+  5. The student's free enrollment/order/receipt/history remains stored as history, but archived-batch authorization blocks learning access.
+  6. Reusable Question Bank questions, options, answer keys, explanations, visuals and origin metadata remain unaffected.
+- Do not delete the batch during this check. Do not alter Production.
+- Timing note to verify: the student's enrollment \`access_ends_at\` was stored as \`2026-12-31 00:00:00+00\` (05:30 IST), later than the 00:00 IST archive run. The archived-batch access guard must take precedence from midnight; explicitly test this. If any endpoint still grants student access between midnight and 05:30 IST, fix the timestamp calculation/authorization before closing the lifecycle feature.
+- Once archive acceptance is complete, record the results here and then move to the next feature. Do not mark archive behavior accepted before the checks above pass.
+
+
+### Batch auto-archive acceptance — verified 2026-12-31
+
+- Owner reports the student can no longer access **Batch Deletion 1** after the scheduled archive.
+- Development Supabase independently confirms:
+  - Batch ID \`e9db0855-3859-4836-91f0-4d8ab38a302f\` status is now \`archived\`; \`ends_on = 2026-12-30\`.
+  - Cron \`statistics-lover-archive-expired-batches\` remains active on \`30 18 * * *\` UTC (00:00 Asia/Kolkata).
+  - Cron run on \`2026-12-30 18:30:00 UTC\` / **2026-12-31 00:00 IST** completed with status \`succeeded\`; run record shows one row updated. Batch \`updated_at\` matches that archive execution.
+  - Simulated authenticated student check: \`private.has_batch_access(batch_id) = false\`; \`public.get_batch_learning_resources(batch_id)\` returns zero student-deliverable resources. Archived batch is excluded from the public/active student batch selection policy.
+  - The existing enrollment/order/receipt history was not deleted. At archive time, enrollment \`access_ends_at\` was \`2026-12-31 00:00:00+00\` (05:30 IST), so the archived status guard—not merely an expired enrollment timestamp—blocks student access from 00:00 IST.
+  - The batch, course, free order, verified ₹0 ledger row, ₹0 receipt and enrollment history remain stored.
+  - Uploaded batch-level study material row \`BD1\` remains published in \`learning_resources\`, and its \`learning_resource_sources\` row retains the original Google Drive provider/reference. This is an external Drive source; there are no Supabase Storage objects tied to this batch. Student delivery RPC correctly hides it while archived.
+  - Admin/Owner authorization remains available: simulating the active Owner identity and calling \`get_managed_batch_delete_preview(batch_id)\` returned the archived batch and dependency counts, including 1 learning resource, 1 learning-resource source, 1 enrollment, 3 orders, 1 payment-ledger row and 1 receipt; \`coursePreserved=true\`, \`questionBankPreserved=true\`, \`studentProfilesPreserved=true\`. No delete operation was performed.
+- This test batch has no subjects, modules, lectures, assessment tests, assignments or announcements; the single uploaded batch-level resource is the \`BD1\` Google Drive study material.
+- The automatic archive acceptance checks passed for the tested student, resource-delivery and Admin preview paths. No restoration or deletion was performed.
+- Latest Quality workflow \`52793025546\` completed successfully for branch commit \`65e7ed4f3b6e8fd03695cf7a2509f4ddb32d1132\`.
+- Latest Vercel Preview \`dpl_EH6BnTZSY2jPQtju7RvdC6aRnhSm\` is READY for the same commit: https://statistics-lover-rf65knzus-statistics-lover.vercel.app
+- PR #97 remains draft, open and unmerged. Production Supabase and Production deployment remain untouched.
+
+#### Batch Lifecycle Management next status
+
+- Automatic end-of-day archival: **verified in Development**.
+- Student access blocked after archive: **verified via user report and server-side access/resource RPC checks**.
+- Admin preview access to archived batch: **verified**.
+- Data retention for the test batch and uploaded Drive resource metadata: **verified**.
+- Permanent deletion flow: previously synthetic-tested only; still requires separate UI acceptance with a disposable test batch before merge/release.
+- Do not delete \`Batch Deletion 1\` during the archive acceptance; it is retained as the archived test record.
+
+
+---
+
+### Permanent deletion browser acceptance — Razorpay sandbox batch (2026-12-31)
+
+- Owner completed the Admin UI permanent-deletion flow for **[SANDBOX] Razorpay ₹1 Payment Test** (batch ID `ad5d1c9f-d089-4808-b6be-fd65ca9ecdcf`) in Development and reported that it worked successfully.
+- Pre-deletion Development verification:
+  - Parent course: **[SANDBOX] Razorpay Payment Verification**.
+  - Subject: **Shubhu 2**.
+  - 30 reusable Question Bank questions were linked to the subject and all 30 already had the correct five-field origin snapshot for course/batch/subject (module/lecture were not populated).
+  - 120 options; no separate answer-key rows for this question set (correct choices are represented on the options).
+  - The batch had 1 assessment test, 1 enrollment, 5 orders, 5 payments, 5 receipts and 1 offer.
+- Post-deletion verification in Development:
+  - Batch row: 0; subjects: 0; tests: 0; enrollments: 0; assignments: 0; announcements: 0; learning resources: 0; offers: 0; orders: 0; associated payments: 0; associated receipts: 0.
+  - All 30 Question Bank questions remain.
+  - All 120 Question Bank options remain.
+  - All 30 questions retain the original labels: course **[SANDBOX] Razorpay Payment Verification**, batch **[SANDBOX] Razorpay ₹1 Payment Test**, subject **Shubhu 2**.
+  - All 30 questions have subject/module/lecture taxonomy links detached (NULL); no origin-label failures.
+  - Parent course still exists (1 row). No question rows/options were deleted.
+- This is successful end-to-end Admin UI deletion acceptance against a real Development sandbox batch, beyond the earlier synthetic transaction/rollback tests. The owner confirmed the UI flow completed successfully.
+- Current feature branch commit at this handoff: `fac1129b098c64c04ca164533d81f72ee8089167`.
+- GitHub Quality run `52913192677` completed successfully on `fac1129...`.
+- Latest Vercel Preview for the same branch commit is READY: `https://statistics-lover-hygz1axn4-statistics-lover.vercel.app` (deployment `dpl_HkGQr9vRwYzPLTPweHYentM2GN6F`).
+- Cloudflare Workers branch preview deployed commit `fac1129...`: `https://19ac854d-statistics-lover.hiddenlovewithstatistics.workers.dev`.
+- PR #97 remains open, draft and unmerged. Do not merge or deploy to Production without explicit owner approval. Production Supabase and Production deployment have not been changed.
+- Batch Lifecycle Management acceptance status: automatic archive verified; student access restriction verified; Admin permanent deletion UI verified; reusable Question Bank preservation and origin metadata verified. Remaining steps are final PR review and explicit approval before merge/release.

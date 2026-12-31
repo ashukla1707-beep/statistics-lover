@@ -2808,3 +2808,31 @@ Development archive scheduler is active:
 - Do not delete the batch during this check. Do not alter Production.
 - Timing note to verify: the student's enrollment \`access_ends_at\` was stored as \`2026-12-31 00:00:00+00\` (05:30 IST), later than the 00:00 IST archive run. The archived-batch access guard must take precedence from midnight; explicitly test this. If any endpoint still grants student access between midnight and 05:30 IST, fix the timestamp calculation/authorization before closing the lifecycle feature.
 - Once archive acceptance is complete, record the results here and then move to the next feature. Do not mark archive behavior accepted before the checks above pass.
+
+
+### Batch auto-archive acceptance — verified 2026-12-31
+
+- Owner reports the student can no longer access **Batch Deletion 1** after the scheduled archive.
+- Development Supabase independently confirms:
+  - Batch ID \`e9db0855-3859-4836-91f0-4d8ab38a302f\` status is now \`archived\`; \`ends_on = 2026-12-30\`.
+  - Cron \`statistics-lover-archive-expired-batches\` remains active on \`30 18 * * *\` UTC (00:00 Asia/Kolkata).
+  - Cron run on \`2026-12-30 18:30:00 UTC\` / **2026-12-31 00:00 IST** completed with status \`succeeded\`; run record shows one row updated. Batch \`updated_at\` matches that archive execution.
+  - Simulated authenticated student check: \`private.has_batch_access(batch_id) = false\`; \`public.get_batch_learning_resources(batch_id)\` returns zero student-deliverable resources. Archived batch is excluded from the public/active student batch selection policy.
+  - The existing enrollment/order/receipt history was not deleted. At archive time, enrollment \`access_ends_at\` was \`2026-12-31 00:00:00+00\` (05:30 IST), so the archived status guard—not merely an expired enrollment timestamp—blocks student access from 00:00 IST.
+  - The batch, course, free order, verified ₹0 ledger row, ₹0 receipt and enrollment history remain stored.
+  - Uploaded batch-level study material row \`BD1\` remains published in \`learning_resources\`, and its \`learning_resource_sources\` row retains the original Google Drive provider/reference. This is an external Drive source; there are no Supabase Storage objects tied to this batch. Student delivery RPC correctly hides it while archived.
+  - Admin/Owner authorization remains available: simulating the active Owner identity and calling \`get_managed_batch_delete_preview(batch_id)\` returned the archived batch and dependency counts, including 1 learning resource, 1 learning-resource source, 1 enrollment, 3 orders, 1 payment-ledger row and 1 receipt; \`coursePreserved=true\`, \`questionBankPreserved=true\`, \`studentProfilesPreserved=true\`. No delete operation was performed.
+- This test batch has no subjects, modules, lectures, assessment tests, assignments or announcements; the single uploaded batch-level resource is the \`BD1\` Google Drive study material.
+- The automatic archive acceptance checks passed for the tested student, resource-delivery and Admin preview paths. No restoration or deletion was performed.
+- Latest Quality workflow \`52793025546\` completed successfully for branch commit \`65e7ed4f3b6e8fd03695cf7a2509f4ddb32d1132\`.
+- Latest Vercel Preview \`dpl_EH6BnTZSY2jPQtju7RvdC6aRnhSm\` is READY for the same commit: https://statistics-lover-rf65knzus-statistics-lover.vercel.app
+- PR #97 remains draft, open and unmerged. Production Supabase and Production deployment remain untouched.
+
+#### Batch Lifecycle Management next status
+
+- Automatic end-of-day archival: **verified in Development**.
+- Student access blocked after archive: **verified via user report and server-side access/resource RPC checks**.
+- Admin preview access to archived batch: **verified**.
+- Data retention for the test batch and uploaded Drive resource metadata: **verified**.
+- Permanent deletion flow: previously synthetic-tested only; still requires separate UI acceptance with a disposable test batch before merge/release.
+- Do not delete \`Batch Deletion 1\` during the archive acceptance; it is retained as the archived test record.

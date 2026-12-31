@@ -1,5 +1,16 @@
 # Statistics Lover — Project Handoff Context
 
+## Latest handoff update — December 31, 2026: Live Classroom fullscreen audio and teacher media-permission reliability
+
+- Confirmed fullscreen audio regression: the student immersive shared-screen branch previously replaced the normal classroom layout and unmounted every remote `ParticipantAudio` player. The remote audio sinks now live in a persistent, off-screen container outside the normal/immersive layout switch, so entering or exiting shared-screen fullscreen does not remove remote audio playback elements.
+- Added role-aware room subscription reconciliation. Student clients continue to explicitly subscribe only to teacher camera/microphone/screen-share plus approved peer microphones; teacher clients now explicitly subscribe to a student's microphone once permission is granted and unsubscribe it when revoked. The `TrackPublished` handler also subscribes to an approved student microphone that is published after the permission change.
+- Teacher permission actions now immediately run subscription reconciliation after the server response, including the bulk microphone-grant action. This avoids depending only on LiveKit's event timing or auto-subscribe behavior.
+- Development `livekit-recording` permission updates now explicitly retain `can_subscribe: true` and `can_publish_data: true` while changing only student publishing sources; no student permission update is intended to modify the teacher participant.
+- Fix commits on `feature/integrated-live-classroom-attendance`: `b68c144083297bbd50f2152fe6047aac9625d7aa` (frontend audio lifecycle and subscriptions), `f8123beabd2d0f32a9c561d1fb4b02810db40933` (persistent audio sink CSS), `2f0851e30e227ccb079a588d8b7253d5ca4cd416` (Development Edge Function permission preservation).
+- GitHub Quality run #1176 is validating the feature branch changes. Supabase Development `livekit-recording` was verified ACTIVE v9 before the updated version is deployed; Production remains unchanged. A fresh matching Vercel Preview and separate-device acceptance test are still required before declaring audio/video/screen-share end-to-end verified.
+- PR #99 remains open, draft and unmerged. Do not merge, mark ready, or deploy Production without explicit approval.
+
+
 ## Latest handoff update — December 31, 2026: Live Classroom live-permission and late-join reliability
 
 - Root cause found in student media permissions: the Development `livekit-token` student claim used `canPublish: true` with `canPublishSources: []`. In LiveKit, an empty source list means all track sources are allowed; it does not mean none. The UI had been hiding the controls based on metadata, while the underlying token did not enforce the intended lock.

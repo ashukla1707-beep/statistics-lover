@@ -1,6 +1,6 @@
 import { requireSupabase } from '../../services/supabase/client'
 
-export type RecordingRunState = 'waiting' | 'starting' | 'recording' | 'processing' | 'ready' | 'failed'
+export type RecordingRunState = 'waiting' | 'starting' | 'recording' | 'processing' | 'ready' | 'failed' | 'ended'
 
 export interface RecordingRunResult {
   state: RecordingRunState
@@ -9,6 +9,7 @@ export interface RecordingRunResult {
   message?: string
   error?: string
   microphoneAllowed?: boolean
+  cameraAllowed?: boolean
   studentIdentity?: string
 }
 
@@ -54,10 +55,15 @@ export async function startLiveClassroomRecording(lectureId: string, templateBas
 export async function stopLiveClassroomRecording(lectureId: string): Promise<RecordingRunResult> {
   return invokeRecording({ action: 'stop', lectureId })
 }
-export async function setLiveClassroomStudentMicrophone(
+export async function setLiveClassroomStudentMedia(
   lectureId: string,
   studentId: string,
+  mediaType: 'camera' | 'microphone',
   enabled: boolean,
 ): Promise<RecordingRunResult> {
-  return invokeRecording({ action: 'setStudentMicrophone', lectureId, studentId, enabled })
+  return invokeRecording({ action: 'setStudentMedia', lectureId, studentId, mediaType, enabled })
+}
+
+export async function endLiveClassroomSession(lectureId: string): Promise<RecordingRunResult> {
+  return invokeRecording({ action: 'endSession', lectureId })
 }

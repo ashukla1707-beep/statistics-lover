@@ -1,0 +1,195 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  RemoteTrackPublication,
+  Room,
+  RoomEvent,
+  Track,
+  type RemoteParticipant,
+  type RemoteTrack,
+} from 'livekit-client'
+import '../../styles/recording-template.css'
+
+type RecordingTrack = {
+  identity: string
+  source: Track.Source
+  track: RemoteTrack
+}
+
+function isTeacher(participant: RemoteParticipant) {
+  try {
+    const metadata = JSON.parse(participant.metadata || '{}') as { recordingRole?: unknown }
+    return metadata.recordingRole === 'teacher'
+  } catch {
+    return false
+  }
+}
+
+function getPresenter(room: Room): RemoteParticipant | null {
+  const teachers = [...room.remoteParticipants.values()].filter(isTeacher)
+  return teachers.find((participant) => Boolean(
+    participant.getTrackPublication(Track.Source.ScreenShare),
+  )) ?? teachers.find((participant) => Boolean(
+    participant.getTrackPublication(Track.Source.Camera)
+      || participant.getTrackPublication(Track.Source.Microphone),
+  )) ?? teachers[0] ?? null
+}
+
+function isRecordableSource(source: Track.Source) {
+  return source === Track.Source.Camera
+    || source === Track.Source.Microphone
+    || source === Track.Source.ScreenShare
+}
+
+function RecordingVideo({ track, className }: { track: RemoteTrack; className: string }) {
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+
+  useEffect(() => {
+    const element = videoRef.current
+    if (!element) return
+    track.attach(element)
+    return () => { track.detach(element) }
+  }, [track])
+
+  return <video ref={videoRef} className={className} autoPlay playsInline muted />
+}
+
+function RecordingAudio({ track }: { track: RemoteTrack }) {
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+
+  useEffect(() => {
+    const element = audioRef.current
+    if (!element) return
+    track.attach(element)
+    return () => { track.detach(element) }
+  }, [track])
+
+  return <audio ref={audioRef} autoPlay />
+}
+
+export function RecordingTemplatePage() {
+  const [presenterIdentity, setPresenterIdentity] = useState<string | null>(null)
+  const [tracks, setTracks] = useState<RecordingTrack[]>([])
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const serverUrl = params.get('url')
+    const token = params.get('token')
+    if (!serverUrl || !token) {
+      setError('Recording connection details are missing.')
+      return
+    }
+
+    const room = new Room({ adaptiveStream: false, dynacast: false })
+    let active = true
+    let recordingSignalled = false
+    let startFallback: number | undefined
+
+    const signalRecordingReady = () => {
+      if (recordingSignalled || !active) return
+      recordingSignalled = true
+      if (startFallback !== undefined) window.clearTimeout(startFallback)
+      console.log('START_RECORDING')
+    }
+
+    const removeParticipantTracks = (identity: string) => {
+      setTracks((current) => current.filter((item) => item.identity !== identity))
+    }
+
+    const reconcileSubscriptions = () => {
+      if (!active) return
+      const presenter = getPresenter(room)
+      const nextIdentity = presenter?.identity ?? null
+      setPresenterIdentity(nextIdentity)
+
+      for (const participant of room.remoteParticipants.values()) {
+        for (const publication of participant.trackPublications.values()) {
+          if (!(publication instanceof RemoteTrackPublication)) continue
+          const shouldSubscribe = participant.identity === nextIdentity
+            && isTeacher(participant)
+            && isRecordableSource(publication.source)
+          publication.setSubscribed(shouldSubscribe)
+        }
+      }
+    }
+
+    room.on(RoomEvent.ParticipantConnected, reconcileSubscriptions)
+    room.on(RoomEvent.ParticipantDisconnected, (participant) => {
+      removeParticipantTracks(participant.identity)
+      reconcileSubscriptions()
+    })
+    room.on(RoomEvent.TrackPublished, reconcileSubscriptions)
+    room.on(RoomEvent.TrackUnpublished, (publication, participant) => {
+      setTracks((current) => current.filter((item) =>
+        !(item.identity === participant.identity && item.source === publication.source),
+      ))
+      reconcileSubscriptions()
+    })
+    room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+      if (!active || !isTeacher(participant) || !isRecordableSource(publication.source)) return
+      const presenter = getPresenter(room)
+      if (presenter?.identity !== participant.identity) return
+      setPresenterIdentity(participant.identity)
+      setTracks((current) => [
+        ...current.filter((item) => !(item.identity === participant.identity && item.source === publication.source)),
+        { identity: participant.identity, source: publication.source, track },
+      ])
+      signalRecordingReady()
+    })
+    room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
+      track.detach()
+      setTracks((current) => current.filter((item) =>
+        !(item.identity === participant.identity && item.source === publication.source),
+      ))
+    })
+    room.on(RoomEvent.Disconnected, () => {
+      if (active) console.log('END_RECORDING')
+    })
+
+    void room.connect(serverUrl, token, { autoSubscribe: false })
+      .then(() => {
+        if (!active) return
+        reconcileSubscriptions()
+        // Give the teacher's camera/microphone a moment to subscribe before Egress starts.
+        startFallback = window.setTimeout(signalRecordingReady, 5000)
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : 'The recording layout could not connect to the classroom.')
+      })
+
+    return () => {
+      active = false
+      if (startFallback !== undefined) window.clearTimeout(startFallback)
+      room.removeAllListeners()
+      void room.disconnect()
+      setTracks([])
+    }
+  }, [])
+
+  const presenterTracks = tracks.filter((item) => item.identity === presenterIdentity)
+  const screenShare = presenterTracks.find((item) => item.source === Track.Source.ScreenShare)?.track
+  const camera = presenterTracks.find((item) => item.source === Track.Source.Camera)?.track
+  const microphone = presenterTracks.find((item) => item.source === Track.Source.Microphone)?.track
+
+  return (
+    <main className="recording-template-stage" aria-label="Teacher lecture recording">
+      {error ? (
+        <div className="recording-template-error">{error}</div>
+      ) : (
+        <>
+          {screenShare ? (
+            <RecordingVideo track={screenShare} className="recording-template-screen" />
+          ) : camera ? (
+            <RecordingVideo track={camera} className="recording-template-teacher-solo" />
+          ) : (
+            <div className="recording-template-waiting">Waiting for the teacher…</div>
+          )}
+          {screenShare && camera && (
+            <RecordingVideo track={camera} className="recording-template-teacher-inset" />
+          )}
+          {microphone && <RecordingAudio track={microphone} />}
+        </>
+      )}
+    </main>
+  )
+}

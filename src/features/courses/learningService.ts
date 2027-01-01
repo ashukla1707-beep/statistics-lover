@@ -314,8 +314,8 @@ export async function loadStudentDriveRecordingPlayback(lectureId: string): Prom
     })
   }
 
-  const worker = navigator.serviceWorker.controller ?? registration.active
-  if (!worker) throw new Error('The secure video player could not be activated.')
+  const worker = navigator.serviceWorker.controller
+  if (!worker) throw new Error('The secure video player could not take control of this page. Refresh and try again.')
   await postDrivePlaybackSession(worker, {
     type: 'SET_DRIVE_SESSION',
     accessToken: data.session.access_token,

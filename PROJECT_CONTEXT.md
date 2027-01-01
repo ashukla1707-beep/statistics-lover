@@ -1,3 +1,59 @@
+## Latest handoff update — January 1, 2027: protected in-app Drive resource viewer, opt-in downloads, and live R2 usage
+
+### User request
+- User showed the PDF preview opening in a separate browser tab with browser PDF toolbar controls. Requested study materials open only within the Statistics Lover site, without ordinary screenshot/download controls.
+- Asked for an explicit checkbox in the resource editor to grant a student download permission.
+- Also asked for current/live storage usage of the R2 bucket in the Temporary class recordings card.
+
+### In-app protected resource viewer
+- Updated src/features/courses/LearningPage.tsx: Google Drive resources now navigate to the internal /learn/:batchId/resource/:resourceId route instead of rendering a raw protected URL with target blank.
+- Added src/features/courses/ResourceViewerPage.tsx using the existing installed pdfjs-dist package. PDFs are rendered into an in-app canvas with page/zoom controls. No native browser PDF viewer, iframe/embed, print control, or default download control is used.
+- Canvas viewer includes a subtle Statistics Lover enrolled-learning watermark and disables the normal right-click context menu.
+- The viewer reuses the resource record loaded by the Learning page when its action URL is the canonical same-origin /__sl-drive-playback/resource/<uuid> route. Direct deep links perform the normal released-resource/batch-access lookup.
+- Route is protected by RequireAuth; browser history Back returns to the Learning page history entry and preserves the previously saved course scroll position.
+- Important limitation: a normal website cannot reliably prevent OS-level screenshots or screen recording, nor stop a determined authorized user from extracting bytes through developer tools. The in-app viewer removes ordinary browser PDF toolbar/download/print options, provides a watermark, and the server now rejects an explicit download request unless permission is enabled. Do not claim screenshot capture is impossible.
+
+### Download permission checkbox and backend enforcement
+- Development migration: 20270101132000_learning_resource_download_permissions.sql applied successfully.
+- Added public.learning_resource_sources.downloadable boolean NOT NULL DEFAULT false. Existing resources (including Ad test 9 -> Paper) and new resources default to false.
+- Added public.get_batch_learning_resource_download_flags(uuid), which returns only resource IDs and download flags for currently published/released resources in a batch the signed-in user is authorized to access. Execute is granted to authenticated users, not anon. It returns no source URLs.
+- src/features/admin/resourceAdminService.ts reads and saves the permission.
+- src/features/admin/ResourceManagementPage.tsx adds Allow students to download this file checkbox for Google Drive resources only. It is unchecked for new resources; switching provider to External clears it.
+- src/features/courses/learningService.ts loads the student permission flags in parallel with the released resource list.
+- src/features/courses/ResourceViewerPage.tsx only renders the optional Download button when the server-loaded permission flag is true. It targets the same-origin service-worker route with ?download=1; ordinary preview has no download control.
+- Updated public/sw.js (static cache v19) to add the viewer-only marker header for resource requests and forward download=1 to the Edge Function.
+- Updated supabase/functions/lecture-recording-playback/index.ts:
+  - Requires the resource viewer marker header for the protected resource stream route, preventing direct address-bar opening of the internal proxy URL.
+  - Re-validates the resource via the existing get_authorized_drive_source path (enrollment, content release, batch access).
+  - Looks up learning_resource_sources.downloadable on the server. download=1 returns 403 unless that flag is true.
+  - When download is allowed, only the explicit download request gets Content-Disposition: attachment; ordinary in-app viewer requests remain inline.
+  - Keeps original Google Drive URLs server-side and preserves no-store and Range support.
+  - After the first authorized byte sniff, persists detected mime_type and upstream filename when absent, ensuring later PDF range requests are consistently served as application/pdf.
+- Existing Ad test 9 resource record Paper was queried in Development: downloadable=false, mime_type=null, file_name=null. It remains view-only. First successful in-app PDF request should persist detected metadata.
+- Development Edge Function lecture-recording-playback: v13 ACTIVE. Active source re-fetched and verified viewer marker, server-side download permission check, inline/attachment mode, and MIME metadata enrichment.
+
+### Live R2 bucket usage
+- Added storageStats action to supabase/functions/livekit-recording/index.ts.
+- It checks user_roles and permits content_manager, admin, and owner only, then paginates ListObjectsV2Command over the configured R2 bucket and returns actual object count, total bytes and checked timestamp. It does not expose credentials or object names.
+- Added getLiveClassroomR2StorageStats() to src/features/admin/liveClassroomRecordingAdminService.ts.
+- The Temporary class recordings card in src/features/admin/DeliveryManagementPage.tsx displays live bucket usage, object count and last-updated time, with a manual refresh button and an automatic 60-second refresh while the admin section is active. This reports the entire configured bucket inventory, not only rows in the selected lecture.
+- Development Edge Function livekit-recording: v21 ACTIVE. Active source re-fetched and verified paginated list command and admin/content-manager role gate. Actual bucket listing result awaits first use of the UI because the available tool cannot invoke an authenticated user action directly.
+
+### Verification and rollout
+- GitHub Quality #1449 (run ID 53176715705) PASSED: Supabase migration version validation, TypeScript, 33 unit tests, ESLint and production build.
+- Latest feature branch commit before this context update: 0638e3bf20a93c32f34c66c72306fe4b7b9c1a6b.
+- PR #99 remains OPEN / DRAFT / UNMERGED.
+- Development database migration applied; lecture-recording-playback v13 ACTIVE; livekit-recording v21 ACTIVE.
+- Production DB, Edge Functions and R2 objects were not changed or deleted.
+- Frontend changes are on the feature branch and require the connected Cloudflare preview/build to pick up the new React app and Service Worker. This session did not verify a fresh Cloudflare deployment. The backend is already deployed to Development.
+
+### Acceptance tests after Cloudflare branch rebuild
+1. Open Ad test 9 -> Paper. It should remain within the Statistics Lover page, display the PDF canvas viewer with page/zoom controls, and show no browser PDF toolbar/ordinary download/print control.
+2. Since Paper currently has downloadable=false, there must be no Download button. Try the protected ?download=1 path only in a controlled test; backend should reject it with 403.
+3. In admin -> Study Material & Resources, edit Paper and tick Allow students to download this file; save. After the Learning page is refreshed, the in-app viewer should show Download. The download should work only because the saved flag is true.
+4. Confirm the first PDF request persists detected MIME and filename. Subsequent PDF range requests should report application/pdf.
+5. In admin -> Delivery -> select a live/hybrid lecture. Verify R2 bucket usage and object count display; click Refresh storage and check timestamp changes. If it fails, inspect the livekit-recording storageStats action logs for ListObjects permission.
+6. Remember: browser OS screenshot capture cannot be reliably blocked. The watermark and removal of standard viewer controls are deterrents, not a guarantee against capture.
 ## Follow-up handoff — January 1, 2027: Drive resource MIME sanitizer lint correction and Development v12
 
 - The first Quality attempt for the Ad test 9 Paper MIME-detection patch found one ESLint `no-control-regex` violation in the filename sanitizer. TypeScript and tests had passed; lint failed before build.

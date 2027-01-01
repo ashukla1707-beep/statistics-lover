@@ -1,3 +1,41 @@
+## Latest handoff update — January 1, 2027: faster protected Drive playback and reliable mobile fullscreen
+
+### User report and screen recording
+- Reviewed uploaded `1000384478.mp4` (11.95-second mobile screen capture, Android browser/custom tab). The player page appeared quickly, but the video surface stayed on a blank/initial play state for several seconds before the file rendered/played. The custom Statistics Lover fullscreen button was not visible over protected Drive/private-video sources.
+- Identified an existing conditional that rendered the player overlay (which contains the custom fullscreen button) only for non-Drive/non-Supabase providers. This hid the custom mobile fullscreen control for the protected HTML5 video player.
+
+### Playback performance changes
+- Applied Development migration `20270101115500_optimize_protected_drive_authorization`; matching source file `supabase/migrations/20270101115500_optimize_protected_drive_authorization.sql`.
+- Added service-role-only SQL resolver `public.get_authorized_drive_source(target_user,target_lecture,target_resource)`. One SQL query now validates active profile, source provider, lecture/resource publication and release windows, module/subject publication, nonarchived batch, and active/completed enrollment with access start/end dates. It returns the original provider reference only to service_role. Verified execution permissions: authenticated=false, anon=false, service_role=true.
+- Updated `supabase/functions/lecture-recording-playback/index.ts` to replace the former chain of sequential REST lookups with one `admin.rpc('get_authorized_drive_source', ...)` call for each lecture/resource media request. Authentication still uses the current Supabase user JWT; authorization still runs again on every initial and Range/seek request.
+- Added race-based upstream source selection: `drive.usercontent.google.com` and `drive.google.com/uc` are tried concurrently; the first valid file-byte response wins and the slower request is aborted. The function continues forwarding Range/If-Range and 200/206/416 plus Content-Range/Accept-Ranges, with `private, no-store` response behavior. This reduces sequential fallback delay without weakening auth or caching safeguards.
+- Development `lecture-recording-playback` deployed as v7 ACTIVE; deployed source re-fetched and verified to use both optimized lecture/resource RPC paths, parallel upstream selection, Range forwarding and manual JWT authentication. No bearer ticket or original Google URL is returned to the browser.
+
+### Player-page startup optimization
+- Applied Development migration `20270101120500_optimize_lecture_player_context`; matching source file `supabase/migrations/20270101120500_optimize_lecture_player_context.sql`.
+- Added authenticated RPC `public.get_student_lecture_player_context(target_batch,target_lecture)`. It returns only the selected published/released lecture's title, duration, module/subject/batch/course titles and current watch action. It uses `private.is_active_user()` and `private.has_batch_access()`; Google Drive `action_url` remains blank. Verified authenticated can execute, anon cannot.
+- `src/features/courses/LecturePlayerPage.tsx` no longer loads the student's full enrollment list plus every subject/module/lecture plus all batch delivery actions merely to open one recording. It uses the single focused player-context RPC and only requests the private Storage asset lookup when no configured Drive/external watch action exists.
+- Drive video uses `preload="auto"` once the student has entered its dedicated player page; private-storage videos retain metadata preload. The source remains behind the same-origin Service Worker route and protected backend.
+
+### Mobile fullscreen changes
+- The Statistics Lover custom fullscreen overlay is now rendered for all media providers, including Google Drive relay and private R2/Storage HTML5 videos. The custom button is shown on touch devices independent of whether the browser reports Element Fullscreen API support.
+- Added a mobile CSS fullscreen fallback: if `stage.requestFullscreen()` is unavailable or rejects, the video stage becomes a fixed, full visual-viewport layer with safe-area-aware controls, scroll lock, native video timeline, and Escape-to-exit behavior. When the browser supports fullscreen, the existing real fullscreen path remains preferred. The Android APK native fullscreen bridge is preserved.
+- New class styles are in `src/styles/drive-player.css`: `.lecture-player-stage-video` and `.lecture-player-stage-mobile-fullscreen`. Custom fullscreen control is placed at the video top-right to avoid covering the native bottom controls.
+
+### Verification and rollout
+- Final GitHub Quality run #1331 (run ID `53137753416`) PASSED migration-version validation, TypeScript, 33 unit tests, ESLint and production build.
+- Development database migrations applied: `20270101115500_optimize_protected_drive_authorization`, `20270101120500_optimize_lecture_player_context`.
+- Development Edge Function: `lecture-recording-playback` v7 ACTIVE.
+- Latest tested frontend app commit: `c24029df9e0b555bdc6364c8f044618947a73cad`; PR #99 remains OPEN / DRAFT / UNMERGED.
+- The user’s test clip was from an existing Cloudflare build before these new frontend changes. A fresh Cloudflare Worker deployment from the latest feature branch is needed before mobile fullscreen and focused player-start improvements are visible. This session has no connected Cloudflare deployment action; do not claim Cloudflare frontend deployment or end-to-end mobile playback verification.
+- Vercel Preview quota had previously blocked a fresh Preview; do not use an older Vercel URL to validate these changes. Production remains untouched.
+
+### Acceptance checks after rebuilding Cloudflare frontend
+1. Open the same Hybrid/Recorded lecture on Android and confirm the focused player page opens, video begins loading promptly, and the spinner/blank stage does not remain for several seconds.
+2. Confirm playback and seek/Range work after startup; speed/native timeline unaffected.
+3. Tap the Statistics Lover fullscreen button on mobile: the video stage should fill the available visual viewport, and controls remain usable. Exit using the button or Escape.
+4. Repeat on a phone browser where Element Fullscreen API is available and one where it is unavailable/blocked; the native Android app bridge should still work.
+5. Re-test a non-enrolled account and an expired enrollment; requests must still be denied, including Range requests.
 ## Deployment status refinement — January 1, 2027
 
 - Vercel latest READY Preview checked during all-Drive-source work: `https://statistics-lover-i36kq7mj9-statistics-lover.vercel.app`, commit `a35acbde9e6a149eb2c95f6e99072b9e88e1c16c`. This is the early migration-only commit and does not include the student resource player, unified PWA route or global AuthProvider session lifecycle. Do not use it for acceptance testing.

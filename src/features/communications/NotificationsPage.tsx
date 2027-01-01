@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {
-  getAnnouncementAttachmentPreviewUrl,loadMyLearningEngagement,
+  getAnnouncementAttachmentDownloadUrl,getAnnouncementAttachmentPreviewUrl,loadMyLearningEngagement,
   loadMyNotifications,loadMyStudentNotificationPreferences,loadMyUpcomingLiveClasses,
   listAnnouncementAttachments,markAllNotificationsRead,markNotificationRead,
   saveMyStudentNotificationPreferences,
@@ -68,26 +68,32 @@ function LiveClassCard({item,now}:{item:StudentLiveClass;now:number}){
 }
 
 function AttachmentPreviews({notification}:{notification:InAppNotification}){
-  const [items,setItems]=useState<Array<{attachment:AnnouncementAttachment;url:string}>>([])
+  const [items,setItems]=useState<Array<{attachment:AnnouncementAttachment;url:string;downloadUrl:string|null}>>([])
   const [error,setError]=useState('')
   useEffect(()=>{
     let active=true
     const attachmentsPromise=notification.sourceType==='announcement'&&notification.sourceId
       ?listAnnouncementAttachments(notification.sourceId):Promise.resolve([])
     void attachmentsPromise.then(async attachments=>{
-      const resolved=await Promise.all(attachments.map(async attachment=>({attachment,url:await getAnnouncementAttachmentPreviewUrl(attachment.storagePath)})))
+      const resolved=await Promise.all(attachments.map(async attachment=>{
+        const url=await getAnnouncementAttachmentPreviewUrl(attachment.storagePath)
+        const downloadUrl=attachment.allowDownload
+          ?await getAnnouncementAttachmentDownloadUrl(attachment.storagePath,attachment.fileName).catch(()=>null)
+          :null
+        return {attachment,url,downloadUrl}
+      }))
       if(active)setItems(resolved)
     }).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:'Attachment preview unavailable.')})
     return()=>{active=false}
   },[notification.sourceId,notification.sourceType])
   if(error)return <p className="notification-media-error">{error}</p>
   if(!items.length)return null
-  return <div className="notification-attachment-grid">{items.map(({attachment,url})=><div className="notification-attachment" key={attachment.id}>
+  return <div className="notification-attachment-grid">{items.map(({attachment,url,downloadUrl})=><div className="notification-attachment" key={attachment.id}>
     {attachment.mediaKind==='image'?<img src={url} alt={attachment.fileName} loading="lazy"/>:
       attachment.mediaKind==='video'?<video src={url} controls playsInline preload="metadata"/>:
       <iframe src={`${url}#toolbar=0&navpanes=0&view=FitH`} title={attachment.fileName} loading="lazy"/>}
     <div className="notification-attachment-footer"><span>{attachment.fileName}</span>
-      {attachment.allowDownload&&<a href={url} download={attachment.fileName}>Download</a>}
+      {downloadUrl&&<a href={downloadUrl} download={attachment.fileName}>Download</a>}
     </div>
   </div>)}</div>
 }

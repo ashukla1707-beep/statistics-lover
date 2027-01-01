@@ -9,13 +9,13 @@ export interface ManagedCoupon{id:string;code:string;description:string|null;dis
 export interface ManagedOrder{
   id:string;orderNumber:string;studentId:string;studentName:string|null;studentEmail:string|null;courseTitle:string;batchTitle:string
   currency:string;subtotalMinor:number;discountMinor:number;totalMinor:number;couponCode:string|null;status:CommerceOrderStatus
-  provider:CommercePaymentProvider;paymentReference:string|null;createdAt:string;paidAt:string|null;receiptNumber:string|null
+  provider:CommercePaymentProvider;providerOrderReference:string|null;paymentReference:string|null;expiresAt:string;createdAt:string;paidAt:string|null;receiptNumber:string|null
 }
 type OfferRow={id:string;batch_id:string;currency:string;list_price_minor:number;sale_price_minor:number|null;access_days:number|null;status:CommerceOfferStatus}
 type CouponRow={id:string;code:string;description:string|null;discount_type:CommerceDiscountType;discount_value:number;max_discount_minor:number|null;min_order_minor:number;starts_at:string|null;ends_at:string|null;max_redemptions:number|null;per_user_limit:number;is_active:boolean}
 type OrderRow={
   id:string;order_number:string;student_id:string;currency:string;subtotal_minor:number;discount_minor:number;total_minor:number;coupon_code:string|null
-  status:CommerceOrderStatus;provider:CommercePaymentProvider;provider_payment_reference:string|null;created_at:string;paid_at:string|null
+  status:CommerceOrderStatus;provider:CommercePaymentProvider;provider_order_reference:string|null;provider_payment_reference:string|null;expires_at:string;created_at:string;paid_at:string|null
   student:{full_name:string|null;email:string|null}|null
   batch:{title:string;course:{title:string}|null}|null
   receipt:Array<{receipt_number:string}>|null
@@ -46,16 +46,27 @@ export async function saveManagedCoupon(input:{id:string|null;code:string;descri
 export async function deleteManagedCoupon(id:string){const {error}=await requireSupabase().from('commerce_coupons').delete().eq('id',id);if(error)throw error}
 export async function listManagedOrders():Promise<ManagedOrder[]>{
   const {data,error}=await requireSupabase().from('commerce_orders').select(`
-    id,order_number,student_id,currency,subtotal_minor,discount_minor,total_minor,coupon_code,status,provider,provider_payment_reference,created_at,paid_at,
+    id,order_number,student_id,currency,subtotal_minor,discount_minor,total_minor,coupon_code,status,provider,provider_order_reference,provider_payment_reference,expires_at,created_at,paid_at,
     student:profiles!commerce_orders_student_id_fkey(full_name,email),
     batch:batches!commerce_orders_batch_id_fkey(title,course:courses!batches_course_id_fkey(title)),
     receipt:commerce_receipts!commerce_receipts_order_id_fkey(receipt_number)
   `).order('created_at',{ascending:false}).limit(200)
   if(error)throw error
-  return ((data??[]) as unknown as OrderRow[]).map(r=>({id:r.id,orderNumber:r.order_number,studentId:r.student_id,studentName:r.student?.full_name??null,studentEmail:r.student?.email??null,courseTitle:r.batch?.course?.title??'Course',batchTitle:r.batch?.title??'Batch',currency:r.currency,subtotalMinor:r.subtotal_minor,discountMinor:r.discount_minor,totalMinor:r.total_minor,couponCode:r.coupon_code,status:r.status,provider:r.provider,paymentReference:r.provider_payment_reference,createdAt:r.created_at,paidAt:r.paid_at,receiptNumber:r.receipt?.[0]?.receipt_number??null}))
+  return ((data??[]) as unknown as OrderRow[]).map(r=>({id:r.id,orderNumber:r.order_number,studentId:r.student_id,studentName:r.student?.full_name??null,studentEmail:r.student?.email??null,courseTitle:r.batch?.course?.title??'Course',batchTitle:r.batch?.title??'Batch',currency:r.currency,subtotalMinor:r.subtotal_minor,discountMinor:r.discount_minor,totalMinor:r.total_minor,couponCode:r.coupon_code,status:r.status,provider:r.provider,providerOrderReference:r.provider_order_reference,paymentReference:r.provider_payment_reference,expiresAt:r.expires_at,createdAt:r.created_at,paidAt:r.paid_at,receiptNumber:r.receipt?.[0]?.receipt_number??null}))
 }
-export async function markManagedOrderPaid(orderId:string,paymentReference:string){
-  const {data,error}=await requireSupabase().rpc('mark_commerce_order_paid',{target_order:orderId,payment_reference:paymentReference.trim()||null})
+export async function markManagedOrderPaid(input:{
+  orderId:string
+  paymentReference:string
+  amountMinor:number
+  paymentMethod:'upi'|'bank_transfer'|'cash'|'cheque'|'other'
+}){
+  const {data,error}=await requireSupabase().rpc('mark_commerce_order_paid',{
+    target_order:input.orderId,
+    payment_reference:input.paymentReference.trim(),
+    amount_minor:input.amountMinor,
+    payment_method:input.paymentMethod,
+    confirmed_received:true,
+  })
   if(error)throw error
   return data as string
 }

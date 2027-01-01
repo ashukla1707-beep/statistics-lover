@@ -74,7 +74,7 @@ begin
     raise exception 'owner: order visibility failed';
   end if;
 
-  v_receipt:=public.mark_commerce_order_paid(v_order,'STAGE5-MANUAL');
+  v_receipt:=public.mark_commerce_order_paid(v_order,'STAGE5-MANUAL-UTR',40000,'bank_transfer',true);
   if v_receipt is null then raise exception 'owner: payment finalize failed'; end if;
   if not exists(select 1 from public.commerce_orders where id=v_order and status='paid') then
     raise exception 'owner: paid status missing';

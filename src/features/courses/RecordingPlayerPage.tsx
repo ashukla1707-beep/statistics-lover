@@ -84,12 +84,18 @@ export function RecordingPlayerPage() {
 
     try {
       if (typeof video.requestFullscreen === 'function') {
-        void video.requestFullscreen().catch(() => {
+        void video.requestFullscreen().then(() => {
+          nativeFullscreenEnteredRef.current = true
+          nativeFullscreenExitHandledRef.current = false
+          setIsFullscreen(true)
+        }).catch(() => {
           video.controls = false
           nativeFullscreenEnteredRef.current = false
         })
       } else if (typeof video.webkitEnterFullscreen === 'function') {
         video.webkitEnterFullscreen()
+        nativeFullscreenEnteredRef.current = true
+        setIsFullscreen(true)
       } else {
         video.controls = false
       }
@@ -385,11 +391,17 @@ export function RecordingPlayerPage() {
     try {
       video.controls = true
       if (typeof video.requestFullscreen === 'function') {
-        void video.requestFullscreen().catch(() => {
+        void video.requestFullscreen().then(() => {
+          nativeFullscreenEnteredRef.current = true
+          nativeFullscreenExitHandledRef.current = false
+          setIsFullscreen(true)
+        }).catch(() => {
           video.controls = false
         })
       } else if (typeof video.webkitEnterFullscreen === 'function') {
         video.webkitEnterFullscreen()
+        nativeFullscreenEnteredRef.current = true
+        setIsFullscreen(true)
       }
     } catch {
       video.controls = false
@@ -479,7 +491,7 @@ export function RecordingPlayerPage() {
       <div className="live-classroom-ambient" aria-hidden="true" />
       <div className="container live-classroom-shell recording-player-shell">
         <header className="recording-player-page-header">
-          <button type="button" className="recording-player-back" onClick={navigateBackToCourse}>← Back to course</button>
+          <button type="button" className="back-link recording-player-back" onClick={navigateBackToCourse}>← Back to course</button>
           <div className="live-classroom-heading">
             <div className="live-classroom-heading-copy">
               <span className="eyebrow">Statistics Lover · Saved class</span>

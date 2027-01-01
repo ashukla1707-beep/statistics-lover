@@ -8,7 +8,9 @@ import {
   deleteTemporaryLiveClassroomRecording,
   forceDeleteTemporaryLiveClassroomRecording,
   getLiveClassroomRecordingDownloadUrl,
+  getLiveClassroomR2StorageStats,
   listManagedLiveClassroomRecordings,
+  type LiveClassroomR2StorageStats,
   type ManagedLiveClassroomRecording,
 } from './liveClassroomRecordingAdminService'
 import {
@@ -87,6 +89,8 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
   const [notice, setNotice] = useState<string | null>(null)
   const [hasSavedDriveWatchLink, setHasSavedDriveWatchLink] = useState(false)
   const [classroomRecordings, setClassroomRecordings] = useState<ManagedLiveClassroomRecording[]>([])
+  const [r2StorageStats, setR2StorageStats] = useState<LiveClassroomR2StorageStats | null>(null)
+  const [r2StorageStatsBusy, setR2StorageStatsBusy] = useState(false)
   const [recordingBusyId, setRecordingBusyId] = useState<string | null>(null)
   const [pendingForceDeleteRecordingId, setPendingForceDeleteRecordingId] = useState<string | null>(null)
 
@@ -280,10 +284,25 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     }
   }
 
+  async function refreshR2StorageStats() {
+    setR2StorageStatsBusy(true)
+    try {
+      setR2StorageStats(await getLiveClassroomR2StorageStats())
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setR2StorageStatsBusy(false)
+    }
+  }
+
   async function refreshClassroomRecordings() {
     if (!selectedLecture) return
     try {
-      setClassroomRecordings(await listManagedLiveClassroomRecordings(selectedLecture.id))
+      const [recordings] = await Promise.all([
+        listManagedLiveClassroomRecordings(selectedLecture.id),
+        refreshR2StorageStats(),
+      ])
+      setClassroomRecordings(recordings)
     } catch (cause) {
       setError(errorMessage(cause))
     }
@@ -352,6 +371,13 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
   const hasInternalLiveClassroom = (selectedLecture?.deliveryMode === 'live' || selectedLecture?.deliveryMode === 'hybrid')
     && Boolean(selectedLecture?.scheduledAt && selectedLecture.durationMinutes && selectedLecture.durationMinutes >= 10)
   const canWatch = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid'
+
+  useEffect(() => {
+    if (!hasInternalLiveClassroom || teacherMode) return
+    void refreshR2StorageStats()
+    const timer = window.setInterval(() => { void refreshR2StorageStats() }, 60_000)
+    return () => window.clearInterval(timer)
+  }, [hasInternalLiveClassroom, teacherMode])
 
   const availabilityFields = (form: SourceForm, setForm: (value: SourceForm) => void) => (
     <div className="delivery-window-grid">
@@ -431,6 +457,20 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
               <div className="admin-panel-heading compact">
                 <div><span>Temporary class recordings</span><h2>Download MP4</h2></div>
                 <button className="button button-small button-secondary" type="button" onClick={() => void refreshClassroomRecordings()}>Refresh</button>
+              </div>
+              <div className="delivery-r2-storage-panel" aria-live="polite">
+                <div>
+                  <span>Live R2 bucket storage</span>
+                  <strong>{r2StorageStats ? formatVideoBytes(r2StorageStats.totalBytes) : r2StorageStatsBusy ? 'Checking…' : 'Unavailable'}</strong>
+                  <small>
+                    {r2StorageStats
+                      ? `${r2StorageStats.objectCount.toLocaleString()} objects · Updated ${new Date(r2StorageStats.checkedAt).toLocaleTimeString()}`
+                      : 'Showing current bucket inventory when available'}
+                  </small>
+                </div>
+                <button className="button button-small button-secondary" type="button" disabled={r2StorageStatsBusy} onClick={() => void refreshR2StorageStats()}>
+                  {r2StorageStatsBusy ? 'Refreshing…' : 'Refresh storage'}
+                </button>
               </div>
               {classroomRecordings.length === 0 ? (
                 <p className="admin-empty">No classroom recordings have been created for this lecture yet.</p>

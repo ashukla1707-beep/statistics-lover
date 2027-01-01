@@ -305,7 +305,7 @@ export function LecturePlayerPage() {
         if (target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(target.tagName)) return
       }
 
-      const video = videoRef.current
+      const video = videoRef.current as NativeFullscreenVideo | null
       if (!video) return
       const key = event.key.toLowerCase()
       let handled = true

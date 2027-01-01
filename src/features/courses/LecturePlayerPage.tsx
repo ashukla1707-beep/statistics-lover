@@ -413,7 +413,7 @@ export function LecturePlayerPage() {
                 controls
                 autoPlay
                 playsInline
-                preload="metadata"
+                preload={state.action.provider === 'google_drive' ? 'auto' : 'metadata'}
                 controlsList="nodownload"
                 crossOrigin="anonymous"
               />

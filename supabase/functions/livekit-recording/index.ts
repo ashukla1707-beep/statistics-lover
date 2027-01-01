@@ -229,7 +229,8 @@ Deno.serve(async (req: Request) => {
         return json({ error: "The recording must be started from the Statistics Lover Preview or app." }, 400);
       }
       const isStatisticsLoverDeployment = originUrl.hostname === "statistics-lover.vercel.app"
-        || /^statistics-lover-[a-z0-9-]+-statistics-lover\.vercel\.app$/i.test(originUrl.hostname);
+        || /^statistics-lover-[a-z0-9-]+-statistics-lover\.vercel\.app$/i.test(originUrl.hostname)
+        || originUrl.hostname === "feature-integrated-live-classroom-attendance-statistics-lover.hiddenlovewithstatistics.workers.dev";
       if (
         originUrl.protocol !== "https:"
         || !isStatisticsLoverDeployment

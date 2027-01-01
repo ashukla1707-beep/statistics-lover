@@ -7,7 +7,7 @@ import { AdminSubnav } from './AdminSubnav'
 import { listManagedSubjects,type ManagedSubject } from './contentAdminService'
 import { deleteAnnouncement,listManagedAnnouncements,saveAnnouncement,type AnnouncementScope,type AnnouncementStatus,type ManagedAnnouncement } from '../communications/announcementService'
 
-type FormState={id:string|null;scope:AnnouncementScope;batchId:string;subjectId:string;title:string;body:string;status:AnnouncementStatus;publishAt:string;expiresAt:string}
+type FormState={id:string|null;scope:AnnouncementScope;batchId:string;subjectId:string;title:string;body:string;status:AnnouncementStatus;publishAt:string;expiresAt:string;mobilePush:boolean}
 const errorMessage=(error:unknown)=>error instanceof Error?error.message:'Something went wrong.'
 const toLocal=(value:string|null)=>{if(!value)return'';const date=new Date(value);return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16)}
 const humanize=(value:string)=>value.replaceAll('_',' ').replace(/\b\w/g,(letter)=>letter.toUpperCase())
@@ -43,13 +43,13 @@ export function AnnouncementManagementPage({teacherMode=false}:{teacherMode?:boo
     const scope:AnnouncementScope=teacherMode?'batch':'global'
     if(teacherMode&&!firstBatch){setError('No assigned batch is available for announcements.');return}
     setSubjects(firstBatch?await loadSubjects(firstBatch.id):[])
-    setForm({id:null,scope,batchId:firstBatch?.id??'',subjectId:'',title:'',body:'',status:'draft',publishAt:'',expiresAt:''})
+    setForm({id:null,scope,batchId:firstBatch?.id??'',subjectId:'',title:'',body:'',status:'draft',publishAt:'',expiresAt:'',mobilePush:false})
     setError(null);setNotice(null)
   }
   async function edit(item:ManagedAnnouncement){
     const rows=item.batchId?await loadSubjects(item.batchId):[]
     setSubjects(rows)
-    setForm({id:item.id,scope:item.scope,batchId:item.batchId??'',subjectId:item.subjectId??'',title:item.title,body:item.body,status:item.status,publishAt:toLocal(item.publishAt),expiresAt:toLocal(item.expiresAt)})
+    setForm({id:item.id,scope:item.scope,batchId:item.batchId??'',subjectId:item.subjectId??'',title:item.title,body:item.body,status:item.status,publishAt:toLocal(item.publishAt),expiresAt:toLocal(item.expiresAt),mobilePush:item.mobilePushEnabled})
     setError(null);setNotice(null)
   }
   async function save(event:FormEvent){
@@ -61,6 +61,7 @@ export function AnnouncementManagementPage({teacherMode=false}:{teacherMode?:boo
         subjectId:form.scope==='subject'?form.subjectId||null:null,title:form.title,body:form.body,status:form.status,
         publishAt:form.publishAt?new Date(form.publishAt).toISOString():null,
         expiresAt:form.expiresAt?new Date(form.expiresAt).toISOString():null,
+        mobilePush:form.mobilePush,
       })
       await refresh()
       setForm(null)
@@ -72,7 +73,7 @@ export function AnnouncementManagementPage({teacherMode=false}:{teacherMode?:boo
         const inAppMessage=isScheduled
           ? `in-app notifications are scheduled for ${result.inAppRecipients} eligible students`
           : `in-app notifications were created for ${result.inAppRecipients} eligible students`
-        setNotice(`Announcement ${isScheduled?'scheduled':'published'}; ${inAppMessage}.`)
+        setNotice(`Announcement ${isScheduled?'scheduled':'published'}; ${inAppMessage}${result.mobilePushRequested?'; important mobile pushes are queued for registered devices':''}.`)
       }
     }catch(e){setError(errorMessage(e))}finally{setSaving(false)}
   }
@@ -98,11 +99,12 @@ export function AnnouncementManagementPage({teacherMode=false}:{teacherMode?:boo
         <label className="form-field"><span>Status</span><select value={form.status} onChange={e=>setForm(current=>current&&({...current,status:e.target.value as AnnouncementStatus}))}><option value="draft">Draft</option><option value="published">Published</option><option value="archived">Archived</option></select></label>
         <label className="form-field"><span>Publish at</span><input type="datetime-local" value={form.publishAt} onChange={e=>setForm(current=>current&&({...current,publishAt:e.target.value}))}/></label>
         <label className="form-field"><span>Expires at</span><input type="datetime-local" value={form.expiresAt} onChange={e=>setForm(current=>current&&({...current,expiresAt:e.target.value}))}/></label>
+        <label className="form-field admin-field-wide"><span className="admin-checkbox-label"><input type="checkbox" checked={form.mobilePush} onChange={e=>setForm(current=>current&&({...current,mobilePush:e.target.checked}))}/> Send as an important mobile notification</span><small>Students still receive this in their in-app inbox. Turn this on only when a phone notification is important.</small></label>
         <label className="form-field admin-field-wide"><span>Title</span><input required minLength={2} maxLength={180} value={form.title} onChange={e=>setForm(current=>current&&({...current,title:e.target.value}))}/></label>
         <label className="form-field admin-field-wide"><span>Message</span><textarea required minLength={2} maxLength={10000} rows={6} value={form.body} onChange={e=>setForm(current=>current&&({...current,body:e.target.value}))}/></label>
       </div><div className="admin-form-actions"><button className="button button-small" disabled={saving}>{saving?'Saving…':form.status==='published'?'Publish announcement':'Save announcement'}</button><button type="button" className="admin-text-button" onClick={()=>setForm(null)}>Cancel</button></div></form></AdminDialog>}
       {!announcements.length&&!loading&&<p className="admin-empty">No announcements in your scope yet.</p>}
-      <div className="announcement-admin-list">{announcements.map((item)=>{const batch=item.batchId?batchMap.get(item.batchId):null;const subject=item.subjectId?subjectMap.get(item.subjectId):null;return <article key={item.id}><div><div className="announcement-badges"><span className={`admin-status admin-status-${item.status==='published'?'active':item.status==='draft'?'scheduled':'archived'}`}>{item.status}</span><span>{humanize(item.scope)}</span></div><strong>{item.title}</strong><p>{item.body}</p><small>{item.scope==='global'?'All active students':item.scope==='batch'?(batch?.title??'Batch'):`${batch?.title??'Batch'} · ${subject?.title??'Subject'}`}{item.publishAt?` · Publishes ${new Date(item.publishAt).toLocaleString()}`:''}{item.expiresAt?` · Expires ${new Date(item.expiresAt).toLocaleString()}`:''}</small></div><div className="lecture-admin-actions"><button className="admin-text-button" onClick={()=>void edit(item)}>Edit</button>{canDelete&&<button className="admin-danger-button" disabled={saving} onClick={()=>void remove(item.id)}>Delete</button>}</div></article>})}</div>
+      <div className="announcement-admin-list">{announcements.map((item)=>{const batch=item.batchId?batchMap.get(item.batchId):null;const subject=item.subjectId?subjectMap.get(item.subjectId):null;return <article key={item.id}><div><div className="announcement-badges"><span className={`admin-status admin-status-${item.status==='published'?'active':item.status==='draft'?'scheduled':'archived'}`}>{item.status}</span><span>{humanize(item.scope)}</span>{item.mobilePushEnabled&&<span>Mobile push</span>}</div><strong>{item.title}</strong><p>{item.body}</p><small>{item.scope==='global'?'All active students':item.scope==='batch'?(batch?.title??'Batch'):`${batch?.title??'Batch'} · ${subject?.title??'Subject'}`}{item.publishAt?` · Publishes ${new Date(item.publishAt).toLocaleString()}`:''}{item.expiresAt?` · Expires ${new Date(item.expiresAt).toLocaleString()}`:''}</small></div><div className="lecture-admin-actions"><button className="admin-text-button" onClick={()=>void edit(item)}>Edit</button>{canDelete&&<button className="admin-danger-button" disabled={saving} onClick={()=>void remove(item.id)}>Delete</button>}</div></article>})}</div>
     </section>
   </div></section>
 }

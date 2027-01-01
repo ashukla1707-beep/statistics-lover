@@ -1,3 +1,95 @@
+# CURRENT PROJECT HANDOFF — January 1, 2027, 3:08 PM IST
+
+## Current working mode and user intent
+
+- User has confirmed that the Live Classroom experience and recording flow are working well. The next requested work should focus on **UI changes only**.
+- Treat existing recording, attendance, LiveKit, permission, storage and session lifecycle behavior as accepted baseline. Do not refactor or alter these areas during UI-only requests unless the user explicitly asks or a UI change cannot be done safely without it.
+- Make requested UI changes in small, scoped commits, run the full Quality workflow, and report exactly which environment has been updated.
+- Do not ask the user to repeat requirements already captured in the recent project context or conversations.
+- Do not deploy Production, merge PR #99, or change Production data/config without explicit user approval.
+
+## Repository and branch
+
+- Repository: `ashukla1707-beep/statistics-lover`
+- Active feature branch: `feature/integrated-live-classroom-attendance`
+- Pull request: [PR #99](https://github.com/ashukla1707-beep/statistics-lover/pull/99)
+- PR state: OPEN, DRAFT, UNMERGED.
+- Latest branch head: `70da06987fe148b1c9593a88b924e5051195e4e2`.
+- Latest GitHub Quality workflow: #1219, run ID `53094310224`, PASSED. Migration version check, TypeScript, 33 unit tests, ESLint and production build all passed.
+- Current Vercel Preview from this exact commit is READY:
+  - URL: `https://statistics-lover-ccy38dope-statistics-lover.vercel.app`
+  - Branch alias: `https://statistics-lover-git-feature-integrated-4c4e1c-statistics-lover.vercel.app`
+  - Deployment ID: `dpl_HPFdvDmVZaV5ezokXPacDVWgzweD`
+  - Commit: `70da06987fe148b1c9593a88b924e5051195e4e2`
+- The current Vercel preview contains the latest branch code (including the screen-share clarity changes). A separate Cloudflare deployment action is not connected in this session; while the exact Cloudflare Workers preview hostname is allowed by the Development LiveKit origin check, do not claim Cloudflare has rebuilt from this branch unless verified.
+- Do not confuse the currently READY Vercel Preview with Production.
+
+## Live Classroom recording — accepted implementation
+
+### Successful end-to-end test evidence
+
+- **Ad test 3:** LiveKit `EGRESS_COMPLETE`; recording row `ready`; 447 seconds; 160,083,115 bytes; `egress_ended` webhook received. This test verified the Cloudflare preview origin and successful MP4 finalization.
+- **Ad test 4:** LiveKit `EGRESS_COMPLETE`; recording row `ready`; 383 seconds; 115,216,265 bytes; `egress_ended` webhook received; no failure reason. User downloaded and reviewed this video and confirmed that overall recording looked good. User reported shared-screen content was blurred until around 3:15, then became clear; a follow-up screen-share quality improvement has since been implemented.
+- Earlier Ad test / Ad test 2 (and older tests) ended `EGRESS_ABORTED` with `End reason: StopEgress API` and no recoverable MP4. These are historical failures and do not represent the current lifecycle implementation.
+
+### Recording lifecycle and reliability
+
+- Development Supabase project: `wjsudutyvsssfhrdqvbr`.
+- Active Development functions:
+  - `livekit-recording` v15
+  - `livekit-webhook` v12
+  - `livekit-recording-reconciler` v4
+  - `livekit-token` v14
+- Server-side reconciler is scheduled every minute using `pg_cron` + `pg_net`; job `statistics-lover-livekit-recording-reconciler` is active.
+- Reconciler authenticates using a private random token in Supabase Vault with service-role-only hash validation. It only acts on ended/cancelled/expired sessions.
+- Recording stop checks LiveKit `ListEgress`; sends `StopEgress` only for `EGRESS_ACTIVE`; waits during `EGRESS_STARTING` and `EGRESS_ENDING`; room deletion is deferred until the completion webhook / terminal finalization.
+- Webhook stores LiveKit Egress status and diagnostics and verifies the completed MP4 in private Cloudflare R2 before status becomes `ready`.
+- Recording template signals `START_RECORDING` only after its LiveKit connection is established and the render layout has committed; the old unconditional 8-second fallback was removed.
+- Exact Cloudflare Workers origin allowed in Development: `feature-integrated-live-classroom-attendance-statistics-lover.hiddenlovewithstatistics.workers.dev`. Do not broaden to wildcard `workers.dev`. The production Vercel hostname and approved Vercel Preview hostname pattern remain allowed.
+- Recording UI indicator polls server state every 3 seconds while a class is connected and displays `● Recording · private draft` after the backend confirms recording. Status moves to finalizing/ready after completion.
+
+### Accepted recording composition
+
+- Teacher screen-share is the full-frame background.
+- When teacher camera is ON, the camera appears as a small 16:9 picture-in-picture overlay in the **bottom-right** corner, approximately 24% width with max width 420px.
+- When teacher camera is OFF/muted/unpublished while screen sharing continues, remove the camera overlay and record the shared screen only.
+- When screen-share is OFF and teacher camera is ON, teacher camera is full-frame.
+- Preserve this behavior in future UI changes.
+
+### Camera and screen-share quality settings
+
+- Teacher camera capture requests 1920x1080 at 30 FPS; camera publishing target is up to 4 Mbps / 30 FPS.
+- Student camera capture requests 1280x720 at 30 FPS.
+- LiveKit adaptive stream, dynacast and simulcast remain enabled.
+- Teacher screen-share capture requests 1920x1080 at 30 FPS with `contentHint: 'detail'`.
+- Screen-share primary publishing preset: `ScreenSharePresets.h1080fps30` (1080p/30, preset encoding); explicit fallback simulcast layer: `ScreenSharePresets.h720fps15`; degradation preference favors maintaining resolution.
+- Recording template explicitly requests `VideoQuality.HIGH` and 30 FPS for teacher screen-share publication before subscribing.
+- Teacher browser logs `LIVE_CLASSROOM_VIDEO_QUALITY` (capture dimensions, FPS, outbound stats, packet loss, quality limitation and connection quality).
+- Recording template logs `RECORDING_TEMPLATE_SCREEN_QUALITY` every 15 seconds and on subscription (receiver dimensions, FPS, decoded/dropped frames, packet loss, jitter, bytes received and current bitrate).
+- These are requested/configured targets, not guaranteed results; actual video quality still depends on device capability, source/display capture, network bandwidth and LiveKit adaptation.
+- User wants this quality baseline preserved while proceeding with UI-only improvements. Do not make unrequested bitrate changes.
+
+## Multiple simultaneous classes
+
+- Current implementation has one LiveKit room and a distinct recording row / unique MP4 object path per classroom session. Recording duplicate protection is scoped to a session rather than globally.
+- Ending one class targets that session's Egress ID and room.
+- Architectural support is in place for independent simultaneous classes, but a concurrent multi-class end-to-end load test has not yet been recorded. Do not state concurrency capacity as proven; LiveKit Egress account/processing limits still apply.
+
+## Production and safety boundaries
+
+- Production has not been changed for the recording improvements described above.
+- PR #99 remains draft and unmerged.
+- Keep all new changes on the feature branch unless the user explicitly requests otherwise.
+- Before changing backend behavior, check whether the request can be satisfied with UI-only work.
+- Preserve question bank independence and previously established batch/course lifecycle behavior; these are separate project requirements captured in the historical context below.
+
+## Immediate next-step instruction
+
+- The user now wants to make UI changes. Ask only for the first specific UI change or act directly on the screenshot/instructions they provide.
+- Keep the accepted Live Classroom/recording functionality stable. For each UI change: inspect the exact component, make a narrow change, run Quality checks, update this context file, and do not deploy Production without approval.
+
+---
+
 ## Latest handoff update — January 1, 2027: improve initial screen-share recording clarity
 
 - User reported in Ad test 4 that the shared-screen portion was blurry through roughly 3:15 of the MP4, then became clear. This suggests the incoming/forwarded screen-share quality may have started on a lower layer or low effective resolution and later adapted upward. Existing Ad test 4 logs do not retain receiver-side frame dimensions at that timestamp, so the exact cause is not proven.

@@ -737,7 +737,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   target_batch uuid;
 begin
@@ -763,7 +763,7 @@ begin
   );
   return new;
 end;
-$;
+$$;
 revoke all on function private.notify_published_lecture() from public,anon,authenticated,service_role;
 drop trigger if exists lectures_notify_students on public.lectures;
 create trigger lectures_notify_students
@@ -776,7 +776,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 begin
   if new.status<>'published'::public.academic_content_status then
     update public.in_app_notifications
@@ -800,14 +800,14 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 
 create or replace function private.notify_assignment_grade_release()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   assignment_row record;
   student_row uuid;
@@ -849,7 +849,7 @@ begin
     available_at=excluded.available_at,push_priority=true;
   return new;
 end;
-$;
+$$;
 revoke all on function private.notify_assignment_grade_release() from public,anon,authenticated,service_role;
 drop trigger if exists assignment_submissions_notify_grade on public.assignment_submissions;
 create trigger assignment_submissions_notify_grade
@@ -862,7 +862,7 @@ returns integer
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   sched record;
   available_time timestamptz;
@@ -920,7 +920,7 @@ begin
   end loop;
   return inserted_count;
 end;
-$;
+$$;
 revoke all on function private.notify_assessment_results_release(uuid) from public,anon,authenticated,service_role;
 
 -- Immediate-result tests notify each student when their own attempt is submitted.
@@ -929,7 +929,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   result_row record;
   student_row uuid;
@@ -966,7 +966,7 @@ begin
   on conflict(user_id,source_type,source_id) do nothing;
   return new;
 end;
-$;
+$$;
 revoke all on function private.notify_assessment_attempt_result() from public,anon,authenticated,service_role;
 drop trigger if exists assessment_attempts_notify_student_result on public.assessment_attempts;
 create trigger assessment_attempts_notify_student_result
@@ -979,7 +979,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 begin
   if tg_op='UPDATE'
      and row(old.test_id,old.title,old.opens_at,old.closes_at,old.audience,old.is_active,old.deleted_at,
@@ -993,7 +993,7 @@ begin
   perform private.notify_assessment_results_release(new.id);
   return new;
 end;
-$;
+$$;
 
 
 -- Service-role-only delivery lease and completion RPCs. FCM tokens never leave this boundary.

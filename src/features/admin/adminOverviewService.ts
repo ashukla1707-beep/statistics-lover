@@ -18,6 +18,7 @@ export interface AdminOverviewData{
   publishedAnnouncementCount:number
   activeEnrollmentCount:number|null
   pendingOrderCount:number|null
+  expiredOrderCount:number|null
   staffCount:number|null
   upcomingLectures:AdminUpcomingLecture[]
   partialFailures:number
@@ -29,9 +30,15 @@ type LectureRow={
   module:{title:string;subject:{title:string;batch:{title:string;course:{title:string}|null}|null}|null}|null
 }
 
-async function countQuery(table:string,filter?:{column:string;value:string}):Promise<CountResult>{
+async function countQuery(
+  table:string,
+  filter?:{column:string;value:string},
+  timeFilter?:{column:string;operator:'gt'|'lte';value:string},
+):Promise<CountResult>{
   let query=requireSupabase().from(table).select('id',{count:'exact',head:true})
   if(filter)query=query.eq(filter.column,filter.value)
+  if(timeFilter?.operator==='gt')query=query.gt(timeFilter.column,timeFilter.value)
+  if(timeFilter?.operator==='lte')query=query.lte(timeFilter.column,timeFilter.value)
   const {count,error}=await query
   return{count,error}
 }
@@ -64,22 +71,25 @@ export async function loadAdminOverview(canManageSensitive:boolean):Promise<Admi
     `).not('scheduled_at','is',null).gte('scheduled_at',nowIso).order('scheduled_at',{ascending:true}).limit(8),
   ])
 
-  let activeEnrollmentCount:number|null=null,pendingOrderCount:number|null=null,staffCount:number|null=null
+  let activeEnrollmentCount:number|null=null,pendingOrderCount:number|null=null,expiredOrderCount:number|null=null,staffCount:number|null=null
   const failures:unknown[]=[
     standard[0].error,standard[1].error,lectureCount.error,testCount.error,announcementCount.error,lectureRows.error,
   ].filter(Boolean)
 
   if(canManageSensitive){
-    const [enrollments,orders,staff]=await Promise.all([
+    const [enrollments,orders,expiredOrders,staff]=await Promise.all([
       countQuery('enrollments',{column:'status',value:'active'}),
-      countQuery('commerce_orders',{column:'status',value:'pending'}),
+      countQuery('commerce_orders',{column:'status',value:'pending'},{column:'expires_at',operator:'gt',value:nowIso}),
+      countQuery('commerce_orders',{column:'status',value:'pending'},{column:'expires_at',operator:'lte',value:nowIso}),
       client.from('user_roles').select('user_id',{count:'exact',head:true}).in('role',['teacher','content_manager','admin','owner']),
     ])
     activeEnrollmentCount=enrollments.count??0
     pendingOrderCount=orders.count??0
+    expiredOrderCount=expiredOrders.count??0
     staffCount=staff.count??0
     if(enrollments.error)failures.push(enrollments.error)
     if(orders.error)failures.push(orders.error)
+    if(expiredOrders.error)failures.push(expiredOrders.error)
     if(staff.error)failures.push(staff.error)
   }
 
@@ -89,7 +99,7 @@ export async function loadAdminOverview(canManageSensitive:boolean):Promise<Admi
     upcomingLectureCount:lectureCount.count??0,
     publishedTestCount:testCount.count??0,
     publishedAnnouncementCount:announcementCount.count??0,
-    activeEnrollmentCount,pendingOrderCount,staffCount,
+    activeEnrollmentCount,pendingOrderCount,expiredOrderCount,staffCount,
     upcomingLectures:((lectureRows.data??[]) as unknown as LectureRow[]).map((row)=>({
       id:row.id,title:row.title,status:row.status,scheduledAt:row.scheduled_at,moduleTitle:row.module?.title??'Module',
       subjectTitle:row.module?.subject?.title??'Subject',batchTitle:row.module?.subject?.batch?.title??'Batch',

@@ -124,7 +124,15 @@ security definer
 set search_path = ''
 as $$
 begin
-  if new.push_priority is not true then return new; end if;
+  if new.push_priority is not true then
+    update public.mobile_push_outbox
+       set status='skipped',
+           last_error='Notification is no longer marked for mobile push.',
+           locked_until=null
+     where notification_id=new.id
+       and status in ('pending','processing');
+    return new;
+  end if;
   insert into public.mobile_push_outbox(notification_id,user_id,device_key,available_at)
   select new.id,new.user_id,d.device_key,greatest(new.available_at,now())
     from public.mobile_push_devices d
@@ -515,6 +523,11 @@ begin
 
   if not sched.is_active or sched.deleted_at is not null
      or sched.test_status<>'published'::public.academic_content_status then
+    update public.in_app_notifications
+       set push_priority=false,expires_at=least(coalesce(expires_at,now()),now())
+     where source_type in ('assessment_test_scheduled','assessment_test_reminder_24h',
+                           'assessment_test_reminder_1h','assessment_test_reminder_15m')
+       and source_id=sched.id;
     return 0;
   end if;
 
@@ -542,33 +555,28 @@ begin
     );
     count_created:=count_created+1;
 
-    if sched.opens_at>now() then
-      reminder_at:=greatest(now(),sched.opens_at-interval '24 hours');
-      reminder_kind:='test_reminder_24h';
-      reminder_title:='Test opens within 24 hours';
-      reminder_body:=sched.test_title||' opens soon. Check the test instructions and prepare.';
+    if sched.opens_at-now()>interval '24 hours' then
       perform private.notify_batch_students(
-        sched.batch_id,'assessment_test_reminder_24h',sched.id,reminder_kind,
-        reminder_title,reminder_body,'/learn/'||sched.batch_id::text||'/tests',
-        reminder_at,sched.closes_at,true,sched.opens_at,recipient.enrollment_id,false
+        sched.batch_id,'assessment_test_reminder_24h',sched.id,'test_reminder_24h',
+        'Test opens within 24 hours',sched.test_title||' opens in 24 hours. Check the test instructions and prepare.',
+        '/learn/'||sched.batch_id::text||'/tests',
+        sched.opens_at-interval '24 hours',sched.closes_at,true,sched.opens_at,recipient.enrollment_id,false
       );
+    end if;
 
-      if sched.opens_at-now()<=interval '1 hour' then
-        reminder_at:=greatest(now(),sched.opens_at-interval '15 minutes');
-        reminder_kind:='test_reminder_15m';
-        reminder_title:='Test starts in 15 minutes';
-        reminder_body:=sched.test_title||' is about to open. Be ready to start on time.';
-      else
-        reminder_at:=sched.opens_at-interval '1 hour';
-        reminder_kind:='test_reminder_1h';
-        reminder_title:='Test opens in 1 hour';
-        reminder_body:=sched.test_title||' opens in one hour.';
-      end if;
-
+    if sched.opens_at-now()>interval '1 hour' then
       perform private.notify_batch_students(
-        sched.batch_id,'assessment_'||reminder_kind,sched.id,reminder_kind,
-        reminder_title,reminder_body,'/learn/'||sched.batch_id::text||'/tests',
-        reminder_at,sched.closes_at,true,sched.opens_at,recipient.enrollment_id,false
+        sched.batch_id,'assessment_test_reminder_1h',sched.id,'test_reminder_1h',
+        'Test opens in 1 hour',sched.test_title||' opens in one hour.',
+        '/learn/'||sched.batch_id::text||'/tests',
+        sched.opens_at-interval '1 hour',sched.closes_at,true,sched.opens_at,recipient.enrollment_id,false
+      );
+    elsif sched.opens_at-now()>interval '15 minutes' then
+      perform private.notify_batch_students(
+        sched.batch_id,'assessment_test_reminder_15m',sched.id,'test_reminder_15m',
+        'Test starts in 15 minutes',sched.test_title||' is about to open. Be ready to start on time.',
+        '/learn/'||sched.batch_id::text||'/tests',
+        sched.opens_at-interval '15 minutes',sched.closes_at,true,sched.opens_at,recipient.enrollment_id,false
       );
     end if;
   end loop;

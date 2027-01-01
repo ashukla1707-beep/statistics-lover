@@ -1,3 +1,5 @@
+import { validateRecordingTemplateUrl } from "./recordingOrigin.ts";
+
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, S3Client } from "npm:@aws-sdk/client-s3@3";
@@ -256,31 +258,25 @@ Deno.serve(async (req: Request) => {
       }
 
       const requestOrigin = req.headers.get("origin") ?? "";
-      let templateUrl: URL;
-      try {
-        templateUrl = new URL(typeof body.templateBaseUrl === "string" ? body.templateBaseUrl : "");
-      } catch {
-        return json({ error: "The lecture recording template URL is invalid." }, 400);
+      const templateBaseUrl = typeof body.templateBaseUrl === "string" ? body.templateBaseUrl : "";
+      const originValidation = validateRecordingTemplateUrl(requestOrigin, templateBaseUrl);
+      if (!originValidation.valid) {
+        // Log host/path validation metadata only. Never log auth headers or full URLs.
+        console.warn("livekit-recording template origin rejected", {
+          reason: originValidation.reason,
+          originHostname: originValidation.originHostname,
+          templateHostname: originValidation.templateHostname,
+          templatePath: originValidation.templatePath,
+          sameOrigin: originValidation.sameOrigin,
+        });
+        const message = originValidation.reason === "invalid_template_url"
+          ? "The lecture recording template URL is invalid."
+          : originValidation.reason === "invalid_request_origin"
+            ? "The recording must be started from the Statistics Lover Preview or app."
+            : "The recording template must be served by this Statistics Lover deployment.";
+        return json({ error: message }, 400);
       }
-      let originUrl: URL;
-      try {
-        originUrl = new URL(requestOrigin);
-      } catch {
-        return json({ error: "The recording must be started from the Statistics Lover Preview or app." }, 400);
-      }
-      const isStatisticsLoverDeployment = originUrl.hostname === "statistics-lover.vercel.app"
-        || /^statistics-lover-[a-z0-9-]+-statistics-lover\.vercel\.app$/i.test(originUrl.hostname)
-        || originUrl.hostname === "feature-integrated-live-classroom-attendance-statistics-lover.hiddenlovewithstatistics.workers.dev";
-      if (
-        originUrl.protocol !== "https:"
-        || !isStatisticsLoverDeployment
-        || templateUrl.origin !== originUrl.origin
-        || templateUrl.pathname !== "/recording-template"
-        || templateUrl.search
-        || templateUrl.hash
-      ) {
-        return json({ error: "The recording template must be served by this Statistics Lover deployment." }, 400);
-      }
+      const templateUrl = new URL(templateBaseUrl);
 
       const { data: session, error: sessionError } = await admin
         .from("live_classroom_sessions")

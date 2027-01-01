@@ -557,13 +557,16 @@
   inset:auto 0 0;
   z-index:4;
   opacity:1;
+  visibility:visible;
   transform:translateY(0);
-  transition:opacity .28s ease,transform .28s ease;
+  transition:opacity .28s ease,transform .28s ease,visibility 0s;
   pointer-events:auto;
 }
 .recording-player-card.is-controls-hidden .recording-player-control-overlay{
   opacity:0;
+  visibility:hidden;
   transform:translateY(8px);
+  transition:opacity .28s ease,transform .28s ease,visibility 0s linear .28s;
   pointer-events:none;
 }
 .recording-player-card.is-controls-hidden .recording-player-stage{

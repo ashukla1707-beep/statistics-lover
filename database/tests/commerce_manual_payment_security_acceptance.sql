@@ -279,6 +279,15 @@ begin
   end if;
 end $commerce_test$;
 
+-- Create an Owner-managed coupon that Admin update/delete checks can target.
+select set_config(
+  'commerce_security.policy_coupon_code',
+  'SECURITY-OWNER-'||substr(gen_random_uuid()::text,1,8),
+  true
+);
+insert into public.commerce_coupons(code,discount_type,discount_value,per_user_limit)
+values(current_setting('commerce_security.policy_coupon_code'),'percent',10,1);
+
 -- A genuine delayed Razorpay capture can still settle an expired/cancelled
 -- local order, but only for the exact bound gateway order and exact amount.
 reset role;
@@ -418,12 +427,43 @@ begin
   exception when others then v_blocked:=true; end;
   if not v_blocked then raise exception 'Admin role created a batch offer'; end if;
 
+  -- UPDATE and DELETE must be blocked too, not just INSERT.
+  update public.batch_offers
+     set list_price_minor=1
+   where batch_id=current_setting('commerce_security.manual_batch')::uuid;
+  if not exists(
+    select 1 from public.batch_offers
+     where batch_id=current_setting('commerce_security.manual_batch')::uuid
+       and list_price_minor=50000
+  ) then raise exception 'Admin role changed an existing batch price'; end if;
+  delete from public.batch_offers
+   where batch_id=current_setting('commerce_security.manual_batch')::uuid;
+  if not exists(
+    select 1 from public.batch_offers
+     where batch_id=current_setting('commerce_security.manual_batch')::uuid
+  ) then raise exception 'Admin role deleted an existing batch price'; end if;
+
   v_blocked:=false;
   begin
     insert into public.commerce_coupons(code,discount_type,discount_value,per_user_limit)
     values('SECURITY-ADMIN-'||substr(gen_random_uuid()::text,1,8),'percent',100,1);
   exception when others then v_blocked:=true; end;
   if not v_blocked then raise exception 'Admin role created a coupon'; end if;
+
+  update public.commerce_coupons
+     set discount_value=99
+   where code=current_setting('commerce_security.policy_coupon_code');
+  if not exists(
+    select 1 from public.commerce_coupons
+     where code=current_setting('commerce_security.policy_coupon_code')
+       and discount_value=10
+  ) then raise exception 'Admin role changed an existing coupon'; end if;
+  delete from public.commerce_coupons
+   where code=current_setting('commerce_security.policy_coupon_code');
+  if not exists(
+    select 1 from public.commerce_coupons
+     where code=current_setting('commerce_security.policy_coupon_code')
+  ) then raise exception 'Admin role deleted an existing coupon'; end if;
 
   v_blocked:=false;
   begin
@@ -457,6 +497,26 @@ begin
     );
   exception when others then v_blocked:=true; end;
   if not v_blocked then raise exception 'Admin role manually granted an enrollment'; end if;
+
+  update public.enrollments
+     set status='cancelled'::public.enrollment_status
+   where student_id=current_setting('commerce_security.owner')::uuid
+     and batch_id=current_setting('commerce_security.manual_batch')::uuid;
+  if not exists(
+    select 1 from public.enrollments
+     where student_id=current_setting('commerce_security.owner')::uuid
+       and batch_id=current_setting('commerce_security.manual_batch')::uuid
+       and status='active'::public.enrollment_status
+  ) then raise exception 'Admin role changed an existing enrollment'; end if;
+
+  delete from public.enrollments
+   where student_id=current_setting('commerce_security.owner')::uuid
+     and batch_id=current_setting('commerce_security.manual_batch')::uuid;
+  if not exists(
+    select 1 from public.enrollments
+     where student_id=current_setting('commerce_security.owner')::uuid
+       and batch_id=current_setting('commerce_security.manual_batch')::uuid
+  ) then raise exception 'Admin role deleted an existing enrollment'; end if;
 end $commerce_test$;
 
 -- Verify the direct UPDATE was silently filtered by Admin RLS, using the

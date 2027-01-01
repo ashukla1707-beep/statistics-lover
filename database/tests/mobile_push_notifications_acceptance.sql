@@ -75,6 +75,12 @@ begin
     'EXECUTE'
   ) then raise exception 'Authenticated staff cannot save push-priority announcements'; end if;
 
+  live_session_notify_definition := pg_get_functiondef('private.notify_live_classroom_session()'::regprocedure);
+  if position('available_at=least(available_at' in live_session_notify_definition)=0
+     or position('expires_at=now()' in live_session_notify_definition)=0 then
+    raise exception 'Live-class cancellation must move reminder availability before expiring it';
+  end if;
+
   if exists(select 1 from cron.job where jobname='statistics-lover-mobile-push-dispatch')
      and not exists(select 1 from vault.decrypted_secrets where name='mobile_push_dispatch_token') then
     raise exception 'Push worker cron exists without its Vault dispatch token';

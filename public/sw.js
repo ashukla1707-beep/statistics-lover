@@ -1,4 +1,4 @@
-const CACHE_NAME='statistics-lover-static-v16'
+const CACHE_NAME='statistics-lover-static-v17'
 const SHELL=['/','/manifest.webmanifest','/brand/statistics-lover-logo-clean.jpg?v=20261004-5']
 self.addEventListener('install',(event)=>{
   event.waitUntil(caches.open(CACHE_NAME).then((cache)=>cache.addAll(SHELL)).then(()=>self.skipWaiting()))

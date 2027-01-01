@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { DeleteObjectCommand, GetObjectCommand, S3Client } from "npm:@aws-sdk/client-s3@3";
+import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, S3Client } from "npm:@aws-sdk/client-s3@3";
 import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner@3";
 
 const encoder = new TextEncoder();
@@ -202,13 +202,53 @@ Deno.serve(async (req: Request) => {
       recordingId?: unknown;
       templateBaseUrl?: unknown;
     } | null;
-    if (!body || !["start", "stop", "publish", "unpublish", "download", "deleteTemporary", "forceDeleteTemporary", "setStudentMicrophone", "setStudentMedia", "endSession", "setAllStudentMicrophones"].includes(String(body.action))) {
+    if (!body || !["start", "stop", "publish", "unpublish", "download", "deleteTemporary", "forceDeleteTemporary", "setStudentMicrophone", "setStudentMedia", "endSession", "setAllStudentMicrophones", "storageStats"].includes(String(body.action))) {
       return json({ error: "A valid recording action is required." }, 400);
     }
 
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
+
+    if (body.action === "storageStats") {
+      const { data: roles, error: roleError } = await admin
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", user.id);
+      if (roleError) throw roleError;
+      const allowedRoles = (roles ?? []).map((item) => item.role as string);
+      if (!allowedRoles.some((role) => ["content_manager", "admin", "owner"].includes(role))) {
+        return json({ error: "Only administrators and content managers can view R2 bucket storage." }, 403);
+      }
+
+      const { bucket, client } = getR2Config();
+      let continuationToken: string | undefined;
+      let objectCount = 0;
+      let totalBytes = 0;
+      let pagesRead = 0;
+      do {
+        const response = await client.send(new ListObjectsV2Command({
+          Bucket: bucket,
+          MaxKeys: 1000,
+          ...(continuationToken ? { ContinuationToken: continuationToken } : {}),
+        }));
+        const objects = response.Contents ?? [];
+        objectCount += objects.length;
+        totalBytes += objects.reduce((sum, object) => sum + Math.max(0, Number(object.Size ?? 0)), 0);
+        continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined;
+        pagesRead += 1;
+        if (pagesRead > 10000) {
+          throw new Error("R2 bucket inventory exceeded the safe listing limit.");
+        }
+      } while (continuationToken);
+
+      return json({
+        bucketLabel: "Temporary class recordings",
+        objectCount,
+        totalBytes,
+        checkedAt: new Date().toISOString(),
+      });
+    }
 
     if (body.action === "start") {
       if (typeof body.lectureId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.lectureId)) {

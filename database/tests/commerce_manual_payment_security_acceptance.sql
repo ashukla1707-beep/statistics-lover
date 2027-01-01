@@ -437,6 +437,10 @@ begin
     raise exception 'Admin role changed Commerce rollout settings through direct table access';
   end if;
 
+  if exists(select 1 from public.app_settings where left(key,9)='commerce_') then
+    raise exception 'Admin role can read Commerce-only settings';
+  end if;
+
   -- Ordinary operational settings remain editable by Admin.
   perform public.save_app_setting('student_portal_notice',to_jsonb('Commerce security acceptance test'));
 

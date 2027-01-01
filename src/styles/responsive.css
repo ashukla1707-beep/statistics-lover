@@ -475,7 +475,7 @@ html{color-scheme:light}
 
 /* Responsive navigation: a centered, top-opening panel with clear hierarchy. */
 @media (min-width:1181px){
-  .app-shell .mobile-nav-heading,
+  .app-shell .mobile-nav-heading{display:none}
 }
 @media (max-width:1180px){
   .app-shell .site-header{z-index:80;backdrop-filter:none;-webkit-backdrop-filter:none}
@@ -628,35 +628,42 @@ html{color-scheme:light}
     background:var(--paper);
     box-shadow:0 4px 14px rgba(8,29,62,.06);
   }
-  .app-shell .menu-toggle::after{
-    content:'';
-    position:absolute;
-    top:11px;
-    right:10px;
-    width:5px;
-    height:5px;
-    border-radius:50%;
-    background:var(--magenta-700);
-    transition:opacity 160ms ease,transform 160ms ease;
+  .app-shell .menu-toggle{
+    display:grid;
+    place-items:center;
+    color:var(--navy-950);
+    transition:background 180ms ease,border-color 180ms ease,transform 180ms ease;
   }
-  .app-shell .menu-toggle span:nth-child(2){width:72%}
-  .app-shell .menu-toggle span{
+  .app-shell .menu-toggle-icon{
     display:block;
-    width:100%;
-    height:2px;
-    margin:0;
-    border-radius:99px;
-    background:var(--navy-950);
-    transition:transform 180ms ease,opacity 180ms ease,background 180ms ease;
+    width:25px;
+    height:25px;
+    overflow:visible;
+    fill:none;
+    stroke:currentColor;
+    stroke-width:2.15;
+    stroke-linecap:round;
+    stroke-linejoin:round;
+    transition:transform 180ms ease;
+  }
+  .app-shell .menu-toggle-icon.is-menu circle{
+    fill:var(--magenta-700);
+    stroke:var(--magenta-700);
+    stroke-width:1;
+  }
+  .app-shell .menu-toggle-icon.is-close{
+    width:27px;
+    height:27px;
+    stroke-width:2.3;
   }
   .app-shell .menu-toggle.is-open{
     border-color:var(--magenta-700);
     background:var(--pink-50);
+    color:var(--magenta-700);
   }
-  .app-shell .menu-toggle.is-open span:nth-child(1){transform:translateY(7px) rotate(45deg)}
-  .app-shell .menu-toggle.is-open span:nth-child(2){opacity:0}
-  .app-shell .menu-toggle.is-open span:nth-child(3){transform:translateY(-7px) rotate(-45deg)}
-  .app-shell .menu-toggle.is-open::after{opacity:0;transform:scale(.5)}
+  .app-shell .menu-toggle:active .menu-toggle-icon{
+    transform:scale(.92);
+  }
 }
 @media (max-width:620px){
   .app-shell .mobile-nav-backdrop{inset:70px 0 0}
@@ -680,6 +687,7 @@ html{color-scheme:light}
 @media (prefers-reduced-motion:reduce){
   .app-shell .mobile-nav-backdrop,
   .app-shell .primary-nav,
-  .app-shell .menu-toggle span,
+  .app-shell .menu-toggle-icon,
+  .app-shell .menu-toggle,
   .app-shell:not(.android-app-mode) .primary-nav>a:not(.button){transition-duration:.01ms}
 }

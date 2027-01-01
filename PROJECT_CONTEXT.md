@@ -2934,3 +2934,43 @@ The owner-approved next task from the earlier release milestone remains the high
 - The purpose of any remaining `main` comparison is narrow release assurance only: check whether a main-only change contains a production configuration, schema/migration source, asset, Android/native integration, hotfix or behavior that is genuinely absent from current `develop`. If its behavior is already present or superseded by a newer implementation in `develop`, record it as covered/superseded and do not port the old commit.
 - Preserve the established release workflow: prepare a reviewed `develop` → `main` release PR only after backend/migration source-of-truth checks. No Production deployment, Production Supabase mutation, alias change or APK publication without the owner's separate explicit approval.
 - Highest-priority release-readiness work remains migration provenance/ordering and clean Development bootstrap validation, plus verifying the Vercel Production alias/deployment mapping. This is not permission to import the main-only commit list.
+---
+
+## LATEST PROJECT UPDATE — nested page scrolling fix merged (2027-01-01)
+
+### Scroll issue — root cause and correction
+- Owner reported that while scrolling the website, the page could intermittently appear stuck and require scrolling from the side.
+- Code review located the likely cause in nested scroll containers using overscroll-behavior: contain. That setting prevents the browser from chaining a scroll gesture from an inner list to the document when the inner list reaches its scroll boundary.
+- Corrected the scroll chaining in:
+  - src/styles/responsive.css: shared record collections, test schedule list and analytics question table.
+  - src/styles/content.css: Subject/Module item lists and Lecture list.
+- These containers now use overscroll-behavior: auto, allowing normal page scrolling to resume at the inner list's top/bottom edge.
+- Preserved each list's own overflow scrolling, defined max heights, compact three-row Subject/Module/Lecture presentation, scrollbar styling and touch scrolling. Menu/dialog scroll containment was not changed.
+- This was a CSS-only fix; no page logic, data, database migrations or business behavior changed.
+
+### Merge record
+- PR #100: https://github.com/ashukla1707-beep/statistics-lover/pull/100
+- Title: fix(scroll): restore page scroll chaining at nested list edges.
+- Owner explicitly requested the merge on 2027-01-01.
+- PR #100 was squash-merged into develop.
+- Merge commit / verified develop HEAD: b4fa4c1b0ba76ffa59a19b961c2a8e2900f4a11b.
+- PR head before squash: 28586e44f84ddd7dbdd3556f740ded81c7154964.
+- Exactly two files changed: src/styles/responsive.css and src/styles/content.css (5 additions, 5 deletions in the PR).
+- Verified main remains at a432fb11eb5aa7145dc7cb3fc64defa8843ef667; no Production branch update or release was performed.
+
+### CI and deployment status for the merge commit
+- GitHub Quality run 53119441502 completed with failure:
+  - Supabase migration version check: PASS.
+  - TypeScript typecheck: PASS.
+  - SVG unit tests: PASS — 5 test files, 33 tests.
+  - Lint: FAIL due to src/components/ui/AdminDialog.tsx line 24 (react-hooks/refs: onCloseRef.current = onClose accesses/updates a ref during render).
+  - Build: skipped because the lint step failed.
+- The lint failure is outside PR #100's two-file CSS diff. Do not describe Quality as green until the lint issue is corrected and a fresh full Quality run passes.
+- GitHub's Cloudflare Workers Builds check for the merge commit completed successfully for a previews/develop build. This check does not change the approved hosting/release decision: Vercel remains the active frontend host; do not treat this as authorization to switch hosting or release to Production.
+- Vercel's PR preview deployment was rejected by the daily deployment quota (api-deployments-free-per-day, more than 100 deployments; retry after the quota window). The Vercel status on the merge commit reports deployment rate-limited, not a source compilation failure.
+- Latest verified READY Vercel develop deployment remains dpl_6LAWjZArWHZPMXQ5Zje1HAFQ2giq, built from the prior commit 983aa68ff727895e2c002d6c243f3ea1ba58568e. It does not contain the scroll fix. Do not claim the new behavior has been visually/browser-verified yet.
+
+### Next verification steps
+1. Correct the separate AdminDialog.tsx ref-during-render lint error in a focused change; rerun Quality and confirm typecheck, tests, lint and build all pass.
+2. After Vercel's daily deployment quota permits a new Preview, verify page scrolling with pointer/wheel and touchpad gestures over both ordinary page areas and nested lists, including reaching each list's top and bottom edges.
+3. Keep Production/main untouched unless the owner separately approves a release.

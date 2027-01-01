@@ -4466,3 +4466,28 @@ The owner-approved next task from the earlier release milestone remains the high
 - Verified merge commit and `develop` HEAD: `6da416eaacc5c88b8a7121e5f442f04db50d8c53`.
 - Post-merge Quality #1458 (run ID `53182149825`) PASSED migration-version validation, TypeScript, 33 tests, ESLint and production build.
 - Production branch, Production Supabase, and Production hosting were not changed by this merge. Development Edge Functions/migration deployments already recorded above remain Development-only.
+
+---
+
+## Latest handoff — January 2, 2027: Ad test 10 Hybrid class recording-start rejection
+
+- Owner reported that the just-completed Hybrid lecture **ad test 10** (UGC-NET → PAPER 1 → teaching aptitute → module 1) had no recording.
+- Development DB identifies lecture `23d5f860-ef73-43e3-b542-63615e70e227`, delivery mode `hybrid`, and session `851b53f0-e83e-417b-b6a0-327a4e39ede8`.
+- Session started at `2027-01-01 18:55:55 UTC`, ended normally with `room_finished` at `18:58:20 UTC`, and finalized at `18:59:00 UTC` (January 2 IST).
+- Webhook events confirm room start, participant join, track publication/unpublication and room finish. There are **no Egress start/completion events** for this session.
+- The `live_classroom_recordings` table contains **no row** for this session. The browser made two authenticated `livekit-recording` start requests at `18:56:02 UTC` and `18:57:09 UTC`; both returned HTTP 400. The subsequent `endSession` request succeeded.
+- Therefore the failure occurred before the recording row insert and before LiveKit Egress/R2 upload; it is not a missing playback link or delayed R2 finalization.
+- Active Development `livekit-recording` v21 validates the browser Origin and `templateBaseUrl` against an explicit deployment allowlist. It allowed the canonical Vercel host, Vercel Preview hosts and the fixed `feature-integrated-live-classroom-attendance-statistics-lover.hiddenlovewithstatistics.workers.dev` hostname, but not the hash-prefixed Cloudflare Worker preview hostname form used by recent Worker preview deployments. The Edge logs do not retain the Origin header, so the exact host is inferred from the request shape and prior preview URL context; the start-handler HTTP 400 is consistent with this guard.
+- Fix prepared on branch `fix/livekit-recording-cloudflare-preview-origin`: allow only an 8-hex deployment prefix followed by the exact account-specific `statistics-lover.hiddenlovewithstatistics.workers.dev` host. Do not allow arbitrary `workers.dev` hostnames. Existing Vercel and fixed feature-Worker checks remain unchanged.
+- Fix code commit: `9970013c44886836170ede277ad87cae3d50a90f`. PR #105 is open. Development Edge Function `livekit-recording` is deployed and verified **v22 ACTIVE** with the new exact Cloudflare preview-host pattern. GitHub Quality run #1460 was still running at the documentation checkpoint; fresh-class end-to-end acceptance remains pending.
+- The Ad test 10 session cannot be retroactively recorded because no Egress job was started. After the fix is deployed, create a fresh short Hybrid class and verify: start call succeeds, recording row is created, Egress becomes active, completion webhook arrives, MP4 appears in R2 and recording status becomes `ready`.
+- Production remains untouched.
+
+### Future domain migration — mandatory recording-origin update
+
+- The website domain is expected to change in the future. Treat the domain cutover as an explicit Live Classroom recording compatibility task, not just a DNS/hosting change.
+- Before switching traffic, update the origin allowlist in `supabase/functions/livekit-recording/index.ts` (`isStatisticsLoverDeployment`) to include the exact new canonical HTTPS hostname. Keep the `templateBaseUrl` same-origin check and `/recording-template` path validation intact; do not replace the allowlist with a permissive wildcard.
+- Verify that the app constructs `templateBaseUrl` from the new site's `window.location.origin`, and that the recording template is actually served from that same domain.
+- Deploy the updated `livekit-recording` Edge Function to Development first, then run a fresh short Hybrid class from the new domain. Confirm the `start` request is accepted, a recording row is created, LiveKit Egress becomes active, the completion webhook arrives, the MP4 is present in R2 and the recording reaches `ready`.
+- Update the approved-host documentation and any related hosting/CORS/Auth redirect allowlists required by the new domain. Only then repeat the acceptance test in Production after separate release approval.
+- Do not remove the current Vercel/Cloudflare preview hosts until the replacement domain has passed end-to-end recording acceptance.

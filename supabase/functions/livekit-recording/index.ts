@@ -268,9 +268,11 @@ Deno.serve(async (req: Request) => {
       } catch {
         return json({ error: "The recording must be started from the Statistics Lover Preview or app." }, 400);
       }
+      const isHashedCloudflarePreview = /^[a-f0-9]{8}-statistics-lover\.hiddenlovewithstatistics\.workers\.dev$/i.test(originUrl.hostname);
       const isStatisticsLoverDeployment = originUrl.hostname === "statistics-lover.vercel.app"
         || /^statistics-lover-[a-z0-9-]+-statistics-lover\.vercel\.app$/i.test(originUrl.hostname)
-        || originUrl.hostname === "feature-integrated-live-classroom-attendance-statistics-lover.hiddenlovewithstatistics.workers.dev";
+        || originUrl.hostname === "feature-integrated-live-classroom-attendance-statistics-lover.hiddenlovewithstatistics.workers.dev"
+        || isHashedCloudflarePreview;
       if (
         originUrl.protocol !== "https:"
         || !isStatisticsLoverDeployment

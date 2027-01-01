@@ -156,6 +156,153 @@ async function loadAuthorizedDriveSource(
   return { fileId };
 }
 
+async function loadAuthorizedDriveResource(
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+  resourceId: string,
+) {
+  const now = Date.now();
+  const { data: resource, error: resourceError } = await admin
+    .from("learning_resources")
+    .select("id,batch_id,status,release_at")
+    .eq("id", resourceId)
+    .maybeSingle();
+  if (resourceError) throw resourceError;
+  if (!resource || resource.status !== "published") return null;
+  if (resource.release_at && Date.parse(resource.release_at) > now) return null;
+
+  const { data: batch, error: batchError } = await admin
+    .from("batches")
+    .select("status")
+    .eq("id", resource.batch_id)
+    .maybeSingle();
+  if (batchError) throw batchError;
+  if (!batch || batch.status === "archived") return null;
+
+  const { data: enrollments, error: enrollmentError } = await admin
+    .from("enrollments")
+    .select("id,access_starts_at,access_ends_at")
+    .eq("student_id", userId)
+    .eq("batch_id", resource.batch_id)
+    .in("status", ["active", "completed"]);
+  if (enrollmentError) throw enrollmentError;
+  const enrollment = (enrollments ?? []).find((item) =>
+    (!item.access_starts_at || Date.parse(item.access_starts_at) <= now)
+    && (!item.access_ends_at || Date.parse(item.access_ends_at) > now)
+  );
+  if (!enrollment) return null;
+
+  const { data: source, error: sourceError } = await admin
+    .from("learning_resource_sources")
+    .select("provider,provider_reference,file_name,mime_type")
+    .eq("resource_id", resourceId)
+    .maybeSingle();
+  if (sourceError) throw sourceError;
+  if (!source || source.provider !== "google_drive") return null;
+
+  const fileId = googleDriveFileId(source.provider_reference);
+  if (!fileId) return null;
+
+  const mimeType = typeof source.mime_type === "string"
+    && /^[a-z0-9][a-z0-9!#function driveCorsHeaders(origin: string) {^_.+-]*\/[a-z0-9][a-z0-9!#function driveCorsHeaders(origin: string) {^_.+-]*$/i.test(source.mime_type)
+    ? source.mime_type
+    : null;
+  const fileName = typeof source.file_name === "string"
+    ? source.file_name.replace(/[\\r\\n"\\\\]/g, "_").slice(0, 180)
+    : null;
+  return { fileId, mimeType, fileName };
+}
+
+async function streamDriveResource(
+  req: Request,
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+  resourceId: string,
+) {
+  if (!/^[0-9a-f-]{36}$/i.test(resourceId)) {
+    return json({ error: "A valid learning resource ID is required." }, 400);
+  }
+
+  const origin = req.headers.get("origin") ?? "*";
+  const resource = await loadAuthorizedDriveResource(admin, userId, resourceId);
+  if (!resource) {
+    return json({ error: "This Google Drive learning resource is not available for your account." }, 403, origin);
+  }
+
+  const upstreamHeaders = new Headers({
+    accept: "*/*",
+    "accept-encoding": "identity",
+  });
+  const range = req.headers.get("range");
+  const ifRange = req.headers.get("if-range");
+  if (range) upstreamHeaders.set("range", range);
+  if (ifRange) upstreamHeaders.set("if-range", ifRange);
+
+  const downloadUrls = [
+    "https://drive.usercontent.google.com/download?id=" + encodeURIComponent(resource.fileId) + "&export=download&confirm=t",
+    "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(resource.fileId) + "&confirm=t",
+  ];
+
+  let upstream: Response | null = null;
+  for (const downloadUrl of downloadUrls) {
+    const response = await fetch(downloadUrl, {
+      method: req.method,
+      headers: upstreamHeaders,
+      redirect: "follow",
+    });
+    const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+    if ((response.ok || response.status === 416) && !contentType.includes("text/html")) {
+      upstream = response;
+      break;
+    }
+    await response.body?.cancel();
+    if (response.status === 401 || response.status === 403 || response.status === 404) {
+      upstream = response;
+      break;
+    }
+  }
+
+  if (!upstream) {
+    return json({ error: "Google Drive could not return this file. Confirm it is a downloadable file and that server-side download is permitted." }, 502, origin);
+  }
+  if (upstream.status !== 200 && upstream.status !== 206 && upstream.status !== 416) {
+    await upstream.body?.cancel();
+    return json({
+      error: upstream.status === 403
+        ? "Google Drive denied the download. The file may require Google authorization."
+        : "Google Drive could not provide this learning resource.",
+    }, upstream.status === 401 ? 401 : upstream.status === 403 ? 403 : 502, origin);
+  }
+
+  const upstreamContentType = (upstream.headers.get("content-type") ?? "").toLowerCase();
+  if (upstreamContentType.includes("text/html")) {
+    await upstream.body?.cancel();
+    return json({
+      error: "Google Drive returned a preview/confirmation page, not the file bytes. Native Google Docs/Sheets/Slides and files requiring confirmation need Drive API authorization/export.",
+    }, 502, origin);
+  }
+
+  const responseHeaders = new Headers(driveCorsHeaders(origin));
+  const contentType = resource.mimeType ?? (
+    upstreamContentType && !upstreamContentType.startsWith("text/")
+      ? upstreamContentType
+      : "application/octet-stream"
+  );
+  responseHeaders.set("content-type", contentType);
+  const safeName = resource.fileName || "statistics-lover-resource";
+  responseHeaders.set("content-disposition", 'inline; filename="' + safeName + '"');
+  responseHeaders.set("accept-ranges", upstream.headers.get("accept-ranges") ?? "bytes");
+  for (const name of ["content-length", "content-range", "etag", "last-modified"]) {
+    const value = upstream.headers.get(name);
+    if (value) responseHeaders.set(name, value);
+  }
+
+  return new Response(req.method === "HEAD" ? null : upstream.body, {
+    status: upstream.status,
+    headers: responseHeaders,
+  });
+}
+
 function driveCorsHeaders(origin: string) {
   return {
     ...corsHeaders,
@@ -301,6 +448,9 @@ Deno.serve(async (req: Request) => {
 
     const driveLectureId = requestUrl.searchParams.get("driveLectureId");
     if (driveLectureId) return await streamDrivePlayback(req, admin, user.id, driveLectureId);
+
+    const driveResourceId = requestUrl.searchParams.get("driveResourceId");
+    if (driveResourceId) return await streamDriveResource(req, admin, user.id, driveResourceId);
 
     if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
     const recordingId = requestUrl.searchParams.get("recordingId");

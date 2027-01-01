@@ -17,3 +17,39 @@
 
 .learning-delivery-ended,.learning-delivery-pending{display:inline-flex;align-items:center;min-height:36px;padding:7px 12px;border:1px solid rgba(17,37,77,.14);border-radius:999px;background:rgba(17,37,77,.045);color:var(--muted);font-size:.78rem;font-weight:750;line-height:1.25}
 .learning-delivery-pending{border-color:rgba(183,126,35,.22);background:rgba(246,190,80,.1);color:#8a5a12}
+
+
+.delivery-force-delete-prompt{
+  display:grid;
+  grid-column:1/-1;
+  gap:10px;
+  padding:13px 14px;
+  border:1px solid rgba(177,49,64,.25);
+  border-radius:12px;
+  background:rgba(177,49,64,.055);
+}
+.delivery-force-delete-prompt p{
+  margin:0;
+  color:var(--ink);
+  font-size:.83rem;
+  line-height:1.5;
+}
+.delivery-force-delete-prompt .admin-form-actions{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+}
+.delivery-recording-list{
+  display:grid;
+  gap:10px;
+}
+.delivery-recording-list .delivery-video-asset{
+  flex-wrap:wrap;
+}
+@media(max-width:620px){
+  .delivery-force-delete-prompt .admin-form-actions>*{
+    flex:1 1 100%;
+    width:100%;
+  }
+}

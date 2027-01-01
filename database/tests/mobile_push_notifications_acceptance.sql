@@ -56,7 +56,10 @@ begin
     'assessment_test_schedule_enrollments_notify_student',
     'live_classroom_sessions_notify_students',
     'live_classroom_recordings_notify_students',
-    'commerce_orders_notify_payment_success'
+    'commerce_orders_notify_payment_success',
+    'lectures_notify_students',
+    'assignment_submissions_notify_grade',
+    'assessment_attempts_notify_student_result'
   ] loop
     if not exists(select 1 from pg_trigger where tgname=fn_name and not tgisinternal) then
       raise exception 'Required notification trigger % is missing',fn_name;

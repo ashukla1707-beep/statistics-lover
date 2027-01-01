@@ -730,6 +730,272 @@ create trigger commerce_orders_notify_payment_success
 after update of status on public.commerce_orders
 for each row execute function private.notify_commerce_payment_success();
 
+
+-- General lecture publication: recorded lessons are important content updates.
+create or replace function private.notify_published_lecture()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  target_batch uuid;
+begin
+  if new.status<>'published'::public.lecture_status then
+    update public.in_app_notifications
+       set push_priority=false,expires_at=least(coalesce(expires_at,now()),now())
+     where source_type='lecture_published' and source_id=new.id;
+    return new;
+  end if;
+  -- Live/hybrid lessons already generate their own scheduled/start notifications.
+  if new.delivery_mode<>'recorded'::public.lecture_delivery_mode then return new; end if;
+
+  select s.batch_id into target_batch
+  from public.modules m join public.subjects s on s.id=m.subject_id
+  where m.id=new.module_id;
+  if target_batch is null then return new; end if;
+
+  perform private.notify_batch_students(
+    target_batch,'lecture_published',new.id,'lecture_published',
+    'New lecture available',new.title||' is now available in your course.',
+    '/learn/'||target_batch::text,coalesce(new.release_at,now()),null,true,
+    coalesce(new.release_at,now()),null,false
+  );
+  return new;
+end;
+$;
+revoke all on function private.notify_published_lecture() from public,anon,authenticated,service_role;
+drop trigger if exists lectures_notify_students on public.lectures;
+create trigger lectures_notify_students
+after insert or update of status,release_at,title,delivery_mode on public.lectures
+for each row execute function private.notify_published_lecture();
+
+-- Assignment unpublishing cancels future notices. Grading/returning feedback is a separate important event.
+create or replace function private.notify_published_assignment()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  if new.status<>'published'::public.academic_content_status then
+    update public.in_app_notifications
+       set push_priority=false,expires_at=least(coalesce(expires_at,now()),now())
+     where source_id=new.id and source_type in ('assignment_published','assignment_due_reminder_24h');
+    return new;
+  end if;
+  perform private.notify_batch_students(
+    new.batch_id,'assignment_published',new.id,'assignment_published',
+    'New assignment available',new.title||' is ready. Open your course to read the instructions.',
+    '/learn/'||new.batch_id::text||'/assignments',
+    coalesce(new.release_at,now()),new.due_at,true,coalesce(new.release_at,now()),null,false
+  );
+  if new.due_at is not null and new.due_at>now() then
+    perform private.notify_batch_students(
+      new.batch_id,'assignment_due_reminder_24h',new.id,'assignment_due_reminder',
+      'Assignment deadline approaching',new.title||' is due within 24 hours. Submit it before the deadline.',
+      '/learn/'||new.batch_id::text||'/assignments',
+      greatest(now(),new.due_at-interval '24 hours'),new.due_at,true,new.due_at,null,false
+    );
+  end if;
+  return new;
+end;
+$;
+
+create or replace function private.notify_assignment_grade_release()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  assignment_row record;
+  student_row uuid;
+begin
+  if new.status not in ('graded'::public.assignment_submission_status,'returned'::public.assignment_submission_status)
+     or new.graded_at is null then
+    return new;
+  end if;
+  if tg_op='UPDATE'
+     and old.graded_at is not null
+     and old.status=new.status
+     and old.score is not distinct from new.score
+     and old.feedback is not distinct from new.feedback then
+    return new;
+  end if;
+
+  select a.id,a.batch_id,a.title into assignment_row
+  from public.assignments a where a.id=new.assignment_id;
+  select e.student_id into student_row
+  from public.enrollments e where e.id=new.enrollment_id;
+  if assignment_row.id is null or student_row is null then return new; end if;
+  if not exists(
+    select 1 from public.profiles p
+    join public.user_roles ur on ur.user_id=p.id and ur.role='student'::public.app_role
+    where p.id=student_row and p.account_status='active'::public.account_status
+  ) then return new; end if;
+
+  insert into public.in_app_notifications(
+    user_id,kind,source_type,source_id,title,body,action_url,available_at,push_priority
+  )
+  values(
+    student_row,'assignment_feedback_released','assignment_feedback',new.id,
+    'Assignment feedback available',
+    'Your work for '||assignment_row.title||' has been graded. Open the assignment to see your score and feedback.',
+    '/learn/'||assignment_row.batch_id::text||'/assignments',now(),true
+  )
+  on conflict(user_id,source_type,source_id) do update set
+    title=excluded.title,body=excluded.body,action_url=excluded.action_url,
+    available_at=excluded.available_at,push_priority=true;
+  return new;
+end;
+$;
+revoke all on function private.notify_assignment_grade_release() from public,anon,authenticated,service_role;
+drop trigger if exists assignment_submissions_notify_grade on public.assignment_submissions;
+create trigger assignment_submissions_notify_grade
+after update of status,score,feedback,graded_at on public.assignment_submissions
+for each row execute function private.notify_assignment_grade_release();
+
+-- Result availability notices are sent only to students who actually submitted the test.
+create or replace function private.notify_assessment_results_release(target_schedule uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  sched record;
+  available_time timestamptz;
+  inserted_count integer:=0;
+  attempt_row record;
+begin
+  select s.id,s.opens_at,s.closes_at,s.result_policy,s.results_release_at,
+         s.manual_results_released,s.is_active,s.deleted_at,
+         t.batch_id,t.title as test_title,t.status as test_status
+    into sched
+  from public.assessment_test_schedules s
+  join public.assessment_tests t on t.id=s.test_id
+  where s.id=target_schedule;
+  if not found then return 0; end if;
+
+  if not sched.is_active or sched.deleted_at is not null
+     or sched.test_status<>'published'::public.academic_content_status then
+    update public.in_app_notifications
+       set push_priority=false,expires_at=least(coalesce(expires_at,now()),now())
+     where source_type='assessment_results_released' and source_id=sched.id;
+    return 0;
+  end if;
+
+  available_time:=case
+    when sched.result_policy='after_close'::public.assessment_result_policy then sched.closes_at
+    when sched.result_policy='scheduled'::public.assessment_result_policy then sched.results_release_at
+    when sched.result_policy='manual'::public.assessment_result_policy and sched.manual_results_released then now()
+    else null
+  end;
+  if available_time is null then return 0; end if;
+
+  for attempt_row in
+    select distinct e.student_id
+    from public.assessment_attempts a
+    join public.enrollments e on e.id=a.enrollment_id
+    join public.profiles p on p.id=e.student_id
+    join public.user_roles ur on ur.user_id=p.id and ur.role='student'::public.app_role
+    where a.schedule_id=sched.id
+      and a.status='submitted'::public.assessment_attempt_status
+      and p.account_status='active'::public.account_status
+      and e.status in ('active'::public.enrollment_status,'completed'::public.enrollment_status)
+  loop
+    insert into public.in_app_notifications(
+      user_id,kind,source_type,source_id,title,body,action_url,available_at,push_priority
+    )
+    values(
+      attempt_row.student_id,'test_results_released','assessment_results_released',sched.id,
+      'Test results available',sched.test_title||' results are now available. Open your test history to review your score.',
+      '/learn/'||sched.batch_id::text||'/tests',greatest(available_time,now()),true
+    )
+    on conflict(user_id,source_type,source_id) do update set
+      title=excluded.title,body=excluded.body,action_url=excluded.action_url,
+      available_at=excluded.available_at,push_priority=true;
+    inserted_count:=inserted_count+1;
+  end loop;
+  return inserted_count;
+end;
+$;
+revoke all on function private.notify_assessment_results_release(uuid) from public,anon,authenticated,service_role;
+
+-- Immediate-result tests notify each student when their own attempt is submitted.
+create or replace function private.notify_assessment_attempt_result()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  result_row record;
+  student_row uuid;
+begin
+  if new.status<>'submitted'::public.assessment_attempt_status or new.submitted_at is null then
+    return new;
+  end if;
+  if tg_op='UPDATE' and old.status='submitted'::public.assessment_attempt_status then
+    return new;
+  end if;
+
+  select s.result_policy,t.title as test_title,t.batch_id
+    into result_row
+  from public.assessment_test_schedules s
+  join public.assessment_tests t on t.id=s.test_id
+  where s.id=new.schedule_id;
+  if result_row.result_policy<>'immediate'::public.assessment_result_policy then return new; end if;
+
+  select e.student_id into student_row from public.enrollments e where e.id=new.enrollment_id;
+  if student_row is null or not exists(
+    select 1 from public.profiles p
+    join public.user_roles ur on ur.user_id=p.id and ur.role='student'::public.app_role
+    where p.id=student_row and p.account_status='active'::public.account_status
+  ) then return new; end if;
+
+  insert into public.in_app_notifications(
+    user_id,kind,source_type,source_id,title,body,action_url,available_at,push_priority
+  )
+  values(
+    student_row,'test_results_released','assessment_attempt_result',new.id,
+    'Test result available',result_row.test_title||' has been evaluated. Open your results to review your score.',
+    '/learn/'||result_row.batch_id::text||'/tests',now(),true
+  )
+  on conflict(user_id,source_type,source_id) do nothing;
+  return new;
+end;
+$;
+revoke all on function private.notify_assessment_attempt_result() from public,anon,authenticated,service_role;
+drop trigger if exists assessment_attempts_notify_student_result on public.assessment_attempts;
+create trigger assessment_attempts_notify_student_result
+after insert or update of status,submitted_at on public.assessment_attempts
+for each row execute function private.notify_assessment_attempt_result();
+
+-- Hook scheduled/after-close/manual result availability into the existing schedule lifecycle.
+create or replace function private.notify_assessment_test_schedule_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  if tg_op='UPDATE'
+     and row(old.test_id,old.title,old.opens_at,old.closes_at,old.audience,old.is_active,old.deleted_at,
+             old.result_policy,old.results_release_at,old.manual_results_released)
+         is not distinct from
+         row(new.test_id,new.title,new.opens_at,new.closes_at,new.audience,new.is_active,new.deleted_at,
+             new.result_policy,new.results_release_at,new.manual_results_released) then
+    return new;
+  end if;
+  perform private.notify_assessment_test_schedule(new.id,null);
+  perform private.notify_assessment_results_release(new.id);
+  return new;
+end;
+$;
+
+
 -- Service-role-only delivery lease and completion RPCs. FCM tokens never leave this boundary.
 create or replace function public.claim_mobile_push_deliveries(target_limit integer default 50)
 returns table(

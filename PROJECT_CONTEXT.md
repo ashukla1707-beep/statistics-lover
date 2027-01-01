@@ -1,3 +1,11 @@
+## Latest handoff update — January 1, 2027: teacher camera picture-in-picture bottom-right
+
+- User shared a reference screenshot marking the bottom-right corner of the shared-screen recording as the target camera location.
+- Updated `src/styles/recording-template.css`: teacher camera overlay now uses `right: 2.4%`, `bottom: 4%`, `width: min(24%, 420px)`, max-height 30%, 16:9, object-fit cover. Shared screen stays full-frame.
+- Existing template behavior is unchanged: camera ON + shared screen => camera PiP at bottom-right; camera OFF/muted/unpublished + shared screen => screen-only; camera ON with no shared screen => camera full-frame.
+- Commit: `32b1935801226a848de626a3abf02db2db7d5d95` on feature branch / PR #99. Quality workflow #1215 is running; don't describe it as passed until the result is confirmed.
+- Cloudflare preview rebuild remains unverified. Production untouched.
+
 ## Latest handoff update — January 1, 2027: teacher camera quality and recording composition
 
 - User requested improved video quality and a recording layout where the teacher's screen share is the full-frame background, with the teacher camera as a small top-left picture-in-picture only while the camera is on. When the teacher camera is off, record the shared screen by itself.

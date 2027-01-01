@@ -1,20 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { useAuth } from '../auth'
-import { loadStudentCourseEnrollments, type StudentCourseEnrollment } from './courseService'
+");
 import {
-  loadBatchDeliveryActions,
-  loadBatchLearningContent,
+  loadStudentLecturePlayerContext,
   loadStudentLectureVideoPlayback,
   loadStudentDriveRecordingPlayback,
   type LectureDeliveryAction,
-  type StudentLecture,
-  type StudentSubject,
 } from './learningService'
 
 type PlayerContext = {
-  enrollment: StudentCourseEnrollment | null
-  lecture: StudentLecture | null
+  courseTitle: string
+  batchTitle: string
+  lecture: { id: string; title: string; durationMinutes: number | null } | null
   subjectTitle: string
   moduleTitle: string
   action: LectureDeliveryAction | null
@@ -34,11 +31,6 @@ type FullscreenStage = HTMLDivElement & {
 function getFullscreenElement() {
   const fullscreenDocument = document as FullscreenDocument
   return document.fullscreenElement ?? fullscreenDocument.webkitFullscreenElement ?? null
-}
-
-function canUseFullscreen(stage: FullscreenStage | null) {
-  if (!stage) return false
-  return typeof stage.requestFullscreen === 'function' || typeof stage.webkitRequestFullscreen === 'function'
 }
 
 function isStatisticsLoverAndroidApp() {
@@ -129,14 +121,14 @@ function queuePlayerScaleSync(stage: HTMLDivElement | null) {
 
 export function LecturePlayerPage() {
   const { batchId = '', lectureId = '' } = useParams()
-  const { identity } = useAuth()
 
   const stageRef = useRef<HTMLDivElement>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isCssFullscreen, setIsCssFullscreen] = useState(false)
   const showCustomFullscreen = isStatisticsLoverAndroidApp() || shouldShowPhoneFullscreen()
   const [state, setState] = useState<PlayerContext>({
-    enrollment: null,
+    courseTitle: '',
+    batchTitle: '',
     lecture: null,
     subjectTitle: '',
     moduleTitle: '',
@@ -146,80 +138,82 @@ export function LecturePlayerPage() {
   })
 
   useEffect(() => {
-    if (!identity?.userId || !batchId || !lectureId) return
+    if (!batchId || !lectureId) return
     let active = true
 
-    void loadStudentCourseEnrollments(identity.userId)
-      .then(async (enrollments) => {
-        const enrollment = enrollments.find((item) => item.batch.id === batchId) ?? null
-        if (!enrollment) {
-          if (active) setState((current) => ({ ...current, error: 'This batch is not assigned to your account.', loaded: true }))
+    void loadStudentLecturePlayerContext(batchId, lectureId)
+      .then(async (context) => {
+        if (!context) {
+          if (active) setState((current) => ({
+            ...current,
+            error: 'This recording is not available for your account right now.',
+            loaded: true,
+          }))
           return
         }
 
-        const [subjects, actions, privateVideoUrl] = await Promise.all([
-          loadBatchLearningContent(batchId),
-          loadBatchDeliveryActions(batchId),
-          loadStudentLectureVideoPlayback(batchId, lectureId).catch(() => null),
-        ])
-
-        let lecture: StudentLecture | null = null
-        let subjectTitle = ''
-        let moduleTitle = ''
-
-        for (const subject of subjects as StudentSubject[]) {
-          for (const module of subject.modules) {
-            const match = module.lectures.find((item) => item.id === lectureId)
-            if (match) {
-              lecture = match
-              subjectTitle = subject.title
-              moduleTitle = module.title
-              break
-            }
-          }
-          if (lecture) break
+        const lecture = {
+          id: context.lectureId,
+          title: context.lectureTitle,
+          durationMinutes: context.durationMinutes,
         }
 
-        const driveAction = actions.find(
-          (item) => item.lectureId === lectureId && item.actionKind === 'watch' && item.provider === 'google_drive',
-        ) ?? null
-        const externalWatchAction = actions.find(
-          (item) => item.lectureId === lectureId && item.actionKind === 'watch' && item.provider !== 'google_drive',
-        ) ?? null
-        const drivePlaybackUrl = driveAction
-          ? await loadStudentDriveRecordingPlayback(lectureId)
-          : null
-        const action: LectureDeliveryAction | null = driveAction && drivePlaybackUrl
-          ? { ...driveAction, actionUrl: drivePlaybackUrl }
-          : externalWatchAction ?? (privateVideoUrl
-            ? { lectureId, actionKind: 'watch', provider: 'supabase_storage', actionUrl: privateVideoUrl, label: 'Watch private video' }
-            : null)
+        let action = context.action
+        if (action?.actionKind === 'watch' && action.provider === 'google_drive') {
+          const playbackUrl = await loadStudentDriveRecordingPlayback(lectureId)
+          action = playbackUrl ? { ...action, actionUrl: playbackUrl } : null
+        } else if (!action) {
+          // Only look up a private Supabase Storage asset when no configured
+          // external/Drive watch source exists.
+          const privateVideoUrl = await loadStudentLectureVideoPlayback(batchId, lectureId).catch(() => null)
+          action = privateVideoUrl
+            ? {
+              lectureId,
+              actionKind: 'watch',
+              provider: 'supabase_storage',
+              actionUrl: privateVideoUrl,
+              label: 'Watch private video',
+            }
+            : null
+        }
 
-        if (!lecture || !action) {
-          if (active) {
-            setState({
-              enrollment,
-              lecture,
-              subjectTitle,
-              moduleTitle,
-              action: null,
-              error: 'This recording is not available for your account right now.',
-              loaded: true,
-            })
-          }
+        if (!action) {
+          if (active) setState({
+            courseTitle: context.courseTitle,
+            batchTitle: context.batchTitle,
+            lecture,
+            subjectTitle: context.subjectTitle,
+            moduleTitle: context.moduleTitle,
+            action: null,
+            error: 'This recording is not available for your account right now.',
+            loaded: true,
+          })
           return
         }
 
         if (active) {
-          setState({ enrollment, lecture, subjectTitle, moduleTitle, action, error: null, loaded: true })
+          setState({
+            courseTitle: context.courseTitle,
+            batchTitle: context.batchTitle,
+            lecture,
+            subjectTitle: context.subjectTitle,
+            moduleTitle: context.moduleTitle,
+            action,
+            error: null,
+            loaded: true,
+          })
         }
       })
       .catch(() => {
-        if (active) setState((current) => ({ ...current, error: 'We could not load this recording right now.', loaded: true }))
+        if (active) setState((current) => ({
+          ...current,
+          error: 'We could not load this recording right now.',
+          loaded: true,
+        }))
       })
 
     return () => { active = false }
-  }, [batchId, identity?.userId, lectureId])
+  }, [batchId, lectureId])
 
   useEffect(() => {
     const stage = stageRef.current
@@ -467,8 +461,8 @@ export function LecturePlayerPage() {
 
         <div className="lecture-player-meta">
           <div>
-            <strong>{state.enrollment.course.title}</strong>
-            <span>{state.enrollment.batch.title}</span>
+            <strong>{state.courseTitle}</strong>
+            <span>{state.batchTitle}</span>
           </div>
           <small>Access verified for your enrollment · {state.action.provider === 'supabase_storage' ? 'Private video · signed link expires in 60 minutes' : state.action.provider === 'google_drive' ? 'Protected Google Drive relay · source link hidden' : state.action.provider}</small>
         </div>

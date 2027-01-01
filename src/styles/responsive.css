@@ -914,3 +914,344 @@ html,body,body *{-webkit-tap-highlight-color:transparent}
   }
   .app-shell .content-item{padding:11px 13px}
 }
+
+/* Site-wide collection viewport: keep long record lists to three entries,
+   then scroll the list itself instead of stretching the whole page. */
+:root{
+  --collection-scroll-thumb:rgba(16,38,75,.24);
+  --collection-scroll-track:transparent;
+}
+.app-shell :where(
+  .content-item-list,
+  .lecture-admin-list,
+  .admin-course-list,
+  .admin-batch-list,
+  .question-bank-list,
+  .test-admin-list,
+  .test-roster-select,
+  .resource-admin-list,
+  .assignment-admin-list,
+  .submission-list,
+  .student-directory-list,
+  .student-enrollment-list,
+  .staff-list,
+  .assignment-list,
+  .teacher-assignment-list,
+  .student-test-list,
+  .student-assignment-list,
+  .commerce-list,
+  .commerce-order-list,
+  .commerce-student-order-list,
+  .student-dashboard-list,
+  .student-attendance-list,
+  .admin-overview-list,
+  .attendance-roster,
+  .analytics-question-table,
+  .analytics-attempt-list,
+  .analytics-distribution-list,
+  .analytics-detail-category-list,
+  .analytics-detail-attempt-list,
+  .audit-list,
+  .announcement-admin-list,
+  .notification-list,
+  .learning-subject-list,
+  .learning-module-list,
+  .learning-lecture-list,
+  .learning-resource-list,
+  .test-section-editor-list,
+  .test-selected-questions,
+  .test-question-bank,
+  .assessment-review-list,
+  .student-subject-performance
+){
+  min-height:0;
+  max-height:var(--collection-max-height, 300px);
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
+  scrollbar-color:var(--collection-scroll-thumb) var(--collection-scroll-track);
+  touch-action:pan-y;
+}
+.app-shell :where(
+  .content-item-list,
+  .lecture-admin-list,
+  .admin-course-list,
+  .admin-batch-list,
+  .question-bank-list,
+  .test-admin-list,
+  .resource-admin-list,
+  .assignment-admin-list,
+  .student-directory-list,
+  .staff-list,
+  .assignment-list,
+  .commerce-list,
+  .commerce-order-list,
+  .student-dashboard-list,
+  .student-attendance-list,
+  .admin-overview-list,
+  .attendance-roster,
+  .analytics-attempt-list,
+  .analytics-distribution-list,
+  .audit-list
+){--collection-max-height:252px}
+
+.app-shell :where(
+  .test-roster-select,
+  .commerce-student-order-list,
+  .student-enrollment-list,
+  .analytics-detail-category-list,
+  .analytics-detail-attempt-list,
+  .notification-list,
+  .learning-resource-list
+){--collection-max-height:360px}
+
+.app-shell :where(
+  .question-bank-list,
+  .submission-list,
+  .announcement-admin-list,
+  .test-selected-questions
+){--collection-max-height:450px}
+
+.app-shell :where(
+  .teacher-assignment-list,
+  .student-test-list,
+  .student-assignment-list,
+  .learning-subject-list,
+  .assessment-review-list
+){--collection-max-height:720px}
+
+.app-shell :where(
+  .test-section-editor-list,
+  .student-course-card-grid
+){--collection-max-height:680px}
+
+.app-shell :where(
+  .learning-module-list,
+  .learning-lecture-list,
+  .analytics-attempt-list,
+  .analytics-detail-attempt-list
+){--collection-max-height:252px}
+
+/* Keep the test-schedule panel title visible while its schedule rows scroll. */
+.app-shell .test-schedule-list{
+  max-height:330px;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
+  scrollbar-color:var(--collection-scroll-thumb) var(--collection-scroll-track);
+}
+.app-shell .test-schedule-list>.admin-panel-heading{
+  position:sticky;
+  z-index:2;
+  top:0;
+  background:#fff;
+}
+
+/* The analytics question table has its own column heading; keep it pinned. */
+.app-shell .analytics-question-table .analytics-table-head{
+  position:sticky;
+  z-index:2;
+  top:0;
+  background:#f7f8fa;
+}
+
+/* Keep the existing directory search field outside the three-row user list. */
+.app-shell .student-directory-list{
+  grid-template-columns:minmax(0,1fr);
+}
+.app-shell .student-directory-row{min-height:74px}
+.app-shell .content-item{min-height:72px}
+.app-shell .lecture-admin-row{min-height:76px}
+.app-shell .admin-course-row{min-height:76px}
+.app-shell .test-admin-row,
+.app-shell .test-schedule-row{min-height:78px}
+.app-shell .resource-admin-row,
+.app-shell .assignment-admin-row{min-height:84px}
+.app-shell .commerce-list article,
+.app-shell .commerce-order-list article{min-height:78px}
+.app-shell .student-dashboard-list article,
+.app-shell .student-attendance-row,
+.app-shell .admin-overview-list article,
+.app-shell .analytics-attempt-list article{min-height:60px}
+.app-shell .attendance-row{min-height:78px}
+
+/* Native WebKit scrollbars stay subtle but visible as a scroll affordance. */
+.app-shell :where(
+  .content-item-list,
+  .lecture-admin-list,
+  .admin-course-list,
+  .admin-batch-list,
+  .question-bank-list,
+  .test-admin-list,
+  .test-roster-select,
+  .resource-admin-list,
+  .assignment-admin-list,
+  .submission-list,
+  .student-directory-list,
+  .student-enrollment-list,
+  .staff-list,
+  .assignment-list,
+  .teacher-assignment-list,
+  .student-test-list,
+  .student-assignment-list,
+  .commerce-list,
+  .commerce-order-list,
+  .commerce-student-order-list,
+  .student-dashboard-list,
+  .student-attendance-list,
+  .admin-overview-list,
+  .attendance-roster,
+  .analytics-question-table,
+  .analytics-attempt-list,
+  .analytics-distribution-list,
+  .analytics-detail-category-list,
+  .analytics-detail-attempt-list,
+  .audit-list,
+  .announcement-admin-list,
+  .notification-list,
+  .learning-subject-list,
+  .learning-module-list,
+  .learning-lecture-list,
+  .learning-resource-list,
+  .test-section-editor-list,
+  .test-selected-questions,
+  .test-question-bank,
+  .assessment-review-list,
+  .student-subject-performance,
+  .test-schedule-list
+)::-webkit-scrollbar{width:6px;height:6px}
+.app-shell :where(
+  .content-item-list,
+  .lecture-admin-list,
+  .admin-course-list,
+  .admin-batch-list,
+  .question-bank-list,
+  .test-admin-list,
+  .test-roster-select,
+  .resource-admin-list,
+  .assignment-admin-list,
+  .submission-list,
+  .student-directory-list,
+  .student-enrollment-list,
+  .staff-list,
+  .assignment-list,
+  .teacher-assignment-list,
+  .student-test-list,
+  .student-assignment-list,
+  .commerce-list,
+  .commerce-order-list,
+  .commerce-student-order-list,
+  .student-dashboard-list,
+  .student-attendance-list,
+  .admin-overview-list,
+  .attendance-roster,
+  .analytics-question-table,
+  .analytics-attempt-list,
+  .analytics-distribution-list,
+  .analytics-detail-category-list,
+  .analytics-detail-attempt-list,
+  .audit-list,
+  .announcement-admin-list,
+  .notification-list,
+  .learning-subject-list,
+  .learning-module-list,
+  .learning-lecture-list,
+  .learning-resource-list,
+  .test-section-editor-list,
+  .test-selected-questions,
+  .test-question-bank,
+  .assessment-review-list,
+  .student-subject-performance,
+  .test-schedule-list
+)::-webkit-scrollbar-thumb{
+  border:2px solid transparent;
+  border-radius:99px;
+  background:var(--collection-scroll-thumb);
+  background-clip:padding-box;
+}
+
+@media(max-width:700px){
+  .app-shell :where(
+    .content-item-list,
+    .lecture-admin-list,
+    .admin-course-list,
+    .admin-batch-list,
+    .test-admin-list,
+    .resource-admin-list,
+    .assignment-admin-list,
+    .student-directory-list,
+    .staff-list,
+    .assignment-list,
+    .commerce-list,
+    .commerce-order-list,
+    .student-dashboard-list,
+    .student-attendance-list,
+    .admin-overview-list,
+    .attendance-roster,
+    .analytics-attempt-list
+  ){--collection-max-height: min(252px, 48dvh)}
+
+  .app-shell :where(
+    .question-bank-list,
+    .submission-list,
+    .announcement-admin-list,
+    .test-selected-questions,
+    .student-enrollment-list,
+    .commerce-student-order-list,
+    .analytics-detail-category-list,
+    .analytics-detail-attempt-list,
+    .notification-list,
+    .learning-resource-list
+  ){--collection-max-height: min(360px, 58dvh)}
+
+  .app-shell :where(
+    .teacher-assignment-list,
+    .student-test-list,
+    .student-assignment-list,
+    .learning-subject-list,
+    .assessment-review-list,
+    .test-section-editor-list,
+    .student-course-card-grid
+  ){--collection-max-height: min(600px, 68dvh)}
+
+  .app-shell .test-schedule-list{max-height:min(330px,58dvh)}
+  .app-shell .test-roster-select{max-height:min(220px,40dvh)}
+  .app-shell .learning-module-list,
+  .app-shell .learning-lecture-list{--collection-max-height:min(252px,48dvh)}
+  .app-shell .student-directory-list{grid-template-columns:minmax(0,1fr)}
+  .app-shell .analytics-question-table{--collection-max-height:min(330px,56dvh)}
+}
+
+@media(prefers-reduced-motion:no-preference){
+  .app-shell :where(
+    .content-item-list,
+    .lecture-admin-list,
+    .admin-course-list,
+    .admin-batch-list,
+    .question-bank-list,
+    .test-admin-list,
+    .resource-admin-list,
+    .assignment-admin-list,
+    .student-directory-list,
+    .staff-list,
+    .assignment-list,
+    .commerce-list,
+    .commerce-order-list,
+    .student-dashboard-list,
+    .student-attendance-list,
+    .admin-overview-list,
+    .attendance-roster,
+    .analytics-attempt-list,
+    .analytics-distribution-list,
+    .audit-list,
+    .announcement-admin-list,
+    .notification-list,
+    .learning-subject-list,
+    .learning-module-list,
+    .learning-lecture-list
+  ){scroll-behavior:smooth}
+}

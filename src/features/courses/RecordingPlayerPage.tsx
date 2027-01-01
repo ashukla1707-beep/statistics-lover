@@ -433,7 +433,7 @@ export function RecordingPlayerPage() {
                 </label>
                 <label>Quality
                   <select value={qualityValue} onChange={(event) => changeQuality(event.target.value)} disabled={!hasAdaptiveQuality}>
-                    <option value="-1">{hasAdaptiveQuality ? 'Auto' : 'Original'}</option>
+                    <option value="-1">{hasAdaptiveQuality ? 'Auto' : 'Original · 1080p max'}</option>
                     {qualityOptions.map((option) => <option key={option.index} value={option.index}>{option.label}</option>)}
                   </select>
                 </label>
@@ -442,7 +442,7 @@ export function RecordingPlayerPage() {
             </div>
           </div>
           <div className="recording-player-footer">
-            {(!hasAdaptiveQuality) && <small>Quality: Original MP4 · this file has one encoded resolution.</small>}
+            {(!hasAdaptiveQuality) && <small>Quality: single 1080p MP4 rendition · no alternate variants.</small>}
             <small>Keyboard: Space/K play · ←/→ 5 sec · J/L 10 sec · M mute · F fullscreen</small>
           </div>
           {(!recordingId || error) && <p className="live-classroom-error" role="alert">{!recordingId ? 'A recording was not specified.' : error}</p>}

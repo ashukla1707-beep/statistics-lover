@@ -61,7 +61,11 @@ export function LecturePlayerPage() {
   const { batchId = '', lectureId = '' } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
-  const routeState = location.state as { returnTo?: string; enterNativeFullscreen?: boolean } | null
+  const routeState = location.state as {
+    returnTo?: string
+    enterNativeFullscreen?: boolean
+    watchProvider?: 'google_drive' | 'supabase_storage'
+  } | null
   const returnTo = routeState?.returnTo || `/learn/${batchId}`
   const shouldEnterFullscreen = routeState?.enterNativeFullscreen === true
   const [fullscreenLaunchPending, setFullscreenLaunchPending] = useState(shouldEnterFullscreen)
@@ -128,14 +132,28 @@ export function LecturePlayerPage() {
     if (!batchId || !lectureId) return
     let active = true
 
-    void loadStudentLecturePlayerContext(batchId, lectureId)
-      .then(async (context) => {
+    // Start the protected media route and the student lecture-access query
+    // together. The previous sequence waited for the context RPC before
+    // registering/synchronizing the Drive Service Worker, leaving the video
+    // element empty in native fullscreen for longer than the local R2 player.
+    const contextRequest = loadStudentLecturePlayerContext(batchId, lectureId)
+    const drivePlaybackRequest = routeState?.watchProvider === 'google_drive'
+      ? loadStudentDriveRecordingPlayback(lectureId)
+      : Promise.resolve(null)
+    const privateVideoRequest = routeState?.watchProvider === 'supabase_storage'
+      ? loadStudentLectureVideoPlayback(batchId, lectureId).catch(() => null)
+      : Promise.resolve(null)
+
+    void Promise.all([contextRequest, drivePlaybackRequest, privateVideoRequest])
+      .then(([context, drivePlaybackUrl, privateVideoUrl]) => {
+        if (!active) return
         if (!context) {
-          if (active) setState((current) => ({
+          setState((current) => ({
             ...current,
             error: 'This recording is not available for your account right now.',
             loaded: true,
           }))
+          setFullscreenLaunchPending(false)
           return
         }
 
@@ -147,25 +165,28 @@ export function LecturePlayerPage() {
 
         let action = context.action
         if (action?.actionKind === 'watch' && action.provider === 'google_drive') {
-          const playbackUrl = await loadStudentDriveRecordingPlayback(lectureId)
+          const playbackUrl = drivePlaybackUrl || (routeState?.watchProvider === 'google_drive'
+            ? null
+            : null)
           action = playbackUrl ? { ...action, actionUrl: playbackUrl } : null
         } else if (!action) {
-          // Only look up a private Supabase Storage asset when no configured
-          // external/Drive watch source exists.
-          const privateVideoUrl = await loadStudentLectureVideoPlayback(batchId, lectureId).catch(() => null)
-          action = privateVideoUrl
+          const resolvedPrivateVideoUrl = privateVideoUrl
+            ?? (routeState?.watchProvider === 'supabase_storage'
+              ? null
+              : null)
+          action = resolvedPrivateVideoUrl
             ? {
               lectureId,
               actionKind: 'watch',
               provider: 'supabase_storage',
-              actionUrl: privateVideoUrl,
+              actionUrl: resolvedPrivateVideoUrl,
               label: 'Watch private video',
             }
             : null
         }
 
         if (!action) {
-          if (active) setState({
+          setState({
             courseTitle: context.courseTitle,
             batchTitle: context.batchTitle,
             lecture,
@@ -175,32 +196,34 @@ export function LecturePlayerPage() {
             error: 'This recording is not available for your account right now.',
             loaded: true,
           })
+          setFullscreenLaunchPending(false)
           return
         }
 
-        if (active) {
-          setState({
-            courseTitle: context.courseTitle,
-            batchTitle: context.batchTitle,
-            lecture,
-            subjectTitle: context.subjectTitle,
-            moduleTitle: context.moduleTitle,
-            action,
-            error: null,
-            loaded: true,
-          })
-        }
+        setState({
+          courseTitle: context.courseTitle,
+          batchTitle: context.batchTitle,
+          lecture,
+          subjectTitle: context.subjectTitle,
+          moduleTitle: context.moduleTitle,
+          action,
+          error: null,
+          loaded: true,
+        })
       })
       .catch(() => {
-        if (active) setState((current) => ({
-          ...current,
-          error: 'We could not load this recording right now.',
-          loaded: true,
-        }))
+        if (active) {
+          setState((current) => ({
+            ...current,
+            error: 'We could not load this recording right now.',
+            loaded: true,
+          }))
+          setFullscreenLaunchPending(false)
+        }
       })
 
     return () => { active = false }
-  }, [batchId, lectureId])
+  }, [batchId, lectureId, routeState?.watchProvider])
 
   useEffect(() => {
     const video = videoRef.current as NativeFullscreenVideo | null
@@ -344,7 +367,10 @@ export function LecturePlayerPage() {
                 preload={state.action?.provider === 'google_drive' ? 'auto' : 'metadata'}
                 controlsList="nodownload"
                 crossOrigin="anonymous"
-                onPlaying={() => { playbackStartedRef.current = true }}
+                onPlaying={() => {
+                  playbackStartedRef.current = true
+                  setFullscreenLaunchPending(false)
+                }}
               />
             )}
             {!state.loaded && <div className="lecture-player-loading" role="status">Loading your secure recording…</div>}

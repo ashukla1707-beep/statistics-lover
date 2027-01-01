@@ -1355,3 +1355,100 @@ html,body,body *{-webkit-tap-highlight-color:transparent}
 @media(max-width:700px){
   .app-shell .content-hierarchy-grid{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Courses & Batches: let the selected-course panel fit its content on smaller screens. */
+@media(max-width:980px){
+  .app-shell .admin-page{padding-top:32px;padding-bottom:56px}
+  .app-shell .admin-shell{gap:16px}
+  .app-shell .admin-workspace{gap:14px}
+  .app-shell .admin-detail-panel{
+    min-height:0;
+    height:auto;
+    padding:20px;
+  }
+  .app-shell .admin-detail-empty{min-height:0}
+  .app-shell .admin-course-panel{position:static}
+  .app-shell .admin-course-panel>.admin-panel-heading{padding:17px 18px 12px}
+  .app-shell .admin-course-row{padding:14px 16px;gap:5px}
+  .app-shell .admin-metrics{gap:10px}
+  .app-shell .admin-metrics article{padding:14px 16px;border-radius:14px}
+  .app-shell .admin-course-summary{gap:16px;padding-bottom:18px}
+  .app-shell .admin-course-summary h2{margin:8px 0 6px}
+  .app-shell .admin-course-summary p{font-size:.9rem;line-height:1.5}
+  .app-shell .admin-batch-heading{margin:18px 0 12px}
+  .app-shell .admin-batch-list{gap:9px}
+  .app-shell .admin-batch-card{padding:15px;border-radius:14px;gap:12px}
+  .app-shell .admin-batch-card h4{margin:7px 0 3px}
+  .app-shell .admin-batch-card p{margin-bottom:4px;font-size:.78rem}
+}
+@media(max-width:700px){
+  .app-shell .admin-page{padding-top:24px;padding-bottom:42px}
+  .app-shell .admin-page-heading{gap:8px}
+  .app-shell .admin-page-heading h1{font-size:1.55rem;margin:7px 0}
+  .app-shell .admin-page-heading p{font-size:.82rem;line-height:1.45}
+  .app-shell .admin-page-heading>.button{width:auto;align-self:flex-start;min-height:40px;padding-inline:15px}
+  .app-shell .admin-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .app-shell .admin-metrics article{gap:3px;min-width:0;padding:11px 9px}
+  .app-shell .admin-metrics strong{font-size:1.45rem;line-height:1.05}
+  .app-shell .admin-metrics span{font-size:.62rem;line-height:1.25}
+  .app-shell .admin-course-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .app-shell .admin-course-row{min-width:0;padding:12px 13px}
+  .app-shell .admin-course-row strong{font-size:.82rem;line-height:1.3;overflow-wrap:anywhere}
+  .app-shell .admin-course-row small{font-size:.68rem;overflow-wrap:anywhere}
+  .app-shell .admin-course-row .admin-status{font-size:.58rem;padding:4px 7px}
+  .app-shell .admin-detail-panel{padding:16px}
+  .app-shell .admin-course-summary{
+    flex-direction:row;
+    align-items:flex-start;
+    gap:10px;
+    padding-bottom:14px;
+  }
+  .app-shell .admin-course-summary>div{min-width:0}
+  .app-shell .admin-course-summary h2{font-size:1.3rem;line-height:1.2;overflow-wrap:anywhere}
+  .app-shell .admin-course-summary p{font-size:.78rem}
+  .app-shell .admin-course-summary .button{
+    width:auto;
+    flex:0 0 auto;
+    min-height:36px;
+    padding:0 10px;
+    font-size:.7rem;
+  }
+  .app-shell .admin-batch-heading{
+    flex-direction:row;
+    align-items:center;
+    gap:10px;
+    margin:14px 0 10px;
+  }
+  .app-shell .admin-batch-heading h3{font-size:1.12rem}
+  .app-shell .admin-batch-heading .button{
+    width:auto;
+    min-height:38px;
+    padding:0 12px;
+    font-size:.72rem;
+  }
+  .app-shell .admin-batch-card{
+    flex-direction:row;
+    align-items:center;
+    gap:10px;
+    padding:12px;
+    border-radius:12px;
+  }
+  .app-shell .admin-batch-card>div{min-width:0}
+  .app-shell .admin-batch-card h4{font-size:.88rem;overflow-wrap:anywhere}
+  .app-shell .admin-batch-card p,
+  .app-shell .admin-batch-card small{font-size:.7rem;overflow-wrap:anywhere}
+  .app-shell .admin-batch-card .admin-text-button{
+    width:auto;
+    flex:0 0 auto;
+    min-height:38px;
+    padding:7px 9px;
+    font-size:.72rem;
+  }
+}
+@media(max-width:420px){
+  .app-shell .admin-metrics article{padding:10px 7px}
+  .app-shell .admin-metrics span{font-size:.58rem}
+  .app-shell .admin-course-list{grid-template-columns:minmax(0,1fr)}
+  .app-shell .admin-course-summary{flex-direction:column}
+  .app-shell .admin-course-summary .button{align-self:flex-start}
+}

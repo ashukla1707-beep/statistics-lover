@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   RemoteTrackPublication,
   RemoteTrack,
+  Participant,
   Room,
   RoomEvent,
   Track,
@@ -20,7 +21,7 @@ type RecordingParticipantMetadata = {
   microphoneAllowed?: unknown
 }
 
-function getParticipantMetadata(participant: RemoteParticipant): RecordingParticipantMetadata {
+function getParticipantMetadata(participant: Participant): RecordingParticipantMetadata {
   try {
     return JSON.parse(participant.metadata || '{}') as RecordingParticipantMetadata
   } catch {
@@ -28,11 +29,11 @@ function getParticipantMetadata(participant: RemoteParticipant): RecordingPartic
   }
 }
 
-function isTeacher(participant: RemoteParticipant) {
+function isTeacher(participant: Participant) {
   return getParticipantMetadata(participant).recordingRole === 'teacher'
 }
 
-function hasApprovedStudentMicrophone(participant: RemoteParticipant) {
+function hasApprovedStudentMicrophone(participant: Participant) {
   const metadata = getParticipantMetadata(participant)
   return metadata.recordingRole === 'student' && metadata.microphoneAllowed === true
 }

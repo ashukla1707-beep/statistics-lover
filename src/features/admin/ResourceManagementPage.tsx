@@ -90,16 +90,16 @@ export function ResourceManagementPage({ teacherMode = false }: { teacherMode?: 
       <label className="form-field admin-field-wide"><span>Description</span><textarea rows={3} value={form.description} onChange={(e)=>setForm((c)=>c&&({...c,description:e.target.value}))}/></label>
       <label className="form-field"><span>Release at</span><input type="datetime-local" value={form.releaseAt} onChange={(e)=>setForm((c)=>c&&({...c,releaseAt:e.target.value}))}/></label>
       <label className="form-field"><span>Position</span><input type="number" min={0} value={form.position} onChange={(e)=>setForm((c)=>c&&({...c,position:Number(e.target.value)}))}/></label>
-      <label className="form-field"><span>Provider</span><select value={form.provider} onChange={(e)=>setForm((c)=>c&&({...c,provider:e.target.value as LearningResourceProvider}))}><option value="google_drive">Google Drive</option><option value="external">External HTTPS</option></select></label>
+      <label className="form-field"><span>Provider</span><select value={form.provider} onChange={(e)=>setForm((c)=>{const provider=e.target.value as LearningResourceProvider;return c&&({...c,provider,downloadable:provider==='google_drive'?c.downloadable:false})})}><option value="google_drive">Google Drive</option><option value="external">External HTTPS</option></select></label>
       <label className="form-field admin-field-wide"><span>Protected resource link</span><input required type="url" inputMode="url" placeholder={form.provider==='google_drive'?'https://drive.google.com/...':'https://...'} value={form.url} onChange={(e)=>setForm((c)=>c&&({...c,url:e.target.value}))}/></label>
       <label className="form-field"><span>Student button label</span><input maxLength={120} value={form.actionLabel} onChange={(e)=>setForm((c)=>c&&({...c,actionLabel:e.target.value}))}/></label>
       <label className="form-field"><span>File name</span><input maxLength={255} value={form.fileName} onChange={(e)=>setForm((c)=>c&&({...c,fileName:e.target.value}))}/></label>
       <label className="form-field"><span>MIME type</span><input maxLength={160} placeholder="application/pdf" value={form.mimeType} onChange={(e)=>setForm((c)=>c&&({...c,mimeType:e.target.value}))}/></label>
       <label className="form-field"><span>Size in bytes</span><input type="number" min={0} value={form.sizeBytes} onChange={(e)=>setForm((c)=>c&&({...c,sizeBytes:e.target.value}))}/></label>
-      <label className="resource-download-permission form-field admin-field-wide">
+      {form.provider==='google_drive' && <label className="resource-download-permission form-field admin-field-wide">
         <input type="checkbox" checked={form.downloadable} onChange={(e)=>setForm((c)=>c&&({...c,downloadable:e.target.checked}))}/>
-        <span><strong>Allow students to download this file</strong><small>Leave unchecked to allow in-page viewing only. Download permission is enforced by the protected server.</small></span>
-      </label>
+        <span><strong>Allow students to download this file</strong><small>Leave unchecked for protected in-page viewing only. Download permission is enforced by the protected server.</small></span>
+      </label>}
     </div><div className="admin-form-actions"><button className="button button-small" type="submit" disabled={saving}>{saving?'Saving…':'Save resource'}</button><button className="admin-text-button" type="button" disabled={saving} onClick={()=>setForm(null)}>Cancel</button></div></form></section>}
   </div></section>
 }

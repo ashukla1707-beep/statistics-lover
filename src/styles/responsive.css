@@ -962,7 +962,9 @@ html,body,body *{-webkit-tap-highlight-color:transparent}
   .test-selected-questions,
   .test-question-bank,
   .assessment-review-list,
-  .student-subject-performance
+  .student-subject-performance,
+  .student-course-card-grid,
+  .student-recent-tests
 ){
   min-height:0;
   max-height:var(--collection-max-height, 300px);
@@ -1060,9 +1062,6 @@ html,body,body *{-webkit-tap-highlight-color:transparent}
 }
 
 /* Keep the existing directory search field outside the three-row user list. */
-.app-shell .student-directory-list{
-  grid-template-columns:minmax(0,1fr);
-}
 .app-shell .student-directory-row{min-height:74px}
 .app-shell .content-item{min-height:72px}
 .app-shell .lecture-admin-row{min-height:76px}

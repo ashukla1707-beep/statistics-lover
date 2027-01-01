@@ -2,16 +2,17 @@ import { useEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 
 export function RouteFocus() {
-  const { pathname, search, hash } = useLocation()
+  const { pathname, search, hash, state } = useLocation()
   const previousRoute = useRef(`${pathname}${search}`)
 
   useEffect(() => {
     const nextRoute = `${pathname}${search}`
     const routeChanged = previousRoute.current !== nextRoute
+    const preserveRestoredPosition = Boolean((state as { restoreScroll?: boolean } | null)?.restoreScroll)
     previousRoute.current = nextRoute
 
     const frame = window.requestAnimationFrame(() => {
-      if (routeChanged) {
+      if (routeChanged && !preserveRestoredPosition) {
         if (hash) {
           const targetId = decodeURIComponent(hash.slice(1))
           document.getElementById(targetId)?.scrollIntoView({ block: 'start', behavior: 'instant' })
@@ -24,7 +25,7 @@ export function RouteFocus() {
     })
 
     return () => window.cancelAnimationFrame(frame)
-  }, [pathname, search, hash])
+  }, [pathname, search, hash, state])
 
   return null
 }

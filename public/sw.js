@@ -79,7 +79,7 @@ self.addEventListener('message',(event)=>{
         await writeDriveSession({
           accessToken:message.accessToken,
           publishableKey:message.publishableKey,
-          supabaseUrl:String(message.supabaseUrl).replace(/\\/$/,''),
+          supabaseUrl:String(message.supabaseUrl).replace(/\/$/,''),
           expiresAt:Number(message.expiresAt||0),
         })
       }else if(message.type==='CLEAR_DRIVE_SESSION'){

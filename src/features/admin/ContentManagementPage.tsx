@@ -472,7 +472,7 @@ export function ContentManagementPage() {
           </label>
         </div>
 
-        <div className="content-hierarchy-grid" role="region" aria-label="Academic levels: Subjects, Modules and Lectures. Scroll horizontally to view each level." tabIndex={0}>
+        <div className="content-hierarchy-grid" role="group" aria-label="Subject, Module and Lecture management">
           <section className="admin-panel content-column">
             <div className="admin-panel-heading compact">
               <div><span>Level 1</span><h2>Subjects</h2></div>
@@ -490,7 +490,7 @@ export function ContentManagementPage() {
             </div>
             {selectedSubject && (
               <div className="content-column-actions">
-                <button className="admin-text-button" type="button" onClick={() => setSubjectForm(subjectFormFrom(selectedSubject))}>Edit selected</button>
+                <button className="admin-text-button" type="button" onClick={() => setSubjectForm(subjectFormFrom(selectedSubject))}>Edit</button>
                 {canDelete && <button className="admin-danger-button" type="button" onClick={() => void removeSubject()}>Delete</button>}
               </div>
             )}

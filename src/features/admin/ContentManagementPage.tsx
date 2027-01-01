@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { AdminDialog } from '../../components/ui/AdminDialog'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
@@ -545,7 +546,8 @@ export function ContentManagementPage() {
         </div>
 
         {subjectForm && (
-          <form className="admin-panel content-editor-card admin-form" onSubmit={saveSubject}>
+          <AdminDialog title={subjectForm.id ? 'Edit subject' : 'New subject'} onClose={() => setSubjectForm(null)} error={error}>
+          <form className="admin-form" onSubmit={saveSubject}>
             <div className="admin-panel-heading"><div><span>Subject editor</span><h2>{subjectForm.id ? 'Edit subject' : 'New subject'}</h2></div><button className="admin-text-button" type="button" onClick={() => setSubjectForm(null)}>Cancel</button></div>
             <div className="admin-form-grid">
               <label className="form-field admin-field-wide"><span>Title</span><input required maxLength={160} value={subjectForm.title} onChange={(event) => setSubjectForm((current) => current && ({ ...current, title: event.target.value, slug: current.id || current.slug ? current.slug : slugify(event.target.value) }))} /></label>
@@ -557,10 +559,12 @@ export function ContentManagementPage() {
             </div>
             <button className="button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save subject'}</button>
           </form>
+          </AdminDialog>
         )}
 
         {moduleForm && (
-          <form className="admin-panel content-editor-card admin-form" onSubmit={saveModule}>
+          <AdminDialog title={moduleForm.id ? 'Edit module' : 'New module'} onClose={() => setModuleForm(null)} error={error}>
+          <form className="admin-form" onSubmit={saveModule}>
             <div className="admin-panel-heading"><div><span>Module editor</span><h2>{moduleForm.id ? 'Edit module' : 'New module'}</h2></div><button className="admin-text-button" type="button" onClick={() => setModuleForm(null)}>Cancel</button></div>
             <div className="admin-form-grid">
               <label className="form-field admin-field-wide"><span>Title</span><input required maxLength={160} value={moduleForm.title} onChange={(event) => setModuleForm((current) => current && ({ ...current, title: event.target.value, slug: current.id || current.slug ? current.slug : slugify(event.target.value) }))} /></label>
@@ -571,10 +575,12 @@ export function ContentManagementPage() {
             </div>
             <button className="button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save module'}</button>
           </form>
+          </AdminDialog>
         )}
 
         {lectureForm && (
-          <form className="admin-panel content-editor-card admin-form" onSubmit={saveLecture}>
+          <AdminDialog title={lectureForm.id ? 'Edit lecture' : 'New lecture'} onClose={() => setLectureForm(null)} error={error}>
+          <form className="admin-form" onSubmit={saveLecture}>
             <div className="admin-panel-heading"><div><span>Lecture editor</span><h2>{lectureForm.id ? 'Edit lecture' : 'New lecture'}</h2></div><button className="admin-text-button" type="button" onClick={() => setLectureForm(null)}>Cancel</button></div>
             <div className="admin-form-grid">
               <label className="form-field admin-field-wide"><span>Title</span><input required maxLength={180} value={lectureForm.title} onChange={(event) => setLectureForm((current) => current && ({ ...current, title: event.target.value, slug: current.id || current.slug ? current.slug : slugify(event.target.value) }))} /></label>
@@ -590,6 +596,7 @@ export function ContentManagementPage() {
             <p className="content-editor-note">Provider links are intentionally not stored here. Live/recording providers will attach through protected provider adapters later.</p>
             <button className="button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save lecture'}</button>
           </form>
+          </AdminDialog>
         )}
       </div>
     </section>

@@ -567,7 +567,14 @@ begin
    where student_id = auth.uid()
      and batch_id = target_batch
      and status = 'pending'::public.commerce_order_status
-     and expires_at <= now();
+     and expires_at <= now()
+     and (
+       provider = 'manual'::public.commerce_payment_provider
+       or (
+         provider = 'razorpay'::public.commerce_payment_provider
+         and provider_order_reference is null
+       )
+     );
 
   select e.id into existing_enrollment
     from public.enrollments e
@@ -612,7 +619,6 @@ begin
    where o.student_id = auth.uid()
      and o.batch_id = target_batch
      and o.status = 'pending'::public.commerce_order_status
-     and o.expires_at > now()
    order by o.created_at desc
    limit 1
    for update;
@@ -624,9 +630,12 @@ begin
        and existing_order.subtotal_minor = subtotal
        and existing_order.discount_minor = discount
        and existing_order.total_minor = final_total then
+      -- A Razorpay order reference remains payable at the gateway after our
+      -- local checkout window. Reuse that same order ID; never create a
+      -- second independent gateway charge for this student/batch.
       return existing_order.id;
     end if;
-    raise exception 'There is already a pending order for this batch. Complete it or wait for it to expire before creating another payment.';
+    raise exception 'There is already a pending order for this batch. Complete or reconcile it before creating another payment.';
   end if;
 
   if coupon_row.id is not null then

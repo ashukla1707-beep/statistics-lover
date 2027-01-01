@@ -55,6 +55,17 @@ export interface LectureDeliveryAction {
   label: string
 }
 
+export interface StudentLecturePlayerContext {
+  lectureId: string
+  lectureTitle: string
+  durationMinutes: number | null
+  moduleTitle: string
+  subjectTitle: string
+  batchTitle: string
+  courseTitle: string
+  action: LectureDeliveryAction | null
+}
+
 export interface StudentLiveClassroomAccess {
   lectureId: string
   hasLiveClassroom: boolean
@@ -187,6 +198,53 @@ export async function loadBatchLearningContent(batchId: string): Promise<Student
           })),
       })),
   }))
+}
+
+export async function loadStudentLecturePlayerContext(
+  batchId: string,
+  lectureId: string,
+): Promise<StudentLecturePlayerContext | null> {
+  const { data, error } = await requireSupabase().rpc('get_student_lecture_player_context', {
+    target_batch: batchId,
+    target_lecture: lectureId,
+  })
+  if (error) throw error
+
+  const row = (data as Array<{
+    lecture_id: string
+    lecture_title: string
+    duration_minutes: number | null
+    module_title: string
+    subject_title: string
+    batch_title: string
+    course_title: string
+    action_kind: 'join' | 'watch' | null
+    provider: LectureDeliveryAction['provider'] | null
+    action_url: string | null
+    label: string | null
+  }> | null)?.[0]
+  if (!row) return null
+
+  const action: LectureDeliveryAction | null = row.provider && row.action_kind
+    ? {
+      lectureId: row.lecture_id,
+      actionKind: row.action_kind,
+      provider: row.provider,
+      actionUrl: row.action_url ?? '',
+      label: row.label || (row.action_kind === 'watch' ? 'Watch recording' : 'Join live class'),
+    }
+    : null
+
+  return {
+    lectureId: row.lecture_id,
+    lectureTitle: row.lecture_title,
+    durationMinutes: row.duration_minutes,
+    moduleTitle: row.module_title,
+    subjectTitle: row.subject_title,
+    batchTitle: row.batch_title,
+    courseTitle: row.course_title,
+    action,
+  }
 }
 
 export async function loadBatchDeliveryActions(batchId: string): Promise<LectureDeliveryAction[]> {

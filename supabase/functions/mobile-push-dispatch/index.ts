@@ -56,7 +56,7 @@ async function getFcmAccessToken(account: ServiceAccount): Promise<string> {
     access_token?: string; expires_in?: number; error_description?: string; error?: string;
   };
   if (!response.ok || !payload.access_token) {
-    throw new Error(\`Google OAuth token request failed (\${response.status}): \${payload.error_description ?? payload.error ?? "No access token"}\`);
+    throw new Error(`Google OAuth token request failed (${response.status}): ${payload.error_description ?? payload.error ?? "No access token"}`);
   }
   cachedAccessToken = {
     value: payload.access_token,
@@ -67,10 +67,10 @@ async function getFcmAccessToken(account: ServiceAccount): Promise<string> {
 
 async function sendPush(account: ServiceAccount, accessToken: string, job: PushJob) {
   const response = await fetch(
-    \`https://fcm.googleapis.com/v1/projects/\${encodeURIComponent(account.project_id)}/messages:send\`,
+    `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}/messages:send`,
     {
       method: "POST",
-      headers: { authorization: \`Bearer \${accessToken}\`, "content-type": "application/json; charset=utf-8" },
+      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json; charset=utf-8" },
       body: JSON.stringify({
         message: {
           token: job.fcm_token,
@@ -96,9 +96,9 @@ async function sendPush(account: ServiceAccount, accessToken: string, job: PushJ
   };
   if (response.ok && payload.name) return { ok: true as const, messageId: payload.name };
   const status = payload.error?.status ?? "";
-  const message = payload.error?.message ?? \`FCM HTTP \${response.status}\`;
+  const message = payload.error?.message ?? `FCM HTTP ${response.status}`;
   const terminal = status === "UNREGISTERED" || status === "SENDER_ID_MISMATCH";
-  return { ok: false as const, terminal, message: \`\${status}: \${message}\`.slice(0, 1000) };
+  return { ok: false as const, terminal, message: `${status}: ${message}`.slice(0, 1000) };
 }
 
 Deno.serve(async (req: Request) => {

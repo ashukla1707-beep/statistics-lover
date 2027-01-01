@@ -199,13 +199,7 @@ function logLocalVideoDiagnostics(room: Room, source: Track.Source, reason: stri
   })
 }
 
-function ParticipantAudio({
-  participant,
-  onPlaybackBlocked,
-}: {
-  participant: Participant
-  onPlaybackBlocked: () => void
-}) {
+function ParticipantAudio({ participant }: { participant: Participant }) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const audio = participant.getTrackPublication(Track.Source.Microphone)?.track
 
@@ -216,9 +210,9 @@ function ParticipantAudio({
     element.muted = false
     element.volume = 1
     audio.attach(element)
-    void element.play().catch(onPlaybackBlocked)
+    void element.play().catch(() => undefined)
     return () => { audio.detach(element) }
-  }, [audio, onPlaybackBlocked])
+  }, [audio])
 
   return <audio ref={audioRef} autoPlay playsInline className="live-classroom-remote-audio" />
 }
@@ -228,14 +222,12 @@ function VideoTile({
   local,
   screenShare = false,
   onOpenImmersive,
-  onPlaybackBlocked,
   immersive = false,
 }: {
   participant: Participant
   local: boolean
   screenShare?: boolean
   onOpenImmersive?: () => void
-  onPlaybackBlocked?: () => void
   immersive?: boolean
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -248,9 +240,9 @@ function VideoTile({
     element.playsInline = true
     element.muted = local || screenShare
     video.attach(element)
-    void element.play().catch(() => onPlaybackBlocked?.())
+    void element.play().catch(() => undefined)
     return () => { video.detach(element) }
-  }, [video, local, screenShare, onPlaybackBlocked])
+  }, [video, local, screenShare])
 
   return (
     <article className={`live-classroom-tile${screenShare ? ' live-classroom-tile-screen' : ''}${immersive ? ' live-classroom-tile-immersive' : ''}`}
@@ -1020,6 +1012,12 @@ export function LiveClassroomPage() {
       participant.identity === localParticipantIdentity || isTeacherParticipant(participant)
     )
     : participants
+  const teacherStudents = participants.filter((participant) =>
+    participant.identity !== localParticipantIdentity && isStudentParticipant(participant)
+  )
+  const hasVisibleScreenShare = visibleParticipants.some((participant) =>
+    Boolean(participant.getTrackPublication(Track.Source.ScreenShare))
+  )
 
   return (
     <section className="live-classroom-page">
@@ -1110,7 +1108,22 @@ export function LiveClassroomPage() {
               </div>
             ) : (
               <>
+
             <div className="live-classroom-call-label"><span className="live-classroom-live-dot" /> LIVE SESSION <span className="live-classroom-call-divider" /> <span>{classState?.lectureTitle || 'Live class'}</span></div>
+            {!studentView && handRaiseNotifications.length > 0 && (
+              <div className="live-classroom-hand-raise-notifications" aria-live="polite" aria-relevant="additions">
+                {handRaiseNotifications.map((notification) => (
+                  <div className="live-classroom-hand-raise-toast" role="status" key={notification.id}>
+                    <span className="live-classroom-hand-raise-icon" aria-hidden="true">✋</span>
+                    <div>
+                      <strong>{notification.name} raised their hand</strong>
+                      <span>Requesting microphone access</span>
+                    </div>
+                    <button type="button" aria-label={`Dismiss ${notification.name}'s hand raise notification`} onClick={() => dismissHandRaiseNotification(notification.id)}>×</button>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="live-classroom-call-top">
               <div><span className="live-classroom-status live-classroom-status-open">Live</span><p>Participants: {participants.length}</p>
                 {classState?.canManageRecording && (recordingStatus || classState?.recordingState) && <p className={`live-classroom-recording-status is-${recordingStatus || classState?.recordingState}`}>
@@ -1121,11 +1134,11 @@ export function LiveClassroomPage() {
               </div>
               <div className="live-classroom-session-meta"><span className={`live-classroom-network is-${networkQuality}`}><i /> Connection: {networkQuality === 'excellent' ? 'Excellent' : networkQuality === 'good' ? 'Good' : networkQuality === 'poor' ? 'Weak' : networkQuality === 'lost' ? 'Reconnecting' : 'Checking'}</span><p>Scheduled end: {formatTime(classState?.endsAt)}</p></div>
             </div>
-            {visibleParticipants.some((participant) => participant.getTrackPublication(Track.Source.ScreenShare)) && (
-              <div className="live-classroom-screen-picker" aria-label="Choose classroom view">
-                {visibleParticipants.filter((participant) => participant.getTrackPublication(Track.Source.ScreenShare)).map((participant) => (
+            {(hasVisibleScreenShare || (!studentView && classState?.canManageRecording && teacherStudents.length > 0)) && (
+              <div className="live-classroom-screen-picker" aria-label="Classroom view and teacher controls">
+                {hasVisibleScreenShare && visibleParticipants.filter((participant) => participant.getTrackPublication(Track.Source.ScreenShare)).map((participant) => (
                   <button
-                    className={`button button-secondary live-classroom-screen-select${featuredScreenShare === participant.identity ? ' is-selected' : ''}`}
+                    className={\`button button-secondary live-classroom-screen-select\${featuredScreenShare === participant.identity ? ' is-selected' : ''}\`}
                     type="button"
                     key={participant.identity}
                     onClick={() => setFeaturedScreenShare(participant.identity)}
@@ -1134,41 +1147,65 @@ export function LiveClassroomPage() {
                     View {participant.name || 'teacher'}’s shared screen
                   </button>
                 ))}
-                {!studentView && <button className="button button-secondary live-classroom-screen-select" type="button" onClick={() => setFeaturedScreenShare(null)} aria-pressed={featuredScreenShare === null}>
-                  Show everyone
-                </button>}
+                {!studentView && hasVisibleScreenShare && (
+                  <button
+                    className="button button-secondary live-classroom-screen-select"
+                    type="button"
+                    onClick={() => setFeaturedScreenShare(null)}
+                    aria-pressed={featuredScreenShare === null}
+                  >
+                    Show everyone
+                  </button>
+                )}
+                {!studentView && classState?.canManageRecording && teacherStudents.length > 0 && (
+                  <button
+                    className={\`button button-secondary live-classroom-screen-select live-classroom-permissions-toggle\${studentPermissionsExpanded ? ' is-selected' : ''}\`}
+                    type="button"
+                    onClick={() => setStudentPermissionsExpanded((expanded) => !expanded)}
+                    aria-expanded={studentPermissionsExpanded}
+                    aria-controls="live-classroom-student-permissions"
+                  >
+                    Student permissions
+                    {pendingMicrophoneRequests.length > 0 && (
+                      <span className="live-classroom-permission-count">{pendingMicrophoneRequests.length}</span>
+                    )}
+                    <span aria-hidden="true">{studentPermissionsExpanded ? '−' : '+'}</span>
+                  </button>
+                )}
               </div>
             )}
-            {classState?.canManageRecording && participants.some((participant) =>
-              participant.identity !== room.localParticipant.identity && isStudentParticipant(participant)
-            ) && (
-              <section className="live-classroom-audio-approvals" aria-label="Student camera and microphone permissions">
+            {!studentView && classState?.canManageRecording && teacherStudents.length > 0 && studentPermissionsExpanded && (
+              <section id="live-classroom-student-permissions" className="live-classroom-audio-approvals" aria-label="Student camera and microphone permissions">
                 <div className="live-classroom-audio-approvals-heading">
                   <div>
                     <h3>Student permissions</h3>
-                    <p>Allow microphones for everyone at once, or manage each student’s camera and microphone separately.</p>
+                    <p>Allow microphones for everyone, mute all student microphones, or manage each student’s camera and microphone separately.</p>
                   </div>
-                  <button
-                    className="button live-classroom-grant-all"
-                    type="button"
-                    disabled={allMicrophonesBusy || !participants.some((participant) =>
-                      participant.identity !== room.localParticipant.identity && isStudentParticipant(participant)
-                    )}
-                    onClick={() => void allowMicrophonesForEveryone()}
-                  >
-                    {allMicrophonesBusy ? 'Allowing microphones…' : 'Allow mic for everyone'}
-                  </button>
-                  <span>{participants.filter((participant) =>
-                    participant.identity !== room.localParticipant.identity
-                    && isStudentParticipant(participant)
-                    && (isCameraAllowed(participant) || isMicrophoneAllowed(participant))
+                  <div className="live-classroom-permission-actions">
+                    <button
+                      className="button live-classroom-grant-all"
+                      type="button"
+                      disabled={allMicrophonesBusy}
+                      onClick={() => void allowMicrophonesForEveryone()}
+                    >
+                      {allMicrophonesAction === 'allow' ? 'Allowing…' : 'Allow mic for everyone'}
+                    </button>
+                    <button
+                      className="button live-classroom-mute-all"
+                      type="button"
+                      disabled={allMicrophonesBusy}
+                      onClick={() => void muteMicrophonesForEveryone()}
+                    >
+                      {allMicrophonesAction === 'mute' ? 'Muting everyone…' : 'Mute everyone'}
+                    </button>
+                  </div>
+                  <span>{teacherStudents.filter((participant) =>
+                    isCameraAllowed(participant) || isMicrophoneAllowed(participant)
                   ).length} student(s) with access</span>
                 </div>
                 {mediaPermissionNotice && <p className="live-classroom-permission-notice" role="status">{mediaPermissionNotice}</p>}
                 <div className="live-classroom-audio-approvals-list">
-                  {participants.filter((participant) =>
-                    participant.identity !== room.localParticipant.identity && isStudentParticipant(participant)
-                  ).map((participant) => {
+                  {teacherStudents.map((participant) => {
                     const cameraGranted = isCameraAllowed(participant, mediaPermissionOverrides)
                     const microphoneGranted = isMicrophoneAllowed(participant, mediaPermissionOverrides)
                     const cameraRequested = pendingCameraRequests.includes(participant.identity)
@@ -1209,7 +1246,7 @@ export function LiveClassroomPage() {
                 </div>
               </section>
             )}
-            <div className={`live-classroom-grid${featuredScreenShare ? ' has-featured-screen' : ''}${studentView ? ' student-focused' : ''}`}>
+                        <div className={`live-classroom-grid${featuredScreenShare ? ' has-featured-screen' : ''}${studentView ? ' student-focused' : ''}`}>
               {visibleParticipants.map((participant) => (
                 <Fragment key={participant.identity}>
                   {participant.getTrackPublication(Track.Source.ScreenShare) && featuredScreenShare === participant.identity && (

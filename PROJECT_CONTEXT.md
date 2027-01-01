@@ -1,3 +1,43 @@
+## Latest handoff update — January 1, 2027: Drive fullscreen exit before playback + keyboard parity
+
+### User-reported problems and evidence
+- User showed screenshots of the protected Drive lecture player in its loading state. When the student exited fullscreen before the first `playing` event, the app stayed on the inline Class recording / loading surface instead of returning to the Learning page. Once playback had started, exit correctly returned to the course.
+- User also reported that keyboard shortcuts worked on the local/R2 saved recording player but did nothing on the Drive lecture player.
+
+### Fix 1 — Return to course even before playback starts
+- In `src/features/courses/LecturePlayerPage.tsx`, removed the `playbackStartedRef` condition from both standard Fullscreen API exit and WebKit `webkitendfullscreen` handlers.
+- The exit rule is now: once the browser has confirmed native fullscreen entry (`nativeFullscreenEnteredRef` true), exiting that native fullscreen session navigates back to the prior Learning history entry exactly once, regardless of whether the media has started or is still buffering.
+- Fullscreen entry is still distinguished from failure: a rejected request never sets the entered flag; the player simply releases its launch surface and remains usable inline. The duplicate-exit guard remains.
+- Supports both document `fullscreenchange` and native iOS/WebKit `webkitbeginfullscreen` / `webkitendfullscreen` events. Initial active state is also synchronized after listeners attach.
+
+### Fix 2 — Keyboard controls parity
+- Added the local recording player's shortcuts to `LecturePlayerPage`:
+  - Space / K: play or pause.
+  - Left / Right: seek 5 seconds.
+  - J / L: seek 10 seconds.
+  - Up / Down: increase/decrease volume in 5% steps.
+  - M: mute/unmute.
+  - F: enter/exit native fullscreen; includes WebKit `webkitExitFullscreen()` support.
+- The handler ignores editable controls, buttons, modifier-key combinations and contenteditable elements so normal form/button interactions aren't intercepted.
+
+### Verification and rollout
+- GitHub Quality #1399 (run ID `53153739134`) PASSED:
+  - Supabase migration-version validation
+  - TypeScript
+  - 33 unit tests
+  - ESLint
+  - Production build
+- Latest app commit: `19d6f2a257050e778b99310d175cd1180617a92c`.
+- PR #99 remains OPEN / DRAFT / UNMERGED.
+- No Supabase/Edge Function/R2/Production changes were made.
+- A new Cloudflare frontend deployment is required for the user to verify both fixes on Android. This session did not deploy Cloudflare; do not claim the fixes are live yet.
+
+### Acceptance after Cloudflare rebuild
+1. Open a protected Google Drive lecture and tap Watch once.
+2. While the video is still loading/buffering in native fullscreen, exit fullscreen. The app must return to the same Learning page entry and restore its prior scroll position.
+3. Repeat after playback begins. Behavior should be identical.
+4. On laptop Drive player, test Space/K, Left/Right, J/L, Up/Down, M and F (including F exit).
+5. Test native fullscreen exit on Android WebKit/Chrome; no duplicate navigation should occur.
 ## Latest handoff update — January 1, 2027: restore Drive player parity with the working local/R2 fullscreen flow
 
 ### User report / root cause

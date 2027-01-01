@@ -28,14 +28,37 @@ type RazorpayPayment = {
 const encoder = new TextEncoder();
 const allowedOrigins = new Set([
   "https://statistics-lover.vercel.app",
+  "https://statistics-lover-1vdszueug-statistics-lover.vercel.app",
   "https://statistics-lover-git-develop-statistics-lover.vercel.app",
   "https://hstatistics.workers.dev",
 ]);
 
+function isAllowedOrigin(origin: string) {
+  if (allowedOrigins.has(origin)) return true;
+  if (!origin) return false;
+
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) {
+      return false;
+    }
+
+    const hostname = parsed.hostname.toLowerCase();
+    const isVercelPreview =
+      /^statistics-lover-[a-z0-9-]+-statistics-lover\.vercel\.app$/.test(hostname);
+    const isProjectCloudflareWorker =
+      /^[a-z0-9-]+\.hiddenlovewithstatistics\.workers\.dev$/.test(hostname);
+
+    return isVercelPreview || isProjectCloudflareWorker;
+  } catch {
+    return false;
+  }
+}
+
 function corsHeaders(req: Request) {
   const origin = req.headers.get("origin") ?? "";
   return {
-    "access-control-allow-origin": allowedOrigins.has(origin) ? origin : "https://statistics-lover.vercel.app",
+    ...(isAllowedOrigin(origin) ? { "access-control-allow-origin": origin } : {}),
     "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
     "access-control-allow-methods": "POST, OPTIONS",
     "vary": "Origin",
@@ -223,14 +246,130 @@ Deno.serve(async (req: Request) => {
       }
     }
     if (order.status === "paid") return json(req, { paid: true, orderId: order.id });
-    if (order.status !== "pending") {
+
+    const canCheckExistingGatewayPayment = action === "reconcile" || action === "verify";
+    if (order.status !== "pending" &&
+        !(canCheckExistingGatewayPayment && order.status === "cancelled")) {
       return json(req, { error: "This order can no longer be paid." }, 409);
     }
-    if (new Date(order.expires_at).getTime() <= Date.now()) {
+
+    const orderExpired = new Date(order.expires_at).getTime() <= Date.now();
+    if (orderExpired && action === "create") {
+      // A local checkout window may expire while the Razorpay order remains
+      // payable. Reconcile and reuse the same provider order; never create a
+      // second gateway order for the same pending purchase.
+      if (!order.provider_order_reference) {
+        return json(req, { error: "This order has expired. Create a new order." }, 409);
+      }
+
+      const listed = await razorpayFetch(
+        keyId,
+        keySecret,
+        `/orders/${encodeURIComponent(order.provider_order_reference)}/payments`,
+      );
+      const items = Array.isArray(listed.items) ? listed.items as RazorpayPayment[] : [];
+      const captured = items.find((item) =>
+        item.order_id === order.provider_order_reference &&
+        (item.status === "captured" || item.captured === true) &&
+        Number(item.amount) === order.total_minor &&
+        String(item.currency ?? "").toUpperCase() === order.currency &&
+        typeof item.id === "string" && item.id.length > 0
+      );
+
+      if (captured) {
+        const { error: recordError } = await admin.rpc("record_verified_commerce_payment", {
+          target_order: order.id,
+          payment_provider: "razorpay",
+          provider_event_id: `payment:${captured.id}:captured`,
+          provider_payment_reference: captured.id,
+          amount_minor: order.total_minor,
+          currency: order.currency,
+          payload: {
+            source: "razorpay_expired_checkout_reconciliation",
+            razorpay_order_id: order.provider_order_reference,
+            razorpay_payment_id: captured.id,
+            status: captured.status ?? "captured",
+            captured: true,
+            method: captured.method ?? null,
+          },
+        });
+        if (recordError) throw recordError;
+        return json(req, { paid: true, orderId: order.id, paymentId: captured.id });
+      }
+
+      if (items.some((item) => item.status === "authorized")) {
+        return json(req, {
+          error: "A payment is authorized and awaiting capture. Do not start another payment; check the order status again shortly.",
+        }, 409);
+      }
+
+      const gatewayOrder = await razorpayFetch(
+        keyId,
+        keySecret,
+        `/orders/${encodeURIComponent(order.provider_order_reference)}`,
+      );
+      if (gatewayOrder.status === "paid" || Number(gatewayOrder.amount_paid ?? 0) > 0) {
+        return json(req, {
+          error: "Razorpay reports payment against this order. Verification is still syncing; do not create another payment.",
+        }, 409);
+      }
+      if (Number(gatewayOrder.amount) !== order.total_minor ||
+          String(gatewayOrder.currency ?? "").toUpperCase() !== order.currency) {
+        return json(req, { error: "The existing Razorpay order no longer matches this purchase." }, 409);
+      }
+
+      const renewedExpiry = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+      const { data: renewedOrder, error: renewError } = await admin
+        .from("commerce_orders")
+        .update({ expires_at: renewedExpiry })
+        .eq("id", order.id)
+        .eq("status", "pending")
+        .eq("provider_order_reference", order.provider_order_reference)
+        .select("id")
+        .maybeSingle();
+      if (renewError) throw renewError;
+      if (!renewedOrder) {
+        return json(req, { error: "Order status changed. Refresh My Orders and check the payment status." }, 409);
+      }
+      order.expires_at = renewedExpiry;
+    } else if (orderExpired && !canCheckExistingGatewayPayment) {
       return json(req, { error: "This order has expired. Create a new order." }, 409);
     }
+
     if (!Number.isSafeInteger(order.total_minor) || order.total_minor <= 0) {
       return json(req, { error: "Online gateway payment requires a positive order total." }, 409);
+    }
+
+    if (action === "reconcile") {
+      if (!order.provider_order_reference) return json(req, { paid: false, reason: "gateway_order_missing" }, 409);
+      const listed = await razorpayFetch(keyId, keySecret, `/orders/${encodeURIComponent(order.provider_order_reference)}/payments`);
+      const items = Array.isArray(listed.items) ? listed.items as RazorpayPayment[] : [];
+      const captured = items.find((item) =>
+        item.order_id === order.provider_order_reference &&
+        (item.status === "captured" || item.captured === true) &&
+        Number(item.amount) === order.total_minor &&
+        String(item.currency ?? "").toUpperCase() === order.currency &&
+        typeof item.id === "string" && item.id.length > 0
+      );
+      if (!captured) return json(req, { paid: false, reason: "no_captured_payment" });
+      const { error: recordError } = await admin.rpc("record_verified_commerce_payment", {
+        target_order: order.id,
+        payment_provider: "razorpay",
+        provider_event_id: `payment:${captured.id}:captured`,
+        provider_payment_reference: captured.id,
+        amount_minor: order.total_minor,
+        currency: order.currency,
+        payload: {
+          source: "razorpay_order_reconciliation",
+          razorpay_order_id: order.provider_order_reference,
+          razorpay_payment_id: captured.id,
+          status: captured.status ?? "captured",
+          captured: true,
+          method: captured.method ?? null,
+        },
+      });
+      if (recordError) throw recordError;
+      return json(req, { paid: true, orderId: order.id, paymentId: captured.id });
     }
 
     if (action === "create") {

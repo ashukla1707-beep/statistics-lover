@@ -19,15 +19,19 @@ export function StorePage(){
 
   async function order(offer:PublicBatchOffer){
     if(status!=='authenticated')return
+    const price=offer.salePriceMinor??offer.listPriceMinor
+    const isFree=price===0
     setBusyId(offer.offerId);setError(null)
     try{
-      if(config.razorpayEnabled){
+      if(config.razorpayEnabled&&!isFree){
         const orderId=await createCommerceOrder({batchId:offer.batchId,couponCode:coupons[offer.offerId]??'',provider:'razorpay'})
         const result=await launchRazorpayCheckout(orderId)
         navigate(result==='paid'?'/orders?payment=success':'/orders',{replace:false})
       }else{
+        // Zero-value offers are fulfilled server-side in create_commerce_order.
+        // Never open Razorpay for a free batch, even while paid checkout is enabled.
         await createCommerceOrder({batchId:offer.batchId,couponCode:coupons[offer.offerId]??'',provider:'manual'})
-        navigate('/orders',{replace:false})
+        navigate(isFree?'/orders?enrollment=free':'/orders',{replace:false})
       }
     }catch(e){setError(errorMessage(e))}finally{setBusyId(null)}
   }
@@ -37,13 +41,14 @@ export function StorePage(){
     {error&&<div className="admin-alert admin-alert-error">{error}</div>}
     {loading?<div className="learning-empty-card"><h2>Loading available batches…</h2></div>:!offers.length?<div className="learning-empty-card"><h2>No batches on sale right now</h2><p>New enrollment windows will appear here when they open.</p></div>:<div className="commerce-offer-grid">{offers.map(offer=>{
       const price=offer.salePriceMinor??offer.listPriceMinor
+      const isFree=price===0
       return <article className="commerce-offer-card" key={offer.offerId}>
         <div><span className="eyebrow">{offer.courseTitle}</span><h2>{offer.batchTitle}</h2>{offer.batchCode&&<p>{offer.batchCode}</p>}</div>
         <div className="commerce-price"><strong>{money(price,offer.currency)}</strong>{offer.salePriceMinor!==null&&offer.salePriceMinor!==offer.listPriceMinor&&<del>{money(offer.listPriceMinor,offer.currency)}</del>}</div>
-        <div className="commerce-offer-meta"><span>{offer.accessDays?`${offer.accessDays} days access`:'Access through batch end'}</span><span>{config.razorpayEnabled?'Secure online payment':'Verified enrollment'}</span></div>
+        <div className="commerce-offer-meta"><span>{isFree?'Free enrollment':offer.accessDays?`${offer.accessDays} days access`:'Access through batch end'}</span><span>{isFree?'No payment required':config.razorpayEnabled?'Secure online payment':'Verified enrollment'}</span></div>
         {status==='authenticated'?<>
           <div className="commerce-coupon-box"><input aria-label="Coupon code" placeholder="Coupon code" value={coupons[offer.offerId]??''} onChange={e=>setCoupons(current=>({...current,[offer.offerId]:e.target.value.toUpperCase()}))}/></div>
-          <button className="button button-small" disabled={busyId===offer.offerId} onClick={()=>void order(offer)}>{busyId===offer.offerId?(config.razorpayEnabled?'Opening checkout…':'Creating order…'):(config.razorpayEnabled?'Pay securely':'Create order')}</button>
+          <button className="button button-small" disabled={busyId===offer.offerId} onClick={()=>void order(offer)}>{busyId===offer.offerId?(isFree?'Enrolling…':config.razorpayEnabled?'Opening checkout…':'Creating order…'):(isFree?'Enroll for free':config.razorpayEnabled?'Pay securely':'Create order')}</button>
         </>:<Link className="button button-small" to="/login">Sign in to enroll</Link>}
       </article>
     })}</div>}

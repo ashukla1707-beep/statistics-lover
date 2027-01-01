@@ -1,25 +1,86 @@
-import { useEffect,useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import brandLogo from '../../assets/statistics-lover-logo-clean.jpg'
 import { Link } from 'react-router-dom'
 import { navigationItems, siteConfig } from '../../config/site'
 import { useAuth } from '../../features/auth'
 
+const menuFocusableSelector = 'a[href],button:not([disabled]),[tabindex]:not([tabindex="-1"])'
+
 export function Header() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const menuToggleRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLElement>(null)
   const { status, hasAnyRole } = useAuth()
-  const closeMenu = () => setIsMenuOpen(false)
 
-  useEffect(()=>{
-    if(!isMenuOpen)return
-    const onKeyDown=(event:KeyboardEvent)=>{
-      if(event.key==='Escape'){
+  const closeMenu = () => {
+    setIsMenuOpen(false)
+    menuToggleRef.current?.focus({ preventScroll: true })
+  }
+
+  useEffect(() => {
+    if (!isMenuOpen) return
+
+    const scrollY = window.scrollY
+    const body = document.body
+    const previousBodyStyles = {
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+      overflow: body.style.overflow,
+    }
+
+    // Fixed-body locking also prevents background movement in iOS Safari.
+    body.style.position = 'fixed'
+    body.style.top = `-${scrollY}px`
+    body.style.left = '0'
+    body.style.right = '0'
+    body.style.width = '100%'
+    body.style.overflow = 'hidden'
+
+    const focusableItems = () => Array.from(
+      menuRef.current?.querySelectorAll<HTMLElement>(menuFocusableSelector) ?? [],
+    ).filter((item) => item.getClientRects().length > 0 && window.getComputedStyle(item).visibility !== 'hidden')
+
+    const firstFrame = window.requestAnimationFrame(() => {
+      focusableItems()[0]?.focus({ preventScroll: true })
+    })
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
         setIsMenuOpen(false)
-        document.querySelector<HTMLButtonElement>('.menu-toggle')?.focus()
+        menuToggleRef.current?.focus({ preventScroll: true })
+        return
+      }
+
+      if (event.key !== 'Tab') return
+      const items = focusableItems()
+      if (!items.length) {
+        event.preventDefault()
+        return
+      }
+
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
       }
     }
-    document.addEventListener('keydown',onKeyDown)
-    return()=>document.removeEventListener('keydown',onKeyDown)
-  },[isMenuOpen])
+
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.cancelAnimationFrame(firstFrame)
+      document.removeEventListener('keydown', onKeyDown)
+      Object.assign(body.style, previousBodyStyles)
+      window.scrollTo({ left: 0, top: scrollY, behavior: 'instant' })
+    }
+  }, [isMenuOpen])
 
   const canManageAcademics = status === 'authenticated' && hasAnyRole(['content_manager', 'admin', 'owner'])
   const canManageEnrollments = status === 'authenticated' && hasAnyRole(['admin', 'owner'])
@@ -46,23 +107,45 @@ export function Header() {
         </Link>
 
         <button
-          className="menu-toggle"
+          ref={menuToggleRef}
+          className={`menu-toggle ${isMenuOpen ? 'is-open' : ''}`}
           type="button"
           aria-expanded={isMenuOpen}
           aria-controls="primary-navigation"
           aria-label={isMenuOpen ? 'Close navigation' : 'Open navigation'}
           onClick={() => setIsMenuOpen((open) => !open)}
         >
-          <span aria-hidden="true" />
-          <span aria-hidden="true" />
-          <span aria-hidden="true" />
+          {isMenuOpen ? (
+            <svg className="menu-toggle-icon is-close" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5" />
+            </svg>
+          ) : (
+            <svg className="menu-toggle-icon is-menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M4 6.5H17.5M4 12H14.5M4 17.5H17.5" />
+              <circle cx="19.5" cy="12" r="1.5" />
+            </svg>
+          )}
         </button>
 
+        <div
+          className={`mobile-nav-backdrop ${isMenuOpen ? 'is-open' : ''}`}
+          aria-hidden="true"
+          onClick={closeMenu}
+        />
+
         <nav
+          ref={menuRef}
           id="primary-navigation"
           className={`primary-nav ${isMenuOpen ? 'is-open' : ''}`}
           aria-label="Primary navigation"
         >
+          <div className="mobile-nav-heading">
+            <div className="mobile-nav-heading-copy">
+              <span>STATISTICS LOVER</span>
+              <strong>Explore</strong>
+              <small>Choose where you want to go next</small>
+            </div>
+          </div>
           <Link to="/store" onClick={closeMenu}>Courses</Link>
           {status === 'authenticated' ? (
             <>

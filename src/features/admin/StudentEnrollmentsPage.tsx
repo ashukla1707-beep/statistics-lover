@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useAuth } from '../auth'
+import { AdminSubnav } from './AdminSubnav'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import {
   createStudentEnrollment,
@@ -30,7 +30,8 @@ function messageFrom(error: unknown) {
 }
 
 export function StudentEnrollmentsPage() {
-  const { identity } = useAuth()
+  const { identity, hasAnyRole } = useAuth()
+  const canManageEnrollments = hasAnyRole(['owner'])
   const [students, setStudents] = useState<ManagedStudent[]>([])
   const [courses, setCourses] = useState<EnrollmentCourse[]>([])
   const [batches, setBatches] = useState<EnrollmentBatch[]>([])
@@ -177,16 +178,13 @@ export function StudentEnrollmentsPage() {
   return (
     <section className="admin-page enrollment-admin-page">
       <div className="container admin-shell">
-        <nav className="admin-subnav" aria-label="Admin sections">
-          <Link to="/admin/academics">Courses & Batches</Link>
-          <Link className="is-active" to="/admin/enrollments">Students & Enrollments</Link>
-        </nav>
+        <AdminSubnav active="enrollments" />
 
         <header className="admin-page-heading">
           <div>
             <span className="eyebrow">Owner & admin workspace</span>
             <h1>Students & Enrollments</h1>
-            <p>Find registered students, assign batch access, and manage enrollment status from one place.</p>
+            <p>Review student access records. Only the Owner can manually grant, change or remove enrollments.</p>
           </div>
         </header>
 
@@ -243,7 +241,7 @@ export function StudentEnrollmentsPage() {
                   <span className={`admin-status admin-status-${selectedStudent.accountStatus === 'active' ? 'published' : 'archived'}`}>{humanize(selectedStudent.accountStatus)}</span>
                 </div>
 
-                <section className="enrollment-create-card">
+                {canManageEnrollments && <section className="enrollment-create-card">
                   <div className="admin-panel-heading compact"><div><span>Assign access</span><h3>Enroll in a batch</h3></div></div>
                   <div className="admin-form-grid enrollment-form-grid">
                     <label className="form-field">
@@ -267,7 +265,7 @@ export function StudentEnrollmentsPage() {
                       <button className="button" type="button" onClick={() => void enrollStudent()} disabled={saving || !effectiveBatchId || selectedStudent.accountStatus !== 'active'}>{saving ? 'Saving…' : 'Enroll student'}</button>
                     </div>
                   </div>
-                </section>
+                </section>}
 
                 <section className="student-enrollments-section">
                   <div className="admin-panel-heading compact">
@@ -285,12 +283,12 @@ export function StudentEnrollmentsPage() {
                           <span>{enrollment.batch?.title || 'Batch unavailable'}{enrollment.batch?.code ? ` · ${enrollment.batch.code}` : ''}</span>
                           <small>Enrolled {new Date(enrollment.enrolledAt).toLocaleDateString()}</small>
                         </div>
-                        <div className="student-enrollment-actions">
+                        {canManageEnrollments && <div className="student-enrollment-actions">
                           <select aria-label="Enrollment status" value={enrollment.status} disabled={saving} onChange={(event) => void changeStatus(enrollment, event.target.value as EnrollmentStatus)}>
                             {enrollmentStatuses.map((status) => <option key={status} value={status}>{humanize(status)}</option>)}
                           </select>
                           <button className="admin-danger-button" type="button" disabled={saving} onClick={() => void removeEnrollment(enrollment)}>Remove</button>
-                        </div>
+                        </div>}
                       </article>
                     ))}
                   </div>

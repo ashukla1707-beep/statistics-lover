@@ -26,6 +26,7 @@ export function AdminOverviewPage(){
         <article><span>Announcements</span><strong>{data.publishedAnnouncementCount}</strong><small>Published notices</small></article>
         {canManageSensitive&&<article><span>Active enrollments</span><strong>{data.activeEnrollmentCount??0}</strong><small>Current student access</small></article>}
         {canManageSensitive&&<article><span>Pending orders</span><strong>{data.pendingOrderCount??0}</strong><small>Awaiting verification</small></article>}
+        {canManageSensitive&&<article><span>Expired orders</span><strong>{data.expiredOrderCount??0}</strong><small>Checkout window elapsed · check payment status</small></article>}
         {canManageSensitive&&<article><span>Staff roles</span><strong>{data.staffCount??0}</strong><small>Teacher/admin role records</small></article>}
       </section>
 

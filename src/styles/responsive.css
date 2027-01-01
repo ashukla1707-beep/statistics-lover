@@ -53,8 +53,8 @@
   .student-course-actions,
   .student-assignment-actions,
   .learning-delivery-actions,
-  .lecture-admin-actions,
-  .content-column-actions,
+  
+  
   .student-assignment-summary,
   .student-test-meta,
   .student-assignment-meta,
@@ -97,49 +97,80 @@
   max-width:100%;
 }
 
-@media (max-width:1180px){
-  .app-shell:not(.android-app-mode) .header-inner{
-    gap:16px;
-  }
-
-  .app-shell:not(.android-app-mode) .menu-toggle{
-    display:block;
-    flex:0 0 auto;
-  }
-
-  .app-shell:not(.android-app-mode) .primary-nav{
-    position:absolute;
-    top:calc(100% + 1px);
-    left:0;
-    right:0;
-    display:none;
-    max-height:calc(100dvh - 78px);
-    overflow-y:auto;
-    overscroll-behavior:contain;
-    align-items:stretch;
-    padding:18px 20px 24px;
-    border-bottom:1px solid var(--line);
-    background:rgba(255,253,253,.99);
-    box-shadow:0 20px 40px rgba(8,29,62,.08);
-  }
-
-  .app-shell:not(.android-app-mode) .primary-nav.is-open{
-    display:grid;
-    gap:2px;
-  }
-
-  .app-shell:not(.android-app-mode) .primary-nav>a:not(.button){
-    padding:11px 4px;
-  }
-
-  .app-shell:not(.android-app-mode) .primary-nav>a:not(.button)::after{
-    display:none;
-  }
-
-  .app-shell:not(.android-app-mode) .primary-nav>.button{
-    width:100%;
-    margin-top:8px;
-  }
+/* Responsive navigation: a single top-opening menu with a shared icon control. */
+.app-shell:not(.android-app-mode) .mobile-nav-heading,
+.app-shell:not(.android-app-mode) .mobile-nav-backdrop{display:none}
+@media(max-width:1180px){
+ .app-shell .site-header{z-index:80;backdrop-filter:none;-webkit-backdrop-filter:none}
+ .app-shell:not(.android-app-mode) .mobile-nav-backdrop{
+  position:fixed;inset:78px 0 0;z-index:1;display:block;background:rgba(4,16,37,.52);
+  -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);
+  opacity:0;visibility:hidden;pointer-events:none;transition:opacity 180ms ease,visibility 180ms ease;
+ }
+ .app-shell:not(.android-app-mode) .mobile-nav-backdrop.is-open{opacity:1;visibility:visible;pointer-events:auto}
+ .app-shell:not(.android-app-mode) .primary-nav{
+  position:fixed;inset:78px auto auto 50%;z-index:2;display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:10px;
+  width:min(760px,100vw);max-height:calc(100dvh - 78px);
+  overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
+  padding:18px 24px max(22px,env(safe-area-inset-bottom));
+  border:1px solid var(--line);border-top:0;border-radius:0 0 24px 24px;
+  background:var(--paper);box-shadow:0 24px 60px rgba(4,16,37,.2);
+  counter-reset:mobile-nav-item;opacity:0;transform:translate(-50%,-14px);
+  visibility:hidden;pointer-events:none;
+  transition:transform 220ms cubic-bezier(.2,.75,.25,1),opacity 180ms ease,visibility 220ms;
+ }
+ .app-shell:not(.android-app-mode) .primary-nav.is-open{opacity:1;transform:translate(-50%,0);visibility:visible;pointer-events:auto}
+ .app-shell:not(.android-app-mode) .mobile-nav-heading{
+  display:flex;grid-column:1/-1;align-items:center;justify-content:space-between;
+  gap:16px;padding:2px 2px 10px;margin-bottom:2px;
+ }
+ .app-shell .mobile-nav-heading-copy{display:grid;gap:3px}
+ .app-shell .mobile-nav-heading-copy>span{color:var(--magenta-700);font-size:.62rem;font-weight:900;letter-spacing:.15em}
+ .app-shell .mobile-nav-heading-copy>strong{color:var(--ink);font-size:1.45rem;line-height:1.05;letter-spacing:-.035em}
+ .app-shell .mobile-nav-heading-copy>small{color:var(--muted);font-size:.78rem;font-weight:500}
+ .app-shell:not(.android-app-mode) .primary-nav>a:not(.button){
+  display:grid;grid-template-columns:30px minmax(0,1fr) 14px;align-items:center;gap:10px;
+  min-width:0;min-height:62px;padding:10px 13px;border:1px solid var(--line);
+  border-radius:15px;background:var(--pink-50);color:var(--ink);
+  font-size:.91rem;font-weight:800;line-height:1.25;text-decoration:none;counter-increment:mobile-nav-item;
+ }
+ .app-shell:not(.android-app-mode) .primary-nav>a:not(.button)::before{
+  content:counter(mobile-nav-item,decimal-leading-zero);display:grid;width:29px;height:29px;
+  place-items:center;border-radius:9px;background:var(--pink-100);color:var(--magenta-700);
+  font-size:.64rem;font-weight:900;font-variant-numeric:tabular-nums;
+ }
+ .app-shell:not(.android-app-mode) .primary-nav>a:not(.button)::after{content:'↗';display:block;color:var(--muted);font-size:.85rem;font-weight:700;text-align:right}
+ .app-shell:not(.android-app-mode) .primary-nav>.button{grid-column:1/-1;width:100%;min-height:50px;margin:5px 0 0}
+ .app-shell:not(.android-app-mode) .menu-toggle{
+  position:relative;z-index:3;display:grid;place-items:center;width:46px;height:46px;padding:0;
+  border:1px solid var(--line);border-radius:13px;background:var(--paper);color:var(--ink);
+  box-shadow:0 4px 14px rgba(8,29,62,.06);
+  transition:background 180ms ease,border-color 180ms ease,transform 180ms ease;
+ }
+ .app-shell .menu-toggle-icon{display:block;width:25px;height:25px;overflow:visible;fill:none;stroke:currentColor;stroke-width:2.15;stroke-linecap:round;stroke-linejoin:round;transition:transform 180ms ease}
+ .app-shell .menu-toggle-icon.is-menu circle{fill:var(--magenta-700);stroke:var(--magenta-700);stroke-width:1}
+ .app-shell .menu-toggle-icon.is-close{width:27px;height:27px;stroke-width:2.3}
+ .app-shell:not(.android-app-mode) .menu-toggle.is-open{border-color:var(--magenta-700);background:var(--pink-50);color:var(--magenta-700)}
+}
+@media(max-width:620px){
+ .app-shell:not(.android-app-mode) .mobile-nav-backdrop{inset:70px 0 0}
+ .app-shell:not(.android-app-mode) .primary-nav{
+  inset:70px 0 auto;left:0;width:100%;max-height:calc(100dvh - 70px);
+  padding:15px 16px max(18px,env(safe-area-inset-bottom));border-radius:0 0 20px 20px;
+ }
+ .app-shell:not(.android-app-mode) .primary-nav.is-open{transform:translateY(0)}
+ .app-shell:not(.android-app-mode) .primary-nav:not(.is-open){transform:translateY(-14px)}
+ .app-shell:not(.android-app-mode) .mobile-nav-heading{padding-bottom:8px}
+ .app-shell:not(.android-app-mode) .primary-nav>a:not(.button){min-height:58px;padding:9px 11px}
+}
+@media(max-width:420px){
+ .app-shell:not(.android-app-mode) .primary-nav{grid-template-columns:minmax(0,1fr);gap:8px}
+ .app-shell:not(.android-app-mode) .primary-nav>a:not(.button){min-height:54px}
+}
+@media(prefers-reduced-motion:reduce){
+ .app-shell .mobile-nav-backdrop,.app-shell .primary-nav,.app-shell .menu-toggle-icon,
+ .app-shell .menu-toggle,.app-shell:not(.android-app-mode) .primary-nav>a:not(.button){transition-duration:.01ms}
 }
 
 @media (max-width:720px){
@@ -163,7 +194,7 @@
     flex-direction:column;
   }
 
-  .app-shell :where(.teacher-mode-nav,.lecture-admin-actions,.content-column-actions){
+  .app-shell :where(.teacher-mode-nav){
     width:100%;
     flex-wrap:wrap;
   }
@@ -378,8 +409,8 @@ html{color-scheme:light}
     .admin-panel,
     .admin-batch-card,
     .admin-metrics article,
-    .content-context-bar,
-    .content-item,
+    
+    
     .learning-hero,
     .learning-subject-card,
     .learning-module,
@@ -424,7 +455,7 @@ html{color-scheme:light}
     .portal-course-list strong,
     .admin-course-row strong,
     .admin-batch-card h4,
-    .content-item strong,
+    
     .learning-module summary strong,
     .learning-lecture-title-row strong,
     .commerce-list strong,
@@ -471,3 +502,56 @@ html{color-scheme:light}
 /* Course hero titles were dominating the learning-space page on wide screens. */
 .app-shell .learning-hero h1{font-size:clamp(1.95rem,3.4vw,2.8rem);line-height:1.12;letter-spacing:-.025em}
 @media(max-width:720px){.app-shell .learning-hero h1{font-size:clamp(1.75rem,6.5vw,2.25rem)}}
+
+
+/* Shared mobile card rhythm for student, learning, staff and commerce workspaces. */
+@media(max-width:620px){
+ .app-shell :where(.student-dashboard-shell,.learning-shell,.student-assignment-shell,.commerce-store-shell,.commerce-orders-shell,.teacher-shell){gap:14px}
+ .app-shell :where(.student-dashboard-hero,.learning-hero,.student-assignment-hero,.student-tests-hero,.student-performance-hero,.teacher-hero,.commerce-store-hero,.commerce-orders-hero){padding:18px;border-radius:16px}
+ .app-shell :where(.student-dashboard-section,.student-dashboard-panel,.student-dashboard-account,.admin-overview-panel,.admin-overview-tools,.student-attendance-card,.student-assignment-card,.student-test-card,.learning-subject-card,.learning-empty-card,.commerce-offer-card,.commerce-student-order,.staff-role-card,.teacher-assignment-list>article){padding:16px;border-radius:16px}
+ .app-shell :where(.admin-course-row,.student-dashboard-list article,.student-attendance-summary article,.admin-overview-list article,.commerce-list article,.commerce-order-list article,.resource-admin-row,.assignment-admin-row,.assignment-list article){gap:10px}
+ .app-shell :where(.admin-panel-heading,.resource-list-panel>.admin-panel-heading,.assignment-list-panel>.admin-panel-heading,.submission-panel>.admin-panel-heading,.attendance-roster-panel>.admin-panel-heading,.teacher-assignment-card>.admin-panel-heading){padding:14px 16px}
+ .app-shell :where(.student-dashboard-kpis article,.admin-overview-kpis article){padding:13px;border-radius:13px}
+ .app-shell :where(.student-course-card-grid article>div,.admin-batch-card,.teacher-action-card){padding:14px}
+ .app-shell :where(.student-dashboard-kpis,.admin-overview-kpis,.student-course-card-grid,.teacher-action-grid){gap:10px}
+}
+
+/* One scroll contract for long record lists throughout the application. */
+:root{--collection-scroll-thumb:rgba(16,38,75,.24);--collection-scroll-track:transparent}
+.app-shell :where(.admin-course-list,.admin-batch-list,.question-bank-list,.test-admin-list,.test-roster-select,.resource-admin-list,.assignment-admin-list,.submission-list,.student-directory-list,.student-enrollment-list,.staff-list,.assignment-list,.teacher-assignment-list,.student-test-list,.student-assignment-list,.commerce-list,.commerce-order-list,.commerce-student-order-list,.student-dashboard-list,.student-attendance-list,.admin-overview-list,.attendance-roster,.analytics-question-table,.analytics-attempt-list,.analytics-distribution-list,.analytics-detail-category-list,.analytics-detail-attempt-list,.audit-list,.announcement-admin-list,.notification-list,.learning-subject-list,.learning-module-list,.learning-lecture-list,.learning-resource-list,.test-section-editor-list,.test-selected-questions,.test-question-bank,.assessment-review-list,.student-subject-performance,.student-course-card-grid,.student-recent-tests){
+ min-height:0;max-height:var(--collection-max-height,300px);overflow-x:hidden;overflow-y:auto;
+ overscroll-behavior-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin;
+ scrollbar-color:var(--collection-scroll-thumb) var(--collection-scroll-track);touch-action:pan-y;
+}
+.app-shell :where(.admin-course-list,.admin-batch-list,.test-admin-list,.resource-admin-list,.assignment-admin-list,.student-directory-list,.staff-list,.assignment-list,.commerce-list,.commerce-order-list,.student-dashboard-list,.student-attendance-list,.admin-overview-list,.attendance-roster,.analytics-attempt-list,.analytics-distribution-list,.audit-list){--collection-max-height:252px}
+.app-shell :where(.test-roster-select,.commerce-student-order-list,.student-enrollment-list,.analytics-detail-category-list,.analytics-detail-attempt-list,.notification-list,.learning-resource-list){--collection-max-height:360px}
+.app-shell :where(.question-bank-list,.submission-list,.announcement-admin-list,.test-selected-questions){--collection-max-height:450px}
+.app-shell :where(.teacher-assignment-list,.student-test-list,.student-assignment-list,.learning-subject-list,.assessment-review-list){--collection-max-height:720px}
+.app-shell :where(.test-section-editor-list,.student-course-card-grid){--collection-max-height:680px}
+.app-shell :where(.learning-module-list,.learning-lecture-list){--collection-max-height:252px}
+.app-shell .test-schedule-list{max-height:330px;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:var(--collection-scroll-thumb) var(--collection-scroll-track)}
+.app-shell .test-schedule-list>.admin-panel-heading{position:sticky;z-index:2;top:0;background:var(--paper)}
+.app-shell .analytics-question-table{max-height:330px;overflow-x:auto;overflow-y:auto;overscroll-behavior:auto}
+.app-shell .analytics-question-table .analytics-table-head{position:sticky;z-index:2;top:0;background:var(--pink-50)}
+.app-shell .student-directory-row{min-height:74px}
+.app-shell .admin-course-row{min-height:76px}
+.app-shell .test-admin-row,.app-shell .test-schedule-row{min-height:78px}
+.app-shell .resource-admin-row,.app-shell .assignment-admin-row{min-height:84px}
+.app-shell .commerce-list article,.app-shell .commerce-order-list article{min-height:78px}
+.app-shell .student-dashboard-list article,.app-shell .student-attendance-row,.app-shell .admin-overview-list article,.app-shell .analytics-attempt-list article{min-height:60px}
+.app-shell .attendance-row{min-height:78px}
+.app-shell :where(.admin-course-list,.admin-batch-list,.question-bank-list,.test-admin-list,.test-roster-select,.resource-admin-list,.assignment-admin-list,.submission-list,.student-directory-list,.student-enrollment-list,.staff-list,.assignment-list,.teacher-assignment-list,.student-test-list,.student-assignment-list,.commerce-list,.commerce-order-list,.commerce-student-order-list,.student-dashboard-list,.student-attendance-list,.admin-overview-list,.attendance-roster,.analytics-question-table,.analytics-attempt-list,.analytics-distribution-list,.analytics-detail-category-list,.analytics-detail-attempt-list,.audit-list,.announcement-admin-list,.notification-list,.learning-subject-list,.learning-module-list,.learning-lecture-list,.learning-resource-list,.test-section-editor-list,.test-selected-questions,.test-question-bank,.assessment-review-list,.student-subject-performance,.student-course-card-grid,.student-recent-tests,.test-schedule-list)::-webkit-scrollbar{width:6px;height:6px}
+.app-shell :where(.admin-course-list,.admin-batch-list,.question-bank-list,.test-admin-list,.test-roster-select,.resource-admin-list,.assignment-admin-list,.submission-list,.student-directory-list,.student-enrollment-list,.staff-list,.assignment-list,.teacher-assignment-list,.student-test-list,.student-assignment-list,.commerce-list,.commerce-order-list,.commerce-student-order-list,.student-dashboard-list,.student-attendance-list,.admin-overview-list,.attendance-roster,.analytics-question-table,.analytics-attempt-list,.analytics-distribution-list,.analytics-detail-category-list,.analytics-detail-attempt-list,.audit-list,.announcement-admin-list,.notification-list,.learning-subject-list,.learning-module-list,.learning-lecture-list,.learning-resource-list,.test-section-editor-list,.test-selected-questions,.test-question-bank,.assessment-review-list,.student-subject-performance,.student-course-card-grid,.student-recent-tests,.test-schedule-list)::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:99px;background:var(--collection-scroll-thumb);background-clip:padding-box}
+@media(max-width:700px){
+ .app-shell :where(.admin-course-list,.admin-batch-list,.test-admin-list,.resource-admin-list,.assignment-admin-list,.student-directory-list,.staff-list,.assignment-list,.commerce-list,.commerce-order-list,.student-dashboard-list,.student-attendance-list,.admin-overview-list,.attendance-roster,.analytics-attempt-list){--collection-max-height:min(252px,48dvh)}
+ .app-shell :where(.question-bank-list,.submission-list,.announcement-admin-list,.test-selected-questions,.student-enrollment-list,.commerce-student-order-list,.analytics-detail-category-list,.analytics-detail-attempt-list,.notification-list,.learning-resource-list){--collection-max-height:min(360px,58dvh)}
+ .app-shell :where(.teacher-assignment-list,.student-test-list,.student-assignment-list,.learning-subject-list,.assessment-review-list,.test-section-editor-list,.student-course-card-grid){--collection-max-height:min(600px,68dvh)}
+ .app-shell .test-schedule-list{max-height:min(330px,58dvh)}
+ .app-shell .test-roster-select{max-height:min(220px,40dvh)}
+ .app-shell .learning-module-list,.app-shell .learning-lecture-list{--collection-max-height:min(252px,48dvh)}
+ .app-shell .student-directory-list{grid-template-columns:minmax(0,1fr)}
+ .app-shell .analytics-question-table{max-height:min(330px,56dvh)}
+}
+@media(prefers-reduced-motion:no-preference){
+ .app-shell :where(.admin-course-list,.admin-batch-list,.question-bank-list,.test-admin-list,.resource-admin-list,.assignment-admin-list,.student-directory-list,.staff-list,.assignment-list,.commerce-list,.commerce-order-list,.student-dashboard-list,.student-attendance-list,.admin-overview-list,.attendance-roster,.analytics-attempt-list,.analytics-distribution-list,.audit-list,.announcement-admin-list,.notification-list,.learning-subject-list,.learning-module-list,.learning-lecture-list){scroll-behavior:smooth}
+}

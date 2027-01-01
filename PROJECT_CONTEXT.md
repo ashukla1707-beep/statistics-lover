@@ -2974,3 +2974,23 @@ The owner-approved next task from the earlier release milestone remains the high
 1. Correct the separate AdminDialog.tsx ref-during-render lint error in a focused change; rerun Quality and confirm typecheck, tests, lint and build all pass.
 2. After Vercel's daily deployment quota permits a new Preview, verify page scrolling with pointer/wheel and touchpad gestures over both ordinary page areas and nested lists, including reaching each list's top and bottom edges.
 3. Keep Production/main untouched unless the owner separately approves a release.
+
+### Announcement & notification repair — dedicated branch (2027-01-01)
+
+- Dedicated repair branch: `fix/announcement-notification-pipeline`, created from the then-current `develop` head `0bb4d856e52ccd539138c86ff530069dfcae5989`.
+- Current branch head at handoff update: `6462bf4769a9664096b79af4b88664ef3d5cbc7c`.
+- This work is **not merged into develop**. Do not merge automatically; wait for the user's later merge instruction.
+- Repair scope:
+  - Replace the invalid `profiles.status` reference with `profiles.account_status` in the in-app notification dispatcher.
+  - Keep internal dispatch functions private and grant authenticated users only the guarded public announcement RPCs.
+  - Save announcement content and email/WhatsApp channel selections through one transactional RPC.
+  - Validate both existing and target teacher scope during edits.
+  - Recheck account state and delivery preferences at outbox claim time, refresh destination details, apply retry backoff, and reclaim stale processing jobs.
+  - Add the scheduled `pg_cron`/Vault-backed outbox invocation and a student navigation unread badge.
+- New schema migration: `supabase/migrations/20270101180000_announcement_notification_pipeline_repair.sql`.
+- SQL syntax was exercised against `Statistics Lover Dev` inside an explicit `BEGIN ... ROLLBACK` transaction. A follow-up read confirmed no schema, cron job, or notification data changes persisted. The migration has **not** been applied to Development.
+- Live Dev had no `notification_dispatch_url` or `notification_dispatch_service_role_key` Vault secrets at review time. After merge/migration, add those two secrets in Supabase Vault as described in `docs/ANNOUNCEMENT_NOTIFICATION_RELEASE_CHECKLIST.md`; never commit service-role credentials.
+- Provider setup remains external: Resend credentials/from address and approved WhatsApp Cloud API credentials/template.
+- Subject announcements use active student enrollments in the selected batch because the current schema has no per-student subject-enrollment relation. The selected subject is stored and validated, but a narrower subject-only student roster requires a separate data-model feature.
+- Initial Quality run passed migration checks, TypeScript and all 33 unit tests, then failed lint on a synchronous header state reset. That issue was removed in the latest commit; a fresh Quality result for the latest branch head must be checked before merge.
+- Required next steps before merge: confirm Quality passes on the latest head, apply the migration only after merge, add Vault/provider secrets, run the end-to-end global/batch/subject and role-permission acceptance scenarios, and update this checkpoint with the verified result.

@@ -7,7 +7,7 @@ const BUCKET = "lecture-recordings";
 const SIGNED_URL_TTL_SECONDS = 7 * 60 * 60;
 const corsHeaders = {
   "access-control-allow-headers": "authorization, apikey, content-type, x-client-info, range, if-range",
-  "access-control-allow-methods": "GET, POST, HEAD, OPTIONS",
+  "access-control-allow-methods": "GET, HEAD, OPTIONS",
   "access-control-allow-origin": "*",
   "cache-control": "private, no-store",
   "access-control-expose-headers": "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified",
@@ -82,69 +82,6 @@ async function canManageLecture(
   );
 }
 
-
-const DRIVE_TICKET_TTL_SECONDS = 2 * 60 * 60;
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-
-type DriveTicketClaims = {
-  version: 1;
-  userId: string;
-  lectureId: string;
-  fileId: string;
-  expiresAt: number;
-  origin: string;
-  userAgentHash: string;
-};
-
-function base64UrlEncode(bytes: Uint8Array) {
-  let binary = "";
-  for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function base64UrlDecode(value: string) {
-  const base64 = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
-  return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
-}
-
-async function driveTicketKey(secret: string) {
-  const material = await crypto.subtle.digest("SHA-256", encoder.encode("statistics-lover-drive-ticket-v1:" + secret));
-  return crypto.subtle.importKey("raw", material, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
-}
-
-async function encryptDriveTicket(claims: DriveTicketClaims, secret: string) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await driveTicketKey(secret);
-  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoder.encode(JSON.stringify(claims)));
-  const combined = new Uint8Array(iv.length + encrypted.byteLength);
-  combined.set(iv, 0);
-  combined.set(new Uint8Array(encrypted), iv.length);
-  return base64UrlEncode(combined);
-}
-
-async function decryptDriveTicket(ticket: string, secret: string): Promise<DriveTicketClaims | null> {
-  try {
-    const combined = base64UrlDecode(ticket);
-    if (combined.length <= 12) return null;
-    const iv = combined.slice(0, 12);
-    const ciphertext = combined.slice(12);
-    const key = await driveTicketKey(secret);
-    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
-    const claims = JSON.parse(decoder.decode(plain)) as DriveTicketClaims;
-    if (claims.version !== 1 || !claims.userId || !claims.lectureId || !claims.fileId
-      || !Number.isFinite(claims.expiresAt) || claims.expiresAt <= Math.floor(Date.now() / 1000)
-      || !claims.origin || !claims.userAgentHash) return null;
-    return claims;
-  } catch {
-    return null;
-  }
-}
-
-async function sha256Hex(value: string) {
-  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
-  return [...new Uint8Array(digest)].map((part) => part.toString(16).padStart(2, "0")).join("");
-}
 
 function googleDriveFileId(reference: string) {
   try {
@@ -231,82 +168,20 @@ function driveCorsHeaders(origin: string) {
   };
 }
 
-async function issueDrivePlaybackTicket(
-  req: Request,
-  admin: ReturnType<typeof createClient>,
-  userId: string,
-  serviceRoleKey: string,
-) {
-  const origin = req.headers.get("origin") ?? "";
-  let parsedOrigin: URL;
-  try {
-    parsedOrigin = new URL(origin);
-  } catch {
-    return json({ error: "A valid classroom player origin is required." }, 403);
-  }
-  if (parsedOrigin.protocol !== "https:" && parsedOrigin.hostname !== "localhost" && parsedOrigin.hostname !== "127.0.0.1") {
-    return json({ error: "Secure playback requires HTTPS." }, 403, origin);
-  }
-
-  let body: { action?: string; lectureId?: string };
-  try {
-    body = await req.json() as { action?: string; lectureId?: string };
-  } catch {
-    return json({ error: "Invalid playback request." }, 400, origin);
-  }
-  if (body.action !== "issueDrivePlayback" || !body.lectureId || !/^[0-9a-f-]{36}$/i.test(body.lectureId)) {
-    return json({ error: "A valid lecture ID is required." }, 400, origin);
-  }
-
-  const authorizedSource = await loadAuthorizedDriveSource(admin, userId, body.lectureId);
-  if (!authorizedSource) return json({ error: "This Google Drive recording is not available for your account." }, 403, origin);
-
-  const claims: DriveTicketClaims = {
-    version: 1,
-    userId,
-    lectureId: body.lectureId,
-    fileId: authorizedSource.fileId,
-    expiresAt: Math.floor(Date.now() / 1000) + DRIVE_TICKET_TTL_SECONDS,
-    origin,
-    userAgentHash: await sha256Hex(req.headers.get("user-agent") ?? ""),
-  };
-  const ticket = await encryptDriveTicket(claims, serviceRoleKey);
-  const playbackUrl = new URL(supabaseUrlForPlayback());
-  playbackUrl.searchParams.set("driveTicket", ticket);
-  return json({
-    format: "drive-proxy",
-    playbackUrl: playbackUrl.toString(),
-    expiresInSeconds: DRIVE_TICKET_TTL_SECONDS,
-  }, 200, origin);
-}
-
-function supabaseUrlForPlayback() {
-  return Deno.env.get("SUPABASE_URL")!.replace(/\/$/, "") + "/functions/v1/lecture-recording-playback";
-}
-
 async function streamDrivePlayback(
   req: Request,
   admin: ReturnType<typeof createClient>,
-  serviceRoleKey: string,
+  userId: string,
+  lectureId: string,
 ) {
-  const requestUrl = new URL(req.url);
-  const ticket = requestUrl.searchParams.get("driveTicket") ?? "";
-  if (!ticket || ticket.length > 4096) return json({ error: "A valid playback ticket is required." }, 401);
-
-  const claims = await decryptDriveTicket(ticket, serviceRoleKey);
-  if (!claims) return json({ error: "This playback session has expired. Reopen the recording." }, 401);
-
-  const origin = req.headers.get("origin") ?? "";
-  const userAgentHash = await sha256Hex(req.headers.get("user-agent") ?? "");
-  if (origin !== claims.origin || userAgentHash !== claims.userAgentHash) {
-    return json({ error: "This playback link is valid only in the authorized Statistics Lover player." }, 403, origin);
+  if (!/^[0-9a-f-]{36}$/i.test(lectureId)) {
+    return json({ error: "A valid lecture ID is required." }, 400);
   }
 
-  // Re-check the enrollment, release window and current Drive source for each
-  // Range request, so revoked access or a replaced link invalidates old tickets.
-  const authorizedSource = await loadAuthorizedDriveSource(admin, claims.userId, claims.lectureId);
-  if (!authorizedSource || authorizedSource.fileId !== claims.fileId) {
-    return json({ error: "Your recording access has expired or the source has changed." }, 403, origin);
+  const origin = req.headers.get("origin") ?? "*";
+  const authorizedSource = await loadAuthorizedDriveSource(admin, userId, lectureId);
+  if (!authorizedSource) {
+    return json({ error: "This Google Drive recording is not available for your account." }, 403, origin);
   }
 
   const upstreamHeaders = new Headers({
@@ -319,13 +194,17 @@ async function streamDrivePlayback(
   if (ifRange) upstreamHeaders.set("if-range", ifRange);
 
   const downloadUrls = [
-    "https://drive.usercontent.google.com/download?id=" + encodeURIComponent(claims.fileId) + "&export=download&confirm=t",
-    "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(claims.fileId) + "&confirm=t",
+    "https://drive.usercontent.google.com/download?id=" + encodeURIComponent(authorizedSource.fileId) + "&export=download&confirm=t",
+    "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(authorizedSource.fileId) + "&confirm=t",
   ];
 
   let upstream: Response | null = null;
   for (const downloadUrl of downloadUrls) {
-    const response = await fetch(downloadUrl, { method: req.method, headers: upstreamHeaders, redirect: "follow" });
+    const response = await fetch(downloadUrl, {
+      method: req.method,
+      headers: upstreamHeaders,
+      redirect: "follow",
+    });
     const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
     if ((response.ok || response.status === 416) && !contentType.includes("text/html")) {
       upstream = response;
@@ -337,19 +216,28 @@ async function streamDrivePlayback(
       break;
     }
   }
-  if (!upstream) return json({ error: "Google Drive did not return a playable video file. Check that the file is a direct video file and its sharing permits download." }, 502, origin);
+
+  if (!upstream) {
+    return json({ error: "Google Drive did not return a playable video file. Check that the file is a direct video file and its sharing permits download." }, 502, origin);
+  }
   if (upstream.status !== 200 && upstream.status !== 206 && upstream.status !== 416) {
     await upstream.body?.cancel();
-    return json({ error: upstream.status === 403 ? "Google Drive denied the download. Check the file's sharing permissions." : "Google Drive could not provide this recording." }, upstream.status === 401 ? 401 : upstream.status === 403 ? 403 : 502, origin);
+    return json({
+      error: upstream.status === 403
+        ? "Google Drive denied the download. Check the file's sharing permissions."
+        : "Google Drive could not provide this recording.",
+    }, upstream.status === 401 ? 401 : upstream.status === 403 ? 403 : 502, origin);
   }
 
   const contentType = (upstream.headers.get("content-type") ?? "video/mp4").toLowerCase();
-  if (contentType.includes("text/html")) {
+  if (contentType.includes("text/html") || contentType.startsWith("text/")) {
     await upstream.body?.cancel();
-    return json({ error: "Google Drive returned a confirmation page instead of video data. This file requires Google Drive authorization." }, 502, origin);
+    return json({
+      error: "Google Drive returned a confirmation page instead of video data. This file may require Google Drive authorization.",
+    }, 502, origin);
   }
 
-  const responseHeaders = new Headers(driveCorsHeaders(claims.origin));
+  const responseHeaders = new Headers(driveCorsHeaders(origin));
   responseHeaders.set("content-type", contentType.includes("video/") ? contentType : "video/mp4");
   responseHeaders.set("content-disposition", "inline; filename=statistics-lover-recording.mp4");
   responseHeaders.set("accept-ranges", upstream.headers.get("accept-ranges") ?? "bytes");
@@ -395,7 +283,7 @@ function extractUris(playlist: string, playlistPath: string, objectPrefix: strin
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (req.method !== "GET" && req.method !== "POST" && req.method !== "HEAD") {
+  if (req.method !== "GET" && req.method !== "HEAD") {
     return json({ error: "Method not allowed" }, 405);
   }
 
@@ -408,20 +296,13 @@ Deno.serve(async (req: Request) => {
     const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const requestUrl = new URL(req.url);
 
-    if ((req.method === "GET" || req.method === "HEAD") && requestUrl.searchParams.has("driveTicket")) {
-      return await streamDrivePlayback(req, admin, serviceRoleKey);
-    }
-
-    if (req.method === "POST") {
-      const user = await authenticate(req, supabaseUrl, publishableKey);
-      if (!user) return json({ error: "Your login session could not be verified. Sign in again." }, 401);
-      return await issueDrivePlaybackTicket(req, admin, user.id, serviceRoleKey);
-    }
-
-    if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
     const user = await authenticate(req, supabaseUrl, publishableKey);
     if (!user) return json({ error: "Your login session could not be verified. Sign in again." }, 401);
 
+    const driveLectureId = requestUrl.searchParams.get("driveLectureId");
+    if (driveLectureId) return await streamDrivePlayback(req, admin, user.id, driveLectureId);
+
+    if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
     const recordingId = requestUrl.searchParams.get("recordingId");
     if (!recordingId || !/^[0-9a-f-]{36}$/i.test(recordingId)) return json({ error: "A valid recordingId is required." }, 400);
 

@@ -503,6 +503,14 @@ using ((select private.is_active_user()) and (select private.has_role('owner'::p
 -- Commerce runtime settings affect payment acceptance and offline payment
 -- instructions. Admins may manage ordinary operational settings, but only
 -- the Owner may change any commerce_* setting, even through direct table REST.
+drop policy if exists app_settings_read_admin on public.app_settings;
+create policy app_settings_read_admin on public.app_settings for select to authenticated
+using (
+  (select private.is_active_user())
+  and (select private.has_any_role(array['admin','owner']::public.app_role[]))
+  and (left(key,9) <> 'commerce_' or (select private.has_role('owner'::public.app_role)))
+);
+
 drop policy if exists app_settings_update_admin on public.app_settings;
 create policy app_settings_update_admin on public.app_settings for update to authenticated
 using (

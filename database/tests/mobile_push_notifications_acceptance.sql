@@ -8,6 +8,7 @@ declare
   push_trigger_count integer;
   required_functions text[];
   fn_name text;
+  live_session_notify_definition text;
 begin
   if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='in_app_notifications' and column_name='push_priority') then
     raise exception 'in_app_notifications.push_priority is missing';

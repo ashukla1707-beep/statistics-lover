@@ -1,4 +1,4 @@
-const CACHE_NAME='statistics-lover-static-v18'
+const CACHE_NAME='statistics-lover-static-v19'
 const SHELL=['/','/manifest.webmanifest','/brand/statistics-lover-logo-clean.jpg?v=20261004-5']
 self.addEventListener('install',(event)=>{
   event.waitUntil(caches.open(CACHE_NAME).then((cache)=>cache.addAll(SHELL)).then(()=>self.skipWaiting()))
@@ -124,8 +124,10 @@ self.addEventListener('fetch',(event)=>{
           authorization:'Bearer '+session.accessToken,
           apikey:session.publishableKey,
           accept:request.headers.get('accept')||'*/*',
-          'x-statistics-lover-resource-viewer':'1',
         })
+        if(driveMatch[1]==='resource'){
+          headers.set('x-statistics-lover-resource-viewer','1')
+        }
         for(const name of ['range','if-range']){
           const value=request.headers.get(name)
           if(value)headers.set(name,value)

@@ -31,6 +31,7 @@ type LearningState = {
   attendance: StudentAttendanceRecord[]
   videoLectureIds: string[]
   classroomAccess: StudentLiveClassroomAccess[]
+  notice: string | null
   error: string | null
   loaded: boolean
 }
@@ -127,7 +128,7 @@ export function LearningPage() {
     })
   }
 
-  const [state, setState] = useState<LearningState>({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomAccess: [], error: null, loaded: false })
+  const [state, setState] = useState<LearningState>({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomAccess: [], notice: null, error: null, loaded: false })
 
   useEffect(() => {
     if (!identity?.userId || !batchId) return
@@ -136,21 +137,35 @@ export function LearningPage() {
       .then(async (enrollments) => {
         const enrollment = enrollments.find((item) => item.batch.id === batchId) ?? null
         if (!enrollment) {
-          if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomAccess: [], error: 'This batch is not assigned to your account.', loaded: true })
+          if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomAccess: [], notice: null, error: 'This batch is not assigned to your account.', loaded: true })
           return
         }
-        const [subjects, deliveryActions, resources, attendance, videoLectureIds, classroomAccess] = await Promise.all([
+        const [subjectsResult, deliveryResult, resourcesResult, attendanceResult, videoIdsResult, classroomResult] = await Promise.allSettled([
           loadBatchLearningContent(batchId),
           loadBatchDeliveryActions(batchId),
           loadBatchLearningResources(batchId),
           loadMyBatchAttendance(batchId),
-          loadBatchLectureVideoIds(batchId).catch(() => []),
-          loadBatchLiveClassroomAccess(batchId).catch(() => []),
+          loadBatchLectureVideoIds(batchId),
+          loadBatchLiveClassroomAccess(batchId),
         ])
-        if (active) setState({ enrollment, subjects, deliveryActions, resources, attendance, videoLectureIds, classroomAccess, error: null, loaded: true })
+        if (subjectsResult.status === 'rejected') throw subjectsResult.reason
+        const optionalResults = [deliveryResult, resourcesResult, attendanceResult, videoIdsResult, classroomResult]
+        const hasOptionalFailure = optionalResults.some((result) => result.status === 'rejected')
+        if (active) setState({
+          enrollment,
+          subjects: subjectsResult.value,
+          deliveryActions: deliveryResult.status === 'fulfilled' ? deliveryResult.value : [],
+          resources: resourcesResult.status === 'fulfilled' ? resourcesResult.value : [],
+          attendance: attendanceResult.status === 'fulfilled' ? attendanceResult.value : [],
+          videoLectureIds: videoIdsResult.status === 'fulfilled' ? videoIdsResult.value : [],
+          classroomAccess: classroomResult.status === 'fulfilled' ? classroomResult.value : [],
+          notice: hasOptionalFailure ? 'Some learning features are temporarily unavailable. Your course content is still available; please refresh later for the missing details.' : null,
+          error: null,
+          loaded: true,
+        })
       })
       .catch(() => {
-        if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomAccess: [], error: 'We could not load this learning space right now.', loaded: true })
+        if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomAccess: [], notice: null, error: 'We could not load this learning space right now.', loaded: true })
       })
     return () => { active = false }
   }, [batchId, identity?.userId])
@@ -208,6 +223,7 @@ export function LearningPage() {
     <section className="learning-page">
       <div className="container learning-shell">
         <BackLink className="learning-back-link" to="/dashboard">Dashboard</BackLink>
+        {state.notice && <div className="admin-alert admin-alert-error" role="status">{state.notice}</div>}
 
         <header className="learning-hero">
           <span className="eyebrow">My course</span><h1>{enrollment.course.title}</h1><p>{enrollment.batch.title}</p>

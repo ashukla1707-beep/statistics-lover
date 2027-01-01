@@ -153,7 +153,6 @@ async function fetchFirstPlayableDriveResponse(
   headers: Headers,
 ): Promise<Response | null> {
   const controllers = urls.map(() => new AbortController());
-  let winnerIndex = -1;
 
   const attempts = urls.map(async (url, index) => {
     const response = await fetch(url, {
@@ -164,8 +163,7 @@ async function fetchFirstPlayableDriveResponse(
     });
     const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
     if ((response.ok || response.status === 416) && !contentType.includes("text/html")) {
-      winnerIndex = index;
-      return response;
+      return { index, response };
     }
     await response.body?.cancel();
     throw new Error("Google Drive endpoint did not return file bytes.");
@@ -174,15 +172,14 @@ async function fetchFirstPlayableDriveResponse(
   try {
     const winner = await Promise.any(attempts);
     controllers.forEach((controller, index) => {
-      if (index !== winnerIndex) controller.abort();
+      if (index !== winner.index) controller.abort();
     });
-    return winner;
+    return winner.response;
   } catch {
     controllers.forEach((controller) => controller.abort());
     return null;
   }
 }
-
 
 async function streamDriveResource(
   req: Request,

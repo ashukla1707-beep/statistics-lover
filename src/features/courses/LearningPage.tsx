@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { type MouseEvent, useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { flushSync } from 'react-dom'
 import { BackLink } from '../../components/ui/BackLink'
 import { RichContent } from '../../components/ui/RichContent'
+// Preload the destination route before the user taps Watch. This lets flushSync
+// mount its video element synchronously inside the original user gesture.
+void import('./RecordingPlayerPage')
 import { useAuth } from '../auth'
-import { requestPlaybackFullscreenFromGesture } from './playerFullscreen'
+import { armRecordingVideoFullscreenFromGesture, requestPlaybackFullscreenFromGesture } from './playerFullscreen'
 import { loadMyBatchAttendance, type StudentAttendanceRecord } from '../admin/attendanceService'
 import { loadStudentCourseEnrollments, type StudentCourseEnrollment } from './courseService'
 import {
@@ -55,6 +59,27 @@ function ResourceLinks({ resources, title = 'Study material' }: { resources: Stu
 export function LearningPage() {
   const { batchId = '' } = useParams()
   const { identity } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
+
+  const openClassRecording = (event: MouseEvent<HTMLAnchorElement>, recordingId: string) => {
+    if (
+      event.defaultPrevented
+      || event.button !== 0
+      || event.metaKey
+      || event.ctrlKey
+      || event.shiftKey
+      || event.altKey
+    ) return
+
+    event.preventDefault()
+    armRecordingVideoFullscreenFromGesture()
+    flushSync(() => {
+      navigate(`/recording/${recordingId}`, {
+        state: { returnTo: location.pathname + location.search },
+      })
+    })
+  }
   const [state, setState] = useState<LearningState>({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomAccess: [], error: null, loaded: false })
 
   useEffect(() => {
@@ -241,7 +266,7 @@ export function LearningPage() {
                                   )
                                 )}
                                 {hasInternalLiveClassroom && isHybrid && liveEnded && !watchAction && classroomAccess?.recordingId && (
-                                  <Link className="button button-small button-secondary" to={`/recording/${classroomAccess.recordingId}`} onClick={requestPlaybackFullscreenFromGesture}>Watch recording</Link>
+                                  <Link className="button button-small button-secondary" to={`/recording/${classroomAccess.recordingId}`} onClick={(event) => openClassRecording(event, classroomAccess.recordingId!)}>Watch recording</Link>
                                 )}
                                 {hasInternalLiveClassroom && isHybrid && liveEnded && !watchAction && !classroomAccess?.recordingId && recordingProcessing && (
                                   <span className="learning-delivery-pending" role="status">Recording is processing…</span>

@@ -1742,3 +1742,125 @@ html,body,body *{-webkit-tap-highlight-color:transparent}
   .app-shell .content-column .admin-icon-button,
   .app-shell .content-column-actions button{transition:none}
 }
+
+/* Phone layout: browse the three academic levels as premium horizontal cards. */
+@media(max-width:700px){
+  .app-shell .content-hierarchy-grid{
+    display:grid;
+    grid-auto-flow:column;
+    grid-template-columns:none;
+    grid-auto-columns:minmax(286px,min(88%,360px));
+    align-items:stretch;
+    justify-content:start;
+    gap:14px;
+    width:100%;
+    max-width:100%;
+    padding:2px 2px 13px;
+    overflow-x:auto;
+    overflow-y:hidden;
+    overscroll-behavior-x:contain;
+    scroll-snap-type:x mandatory;
+    scroll-padding-inline:2px;
+    -webkit-overflow-scrolling:touch;
+    scrollbar-width:thin;
+    scrollbar-color:rgba(16,38,75,.24) transparent;
+    touch-action:pan-x pan-y;
+  }
+  .app-shell .content-hierarchy-grid>.content-column{
+    display:flex;
+    width:100%;
+    min-width:0;
+    min-height:354px;
+    flex-direction:column;
+    align-self:stretch;
+    scroll-snap-align:start;
+    scroll-snap-stop:always;
+    border-radius:20px;
+  }
+  .app-shell .content-column>.admin-panel-heading.compact{
+    flex:0 0 78px;
+    min-height:78px;
+    padding:14px 16px;
+  }
+  .app-shell .content-column>.admin-panel-heading.compact h2{
+    font-size:1.34rem;
+  }
+  .app-shell .content-column .content-item-list{
+    flex:1 1 216px;
+    width:100%;
+    height:216px;
+    max-height:216px;
+    min-height:0;
+    overflow-y:auto;
+    overflow-x:hidden;
+    touch-action:auto;
+    overscroll-behavior-y:contain;
+    -webkit-overflow-scrolling:touch;
+  }
+  .app-shell .content-column .lecture-admin-list{
+    flex:1 1 228px;
+    width:100%;
+    height:228px;
+    max-height:228px;
+    min-height:0;
+    overflow-y:auto;
+    overflow-x:hidden;
+    touch-action:auto;
+    overscroll-behavior-y:contain;
+    -webkit-overflow-scrolling:touch;
+  }
+  .app-shell .content-column .content-item{
+    min-height:72px;
+    padding:12px 15px;
+  }
+  .app-shell .content-column .lecture-admin-row{
+    grid-template-columns:minmax(0,1fr) auto;
+    min-height:76px;
+    gap:7px;
+    padding:12px 13px;
+  }
+  .app-shell .content-column .lecture-admin-row strong{
+    font-size:.84rem;
+  }
+  .app-shell .content-column .lecture-admin-actions{
+    width:auto;
+    flex-wrap:nowrap;
+    gap:3px;
+  }
+  .app-shell .content-column .lecture-admin-actions .admin-text-button,
+  .app-shell .content-column .lecture-admin-actions .admin-danger-button{
+    min-height:36px;
+    padding:6px 7px;
+    font-size:.7rem;
+  }
+  .app-shell .content-column-actions{
+    flex:0 0 54px;
+    min-height:54px;
+    margin-top:auto;
+    padding:8px 13px;
+  }
+  .app-shell .content-hierarchy-grid::-webkit-scrollbar{
+    display:block;
+    height:5px;
+  }
+  .app-shell .content-hierarchy-grid::-webkit-scrollbar-track{
+    border-radius:99px;
+    background:rgba(16,38,75,.06);
+  }
+  .app-shell .content-hierarchy-grid::-webkit-scrollbar-thumb{
+    border-radius:99px;
+    background:rgba(16,38,75,.25);
+  }
+}
+@media(max-width:380px){
+  .app-shell .content-hierarchy-grid{
+    grid-auto-columns:minmax(274px,88%);
+    gap:11px;
+  }
+  .app-shell .content-hierarchy-grid>.content-column{
+    min-height:346px;
+  }
+}
+@media(prefers-reduced-motion:no-preference){
+  .app-shell .content-hierarchy-grid{scroll-behavior:smooth}
+}

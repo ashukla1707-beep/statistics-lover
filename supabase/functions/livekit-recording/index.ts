@@ -623,6 +623,7 @@ Deno.serve(async (req: Request) => {
       if (typeof body.lectureId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.lectureId)) {
         return json({ error: "A valid lectureId is required." }, 400);
       }
+      const enableMicrophones = body.enabled !== false;
 
       const { data: session, error: sessionError } = await admin
         .from("live_classroom_sessions")
@@ -668,10 +669,10 @@ Deno.serve(async (req: Request) => {
         room: session.room_name,
       });
       const roomHeaders = {
-        Authorization: `Bearer ${adminToken}`,
+        Authorization: "Bearer " + adminToken,
         "Content-Type": "application/json",
       };
-      const participantsResponse = await fetch(`${serverUrl}/twirp/livekit.RoomService/ListParticipants`, {
+      const participantsResponse = await fetch(serverUrl + "/twirp/livekit.RoomService/ListParticipants", {
         method: "POST",
         headers: roomHeaders,
         body: JSON.stringify({ room: session.room_name }),
@@ -696,25 +697,80 @@ Deno.serve(async (req: Request) => {
         } catch {
           continue;
         }
-        if (metadata.recordingRole !== "student" || metadata.microphoneAllowed === true) continue;
+        if (metadata.recordingRole !== "student") continue;
 
-        metadata.microphoneAllowed = true;
-        const allowedSources = metadata.cameraAllowed === true
-          ? ["CAMERA", "MICROPHONE"]
-          : ["MICROPHONE"];
-        const updateResponse = await fetch(`${serverUrl}/twirp/livekit.RoomService/UpdateParticipant`, {
+        if (enableMicrophones) {
+          if (metadata.microphoneAllowed === true) continue;
+          metadata.microphoneAllowed = true;
+        } else {
+          const detailResponse = await fetch(serverUrl + "/twirp/livekit.RoomService/GetParticipant", {
+            method: "POST",
+            headers: roomHeaders,
+            body: JSON.stringify({ room: session.room_name, identity }),
+          });
+          const detail = await detailResponse.json().catch(() => null) as {
+            metadata?: string;
+            tracks?: Array<{ sid?: string; source?: string }>;
+            msg?: string;
+            error?: string;
+          } | null;
+          if (!detailResponse.ok || !detail) {
+            throw new Error(detail?.msg || detail?.error || "A connected student's microphone state could not be checked.");
+          }
+          try {
+            metadata = JSON.parse(detail.metadata || "{}") as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          if (metadata.recordingRole !== "student") continue;
+
+          const microphoneTracks = (detail.tracks ?? []).filter((track) =>
+            String(track.source).toUpperCase() === "MICROPHONE"
+            && typeof track.sid === "string"
+            && track.sid.length > 0
+          );
+          for (const track of microphoneTracks) {
+            const muteResponse = await fetch(serverUrl + "/twirp/livekit.RoomService/MutePublishedTrack", {
+              method: "POST",
+              headers: roomHeaders,
+              body: JSON.stringify({
+                room: session.room_name,
+                identity,
+                track_sid: track.sid,
+                muted: true,
+              }),
+            });
+            if (!muteResponse.ok) {
+              const muteData = await muteResponse.json().catch(() => null) as { msg?: string; error?: string } | null;
+              throw new Error(muteData?.msg || muteData?.error || "A connected student's microphone could not be muted.");
+            }
+          }
+
+          if (metadata.microphoneAllowed !== true && microphoneTracks.length === 0) continue;
+          metadata.microphoneAllowed = false;
+        }
+
+        const cameraAllowed = metadata.cameraAllowed === true;
+        const allowedSources = cameraAllowed ? ["CAMERA"] : [];
+        const updateResponse = await fetch(serverUrl + "/twirp/livekit.RoomService/UpdateParticipant", {
           method: "POST",
           headers: roomHeaders,
           body: JSON.stringify({
             room: session.room_name,
             identity,
             metadata: JSON.stringify(metadata),
-            permission: { can_publish: true, can_publish_sources: allowedSources, can_subscribe: true, can_publish_data: true },
+            permission: {
+              can_publish: allowedSources.length > 0,
+              can_publish_sources: allowedSources,
+              can_subscribe: true,
+              can_publish_data: true,
+            },
           }),
         });
         const updateData = await updateResponse.json().catch(() => null) as { msg?: string; error?: string } | null;
         if (!updateResponse.ok) {
-          throw new Error(updateData?.msg || updateData?.error || `Could not allow the microphone for student ${identity}.`);
+          const action = enableMicrophones ? "allow" : "mute";
+          throw new Error(updateData?.msg || updateData?.error || "Could not " + action + " the microphone for student " + identity + ".");
         }
         studentIdentities.push(identity);
       }
@@ -723,9 +779,13 @@ Deno.serve(async (req: Request) => {
         state: "ready",
         studentIdentities,
         updatedCount: studentIdentities.length,
-        message: studentIdentities.length
-          ? `Microphone access is now allowed for ${studentIdentities.length} connected student(s). Each student must turn on their own microphone.`
-          : "There are no connected students who still need microphone access.",
+        message: enableMicrophones
+          ? studentIdentities.length
+            ? "Microphone access is now allowed for " + studentIdentities.length + " connected student(s). Each student must turn on their own microphone."
+            : "There are no connected students who still need microphone access."
+          : studentIdentities.length
+            ? "Microphones were muted and microphone access revoked for " + studentIdentities.length + " connected student(s). Students can raise their hand to request access again."
+            : "No connected student microphones needed to be muted.",
       });
     }
 

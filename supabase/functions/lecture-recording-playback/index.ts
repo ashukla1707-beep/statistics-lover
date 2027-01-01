@@ -316,9 +316,25 @@ async function streamDriveResource(
   }
 
   const origin = req.headers.get("origin") ?? "*";
+  if (req.headers.get("x-statistics-lover-resource-viewer") !== "1") {
+    return json({ error: "Open this resource from the Statistics Lover learning page." }, 404, origin);
+  }
+
   const resource = await loadAuthorizedDriveResource(admin, userId, resourceId);
   if (!resource) {
     return json({ error: "This Google Drive learning resource is not available for your account." }, 403, origin);
+  }
+
+  const { data: permission, error: permissionError } = await admin
+    .from("learning_resource_sources")
+    .select("downloadable")
+    .eq("resource_id", resourceId)
+    .maybeSingle();
+  if (permissionError) throw permissionError;
+  const downloadable = permission?.downloadable === true;
+  const downloadRequested = new URL(req.url).searchParams.get("download") === "1";
+  if (downloadRequested && !downloadable) {
+    return json({ error: "The instructor has not enabled downloads for this learning resource." }, 403, origin);
   }
 
   const upstreamHeaders = new Headers({
@@ -377,9 +393,14 @@ async function streamDriveResource(
 
   const responseHeaders = new Headers(driveCorsHeaders(origin));
   responseHeaders.set("content-type", contentType);
+  if (!downloadRequested && !isSafeInlineDriveMime(contentType) && !downloadable) {
+    return json({
+      error: "This file type cannot be previewed in the in-page viewer. Ask the instructor to enable downloads if you need the original file.",
+    }, 415, origin);
+  }
   responseHeaders.set(
     "content-disposition",
-    (isSafeInlineDriveMime(contentType) ? "inline" : "attachment") + '; filename="' + safeName + '"',
+    (downloadRequested ? "attachment" : "inline") + '; filename="' + safeName + '"',
   );
   responseHeaders.set("accept-ranges", upstream.headers.get("accept-ranges") ?? "bytes");
   for (const name of ["content-length", "content-range", "etag", "last-modified"]) {

@@ -69,7 +69,10 @@ self.addEventListener('message',(event)=>{
   const reply=event.ports&&event.ports[0]
   event.waitUntil((async()=>{
     try{
-      if(message.type==='SET_DRIVE_SESSION'){
+      if(message.type==='PING_DRIVE_SESSION_WORKER'){
+        reply&&reply.postMessage({ok:true,version:1})
+        return
+      }else if(message.type==='SET_DRIVE_SESSION'){
         if(!message.accessToken||!message.publishableKey||!message.supabaseUrl){
           throw new Error('The signed-in playback session is incomplete.')
         }

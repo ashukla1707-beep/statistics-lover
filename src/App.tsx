@@ -211,7 +211,6 @@ function SiteLayout() {
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <Header/>
-      <RouteFocus />
       <main id="main-content" tabIndex={-1}>
         <Outlet />
       </main>
@@ -224,6 +223,7 @@ export default function App() {
   return (
     <Suspense fallback={<div className="route-loading" role="status" aria-live="polite">Loading page…</div>}>
       <PageReturnRestoration />
+      <RouteFocus />
       <NativeReadySignal />
       <Routes>
       <Route

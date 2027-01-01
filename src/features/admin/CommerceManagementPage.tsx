@@ -100,7 +100,7 @@ export function CommerceManagementPage(){
     if(!manualPaymentForm||!canManageCommerce)return
     const amountText=manualPaymentForm.amount.trim()
     const amount=Number(amountText)
-    if(!/^\\d+(?:\\.\\d{1,2})?$/.test(amountText)||!Number.isFinite(amount)||amount<=0||Math.round(amount*100)<=0){
+    if(!/^\d+(?:\.\d{1,2})?$/.test(amountText)||!Number.isFinite(amount)||amount<=0||Math.round(amount*100)<=0){
       setError('Enter the exact amount received.')
       return
     }

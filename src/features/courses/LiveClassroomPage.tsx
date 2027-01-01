@@ -1138,7 +1138,7 @@ export function LiveClassroomPage() {
               <div className="live-classroom-screen-picker" aria-label="Classroom view and teacher controls">
                 {hasVisibleScreenShare && visibleParticipants.filter((participant) => participant.getTrackPublication(Track.Source.ScreenShare)).map((participant) => (
                   <button
-                    className={\`button button-secondary live-classroom-screen-select\${featuredScreenShare === participant.identity ? ' is-selected' : ''}\`}
+                    className={`button button-secondary live-classroom-screen-select${featuredScreenShare === participant.identity ? ' is-selected' : ''}`}
                     type="button"
                     key={participant.identity}
                     onClick={() => setFeaturedScreenShare(participant.identity)}
@@ -1159,7 +1159,7 @@ export function LiveClassroomPage() {
                 )}
                 {!studentView && classState?.canManageRecording && teacherStudents.length > 0 && (
                   <button
-                    className={\`button button-secondary live-classroom-screen-select live-classroom-permissions-toggle\${studentPermissionsExpanded ? ' is-selected' : ''}\`}
+                    className={`button button-secondary live-classroom-screen-select live-classroom-permissions-toggle${studentPermissionsExpanded ? ' is-selected' : ''}`}
                     type="button"
                     onClick={() => setStudentPermissionsExpanded((expanded) => !expanded)}
                     aria-expanded={studentPermissionsExpanded}

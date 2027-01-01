@@ -269,6 +269,105 @@ begin
 end;
 $function$;
 
+-- Provider-order binding and captured-payment recording are trusted gateway
+-- operations. Keep both server-only in ACLs and in their function bodies.
+create or replace function public.bind_commerce_provider_order(
+  target_order uuid,
+  payment_provider public.commerce_payment_provider,
+  provider_order_reference text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  order_row public.commerce_orders;
+  reference_value text := nullif(trim(provider_order_reference), '');
+begin
+  if coalesce(auth.role(), '') <> 'service_role' then
+    raise exception 'Only the payment service may bind a gateway order';
+  end if;
+  if payment_provider <> 'razorpay'::public.commerce_payment_provider then
+    raise exception 'Only Razorpay gateway orders are supported';
+  end if;
+  if reference_value is null or length(reference_value) > 128 then
+    raise exception 'A valid provider order reference is required';
+  end if;
+
+  select * into order_row
+    from public.commerce_orders
+   where id = target_order
+   for update;
+
+  if order_row.id is null then
+    raise exception 'Order not found';
+  end if;
+  if order_row.status <> 'pending'::public.commerce_order_status then
+    raise exception 'Only pending orders may be bound to a payment provider order';
+  end if;
+  if order_row.provider <> payment_provider then
+    raise exception 'Payment provider does not match the order';
+  end if;
+  if order_row.provider_order_reference is not null
+     and order_row.provider_order_reference <> reference_value then
+    raise exception 'Order is already bound to a different provider order';
+  end if;
+
+  update public.commerce_orders
+     set provider_order_reference = reference_value,
+         updated_at = now()
+   where id = order_row.id;
+end;
+$function$;
+
+revoke all on function public.bind_commerce_provider_order(
+  uuid, public.commerce_payment_provider, text
+) from public, anon, authenticated;
+grant execute on function public.bind_commerce_provider_order(
+  uuid, public.commerce_payment_provider, text
+) to service_role;
+
+create or replace function public.record_verified_commerce_payment(
+  target_order uuid,
+  payment_provider public.commerce_payment_provider,
+  provider_event_id text,
+  provider_payment_reference text,
+  amount_minor bigint,
+  currency text,
+  payload jsonb default '{}'::jsonb
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  if coalesce(auth.role(), '') <> 'service_role' then
+    raise exception 'Only the payment service may record a verified gateway payment';
+  end if;
+  if payment_provider <> 'razorpay'::public.commerce_payment_provider then
+    raise exception 'Only verified Razorpay payments may be recorded through this endpoint';
+  end if;
+  return private.finalize_commerce_order(
+    target_order,
+    payment_provider,
+    provider_event_id,
+    provider_payment_reference,
+    amount_minor,
+    currency,
+    coalesce(payload, '{}'::jsonb)
+  );
+end;
+$function$;
+
+revoke all on function public.record_verified_commerce_payment(
+  uuid, public.commerce_payment_provider, text, text, bigint, text, jsonb
+) from public, anon, authenticated;
+grant execute on function public.record_verified_commerce_payment(
+  uuid, public.commerce_payment_provider, text, text, bigint, text, jsonb
+) to service_role;
+
 -- Replace the unsafe legacy RPC. The old two-argument endpoint accepted a
 -- blank reference, trusted the order's own total, and converted any provider
 -- (including a failed Razorpay order) into a manual payment.

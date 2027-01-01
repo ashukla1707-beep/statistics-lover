@@ -145,7 +145,7 @@ export function LecturePlayerPage() {
       : Promise.resolve(null)
 
     void Promise.all([contextRequest, drivePlaybackRequest, privateVideoRequest])
-      .then(([context, drivePlaybackUrl, privateVideoUrl]) => {
+      .then(async ([context, drivePlaybackUrl, privateVideoUrl]) => {
         if (!active) return
         if (!context) {
           setState((current) => ({
@@ -165,15 +165,16 @@ export function LecturePlayerPage() {
 
         let action = context.action
         if (action?.actionKind === 'watch' && action.provider === 'google_drive') {
-          const playbackUrl = drivePlaybackUrl || (routeState?.watchProvider === 'google_drive'
-            ? null
-            : null)
+          const playbackUrl = drivePlaybackUrl
+            ?? (routeState?.watchProvider === 'google_drive'
+              ? null
+              : await loadStudentDriveRecordingPlayback(lectureId))
           action = playbackUrl ? { ...action, actionUrl: playbackUrl } : null
         } else if (!action) {
           const resolvedPrivateVideoUrl = privateVideoUrl
             ?? (routeState?.watchProvider === 'supabase_storage'
               ? null
-              : null)
+              : await loadStudentLectureVideoPlayback(batchId, lectureId).catch(() => null))
           action = resolvedPrivateVideoUrl
             ? {
               lectureId,

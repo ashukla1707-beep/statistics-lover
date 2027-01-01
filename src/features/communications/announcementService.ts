@@ -35,6 +35,12 @@ export interface InAppNotification{
 type AnnouncementRow={id:string;scope:AnnouncementScope;batch_id:string|null;subject_id:string|null;title:string;body:string;status:AnnouncementStatus;publish_at:string|null;expires_at:string|null;created_at:string;updated_at:string;email_requested:boolean;whatsapp_requested:boolean}
 type NotificationRow={id:string;kind:string;source_type:string|null;source_id:string|null;title:string;body:string;action_url:string|null;available_at:string;expires_at:string|null;read_at:string|null;created_at:string}
 type SummaryRow={unread_count:number;total_count:number}
+type AnnouncementSaveRow={announcement_id:string;in_app_recipients:number;external_queued:number}
+
+const NOTIFICATION_UPDATE_EVENT='statistics-lover:notifications-updated'
+function emitNotificationUpdate(){
+  if(typeof window!=='undefined')window.dispatchEvent(new Event(NOTIFICATION_UPDATE_EVENT))
+}
 
 export async function listManagedAnnouncements():Promise<ManagedAnnouncement[]>{
   const {data,error}=await requireSupabase().from('announcements').select('id,scope,batch_id,subject_id,title,body,status,publish_at,expires_at,created_at,updated_at,email_requested,whatsapp_requested').order('created_at',{ascending:false})
@@ -42,19 +48,28 @@ export async function listManagedAnnouncements():Promise<ManagedAnnouncement[]>{
   return ((data??[]) as AnnouncementRow[]).map((r)=>({id:r.id,scope:r.scope,batchId:r.batch_id,subjectId:r.subject_id,title:r.title,body:r.body,status:r.status,publishAt:r.publish_at,expiresAt:r.expires_at,createdAt:r.created_at,updatedAt:r.updated_at,emailRequested:r.email_requested,whatsappRequested:r.whatsapp_requested}))
 }
 
-export async function saveAnnouncement(input:{id:string|null;scope:AnnouncementScope;batchId:string|null;subjectId:string|null;title:string;body:string;status:AnnouncementStatus;publishAt:string|null;expiresAt:string|null}){
-  const {data,error}=await requireSupabase().rpc('save_announcement',{
+export async function saveAnnouncement(input:{id:string|null;scope:AnnouncementScope;batchId:string|null;subjectId:string|null;title:string;body:string;status:AnnouncementStatus;publishAt:string|null;expiresAt:string|null;emailRequested:boolean;whatsappRequested:boolean}){
+  const {data,error}=await requireSupabase().rpc('save_announcement_with_channels',{
     target_id:input.id,target_scope:input.scope,target_batch:input.scope==='global'?null:input.batchId,
     target_subject:input.scope==='subject'?input.subjectId:null,target_title:input.title,target_body:input.body,
     target_status:input.status,target_publish_at:input.publishAt,target_expires_at:input.expiresAt,
+    target_email:input.emailRequested,target_whatsapp:input.whatsappRequested,
   })
   if(error)throw error
-  return data as string
+  const row=data as AnnouncementSaveRow|null
+  if(!row?.announcement_id)throw new Error('The announcement could not be saved.')
+  emitNotificationUpdate()
+  return{
+    announcementId:row.announcement_id,
+    inAppRecipients:Number(row.in_app_recipients??0),
+    externalQueued:Number(row.external_queued??0),
+  }
 }
 
 export async function deleteAnnouncement(id:string){
   const {error}=await requireSupabase().from('announcements').delete().eq('id',id)
   if(error)throw error
+  emitNotificationUpdate()
 }
 
 export async function loadMyNotifications(limit=100):Promise<InAppNotification[]>{
@@ -72,16 +87,12 @@ export async function loadNotificationSummary(){
 export async function markNotificationRead(id:string){
   const {error}=await requireSupabase().rpc('mark_notification_read',{target_notification:id})
   if(error)throw error
+  emitNotificationUpdate()
 }
 export async function markAllNotificationsRead(){
   const {error}=await requireSupabase().rpc('mark_all_notifications_read')
   if(error)throw error
-}
-
-export async function setAnnouncementDeliveryChannels(announcementId:string,emailRequested:boolean,whatsappRequested:boolean){
-  const {data,error}=await requireSupabase().rpc('set_announcement_delivery_channels',{target_announcement:announcementId,target_email:emailRequested,target_whatsapp:whatsappRequested})
-  if(error)throw error
-  return Number(data??0)
+  emitNotificationUpdate()
 }
 
 export async function loadMyNotificationPreferences(){

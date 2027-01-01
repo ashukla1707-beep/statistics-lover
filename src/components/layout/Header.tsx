@@ -1,21 +1,66 @@
 import { useEffect, useRef, useState } from 'react'
 import brandLogo from '../../assets/statistics-lover-logo-clean.jpg'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { navigationItems, siteConfig } from '../../config/site'
 import { useAuth } from '../../features/auth'
+import { loadNotificationSummary } from '../../features/communications/announcementService'
 
 const menuFocusableSelector = 'a[href],button:not([disabled]),[tabindex]:not([tabindex="-1"])'
+const NOTIFICATION_UPDATE_EVENT = 'statistics-lover:notifications-updated'
 
 export function Header() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const [unreadCount, setUnreadCount] = useState(0)
   const menuToggleRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLElement>(null)
   const { status, hasAnyRole } = useAuth()
+  const location = useLocation()
 
   const closeMenu = () => {
     setIsMenuOpen(false)
     menuToggleRef.current?.focus({ preventScroll: true })
   }
+
+  useEffect(() => {
+    if (status !== 'authenticated') {
+      setUnreadCount(0)
+      return
+    }
+
+    let active = true
+    let loadingSummary = false
+
+    const refreshUnreadCount = async () => {
+      if (loadingSummary) return
+      loadingSummary = true
+      try {
+        const summary = await loadNotificationSummary()
+        if (active) setUnreadCount(summary.unreadCount)
+      } catch {
+        // Keep the last known count if a transient refresh fails.
+      } finally {
+        loadingSummary = false
+      }
+    }
+
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refreshUnreadCount()
+    }
+
+    void refreshUnreadCount()
+    const interval = window.setInterval(refreshWhenVisible, 60_000)
+    window.addEventListener('focus', refreshWhenVisible)
+    window.addEventListener(NOTIFICATION_UPDATE_EVENT, refreshWhenVisible)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+
+    return () => {
+      active = false
+      window.clearInterval(interval)
+      window.removeEventListener('focus', refreshWhenVisible)
+      window.removeEventListener(NOTIFICATION_UPDATE_EVENT, refreshWhenVisible)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
+  }, [status, location.pathname])
 
   useEffect(() => {
     if (!isMenuOpen) return
@@ -150,7 +195,15 @@ export function Header() {
           {status === 'authenticated' ? (
             <>
               <Link to="/orders" onClick={closeMenu}>My Orders</Link>
-              <Link to="/notifications" onClick={closeMenu}>Notifications</Link>
+              <Link
+                className="notification-nav-link"
+                to="/notifications"
+                onClick={closeMenu}
+                aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+              >
+                Notifications
+                {unreadCount > 0 && <span className="notification-nav-badge" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>}
+              </Link>
               <Link to="/" onClick={closeMenu}>Home</Link>
             </>
           ) : (

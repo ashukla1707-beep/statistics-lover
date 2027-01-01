@@ -67,7 +67,11 @@ export async function setLiveClassroomStudentMedia(
 }
 
 export async function allowLiveClassroomMicrophonesForAll(lectureId: string): Promise<RecordingRunResult> {
-  return invokeRecording({ action: 'setAllStudentMicrophones', lectureId })
+  return invokeRecording({ action: 'setAllStudentMicrophones', lectureId, enabled: true })
+}
+
+export async function muteLiveClassroomMicrophonesForAll(lectureId: string): Promise<RecordingRunResult> {
+  return invokeRecording({ action: 'setAllStudentMicrophones', lectureId, enabled: false })
 }
 
 export async function endLiveClassroomSession(lectureId: string): Promise<RecordingRunResult> {

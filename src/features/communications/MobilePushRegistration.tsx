@@ -11,7 +11,21 @@ type NativePushBridge={
 type PushTokenEvent=CustomEvent<{token?:string}|string>
 
 export function MobilePushRegistration(){
-  const {status,session}=useAuth()
+  const {status,session,hasRole}=useAuth()
+
+  // The database RPC independently verifies active-owner authorization. This
+  // client-side role gate avoids calling it for every signed-in account.
+  useEffect(()=>{
+    if(status!=='authenticated'||!session||!hasRole('owner'))return
+    let active=true
+    const client=requireSupabase()
+    void client.rpc('enable_mobile_push_dispatch').then(({error})=>{
+      if(active&&error)console.warn('Statistics Lover mobile push worker could not be enabled:',error.message)
+    }).catch(error=>{
+      if(active)console.warn('Statistics Lover mobile push worker could not be enabled:',error)
+    })
+    return()=>{active=false}
+  },[status,session?.user.id,hasRole])
 
   useEffect(()=>{
     if(status!=='authenticated'||!session||typeof window==='undefined')return

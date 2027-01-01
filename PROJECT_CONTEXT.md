@@ -4482,3 +4482,12 @@ The owner-approved next task from the earlier release milestone remains the high
 - Fix code commit: `9970013c44886836170ede277ad87cae3d50a90f`. PR #105 is open. Development Edge Function `livekit-recording` is deployed and verified **v22 ACTIVE** with the new exact Cloudflare preview-host pattern. GitHub Quality run #1460 was still running at the documentation checkpoint; fresh-class end-to-end acceptance remains pending.
 - The Ad test 10 session cannot be retroactively recorded because no Egress job was started. After the fix is deployed, create a fresh short Hybrid class and verify: start call succeeds, recording row is created, Egress becomes active, completion webhook arrives, MP4 appears in R2 and recording status becomes `ready`.
 - Production remains untouched.
+
+### Future domain migration — mandatory recording-origin update
+
+- The website domain is expected to change in the future. Treat the domain cutover as an explicit Live Classroom recording compatibility task, not just a DNS/hosting change.
+- Before switching traffic, update the origin allowlist in `supabase/functions/livekit-recording/index.ts` (`isStatisticsLoverDeployment`) to include the exact new canonical HTTPS hostname. Keep the `templateBaseUrl` same-origin check and `/recording-template` path validation intact; do not replace the allowlist with a permissive wildcard.
+- Verify that the app constructs `templateBaseUrl` from the new site's `window.location.origin`, and that the recording template is actually served from that same domain.
+- Deploy the updated `livekit-recording` Edge Function to Development first, then run a fresh short Hybrid class from the new domain. Confirm the `start` request is accepted, a recording row is created, LiveKit Egress becomes active, the completion webhook arrives, the MP4 is present in R2 and the recording reaches `ready`.
+- Update the approved-host documentation and any related hosting/CORS/Auth redirect allowlists required by the new domain. Only then repeat the acceptance test in Production after separate release approval.
+- Do not remove the current Vercel/Cloudflare preview hosts until the replacement domain has passed end-to-end recording acceptance.

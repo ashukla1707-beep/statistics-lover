@@ -203,12 +203,12 @@ async function loadAuthorizedDriveResource(
   const fileId = googleDriveFileId(source.provider_reference);
   if (!fileId) return null;
 
-  const mimeType = typeof source.mime_type === "string"
-    && /^[a-z0-9][a-z0-9!#function driveCorsHeaders(origin: string) {^_.+-]*\/[a-z0-9][a-z0-9!#function driveCorsHeaders(origin: string) {^_.+-]*$/i.test(source.mime_type)
+  const mimeParts = typeof source.mime_type === "string" ? source.mime_type.split("/") : [];
+  const mimeType = mimeParts.length === 2 && mimeParts.every((part) => /^[A-Za-z0-9.+-]+$/.test(part))
     ? source.mime_type
     : null;
   const fileName = typeof source.file_name === "string"
-    ? source.file_name.replace(/[\\r\\n"\\\\]/g, "_").slice(0, 180)
+    ? source.file_name.replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 180)
     : null;
   return { fileId, mimeType, fileName };
 }

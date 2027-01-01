@@ -280,10 +280,10 @@ export function ContentManagementPage() {
       slug: '',
       description: '',
       status: 'draft',
-      deliveryMode: 'live',
+      deliveryMode: 'hybrid',
       position: lectures.length,
       scheduledAt: '',
-      durationMinutes: '',
+      durationMinutes: '60',
       releaseAt: '',
       publishedAt: null,
     })

@@ -30,8 +30,8 @@ function ProtectedPdfPage({
     const element = pageRef.current
     if (!element) return
     if (!('IntersectionObserver' in window)) {
-      const timer = window.setTimeout(() => setNearViewport(true), 0)
-      return () => window.clearTimeout(timer)
+      const timer = setTimeout(() => setNearViewport(true), 0)
+      return () => clearTimeout(timer)
     }
 
     const observer = new IntersectionObserver((entries) => {

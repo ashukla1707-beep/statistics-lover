@@ -139,7 +139,7 @@ select set_config(
 );
 set local role authenticated;
 
-do $
+do $commerce_test$
 declare
   v_existing uuid:=current_setting('commerce_security.gateway_order')::uuid;
   v_reused uuid;
@@ -158,9 +158,9 @@ begin
          and status='pending'::public.commerce_order_status)<>1 then
     raise exception 'multiple pending Razorpay orders were created for one student/batch';
   end if;
-end $;
+end $commerce_test$;
 
-do $
+do $commerce_test$
 declare
   v_manual_order uuid:=current_setting('commerce_security.manual_order')::uuid;
   v_gateway_order uuid:=current_setting('commerce_security.gateway_order')::uuid;
@@ -283,7 +283,7 @@ update public.commerce_orders
        cancelled_at=now()
  where id=current_setting('commerce_security.gateway_order')::uuid;
 
-do $
+do $commerce_test$
 declare
   v_order uuid:=current_setting('commerce_security.gateway_order')::uuid;
   v_blocked boolean;
@@ -320,7 +320,7 @@ begin
   if not exists(select 1 from public.enrollments where student_id=auth.uid() and batch_id=current_setting('commerce_security.gateway_batch')::uuid and status='active') then
     raise exception 'delayed Razorpay capture did not provision enrollment';
   end if;
-end $;
+end $commerce_test$;
 reset role;
 
 -- Admin is a legitimate reviewer but may not verify payments, change price or

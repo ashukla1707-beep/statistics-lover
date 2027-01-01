@@ -102,7 +102,7 @@ self.addEventListener('fetch',(event)=>{
   if(request.method!=='GET'&&request.method!=='HEAD')return
   if(url.pathname==='/sw.js')return
 
-  const driveMatch=url.pathname.match(/^\\/__sl-drive-playback\\/([0-9a-f-]{36})$/i)
+  const driveMatch=url.pathname.match(/^\/__sl-drive-playback\/([0-9a-f-]{36})$/i)
   if(driveMatch){
     event.respondWith((async()=>{
       try{

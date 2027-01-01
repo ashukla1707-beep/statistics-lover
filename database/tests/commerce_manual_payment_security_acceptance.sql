@@ -436,7 +436,7 @@ begin
   end if;
 
   -- Ordinary operational settings remain editable by Admin.
-  perform public.save_app_setting('student_portal_notice',to_jsonb('Commerce security acceptance test'));
+  perform public.save_app_setting('student_portal_notice',to_jsonb('Commerce security acceptance test'::text));
 
   v_blocked:=false;
   begin

@@ -1,3 +1,51 @@
+## Latest handoff update — January 1, 2027: apply protected Drive delivery to every structured student Drive source
+
+### Coverage inventory
+- Repository/database inventory found two structured Google Drive source types used by students:
+  1. `lecture_delivery_sources` — Recorded/Hybrid lecture watch links.
+  2. `learning_resource_sources` — batch/subject/module/lecture study material, notes, PYQ and reference files.
+- Both now use the same authenticated Drive gateway. Staff management pages continue to read/write the original provider references under staff/assigned-teacher RLS.
+- Schema search also found generic `in_app_notifications.action_url` and `announcements.body`. Development currently contains zero Drive URLs in either field. They are not structured Drive source records. Should a Drive URL be manually embedded in free-form announcement/notification text in future, that is a separate free-text handling requirement and must not be treated as protected by the source-table gateway.
+- Development source counts at verification time: 1 Google Drive learning resource, 2 Google Drive lecture delivery sources. Counts are metadata only; no source URLs were returned during the check.
+
+### Learning Resources changes
+- Applied Development migration `20270101114842_mask_drive_learning_resource_urls`. Matching repository file: `supabase/migrations/20270101114842_mask_drive_learning_resource_urls.sql`.
+- Replaced `private.get_batch_learning_resources(uuid)` and its public SECURITY INVOKER wrapper so `action_url` is an empty string for `google_drive` provider records. Non-Drive external resource URLs retain existing behavior.
+- Verified the RPC function definition masks Drive URLs. Verified `learning_resource_sources` has RLS enabled with two SELECT policies limited to content_manager/admin/owner and assigned teachers; no student SELECT policy exists.
+- `src/features/courses/learningService.ts` now resolves Google Drive resource rows into same-origin protected playback routes using the resource UUID, not the Drive URL/file ID. The route path is `/__sl-drive-playback/resource/<resource-uuid>`.
+- `src/features/courses/LearningPage.tsx` syncs the Supabase student access token with the existing PWA worker on auth changes. Resource links still open in a new tab, but the page URL is now same-origin and has only the resource UUID.
+
+### Unified service worker and backend
+- Existing `public/sw.js` handles both:
+  - `/__sl-drive-playback/lecture/<lecture-uuid>` → Edge Function query `driveLectureId`
+  - `/__sl-drive-playback/resource/<resource-uuid>` → Edge Function query `driveResourceId`
+- It attaches the current Supabase user JWT/publishable key, forwards Range/If-Range, uses no-store caching, and never sends a Drive URL/file ID to the browser. It continues to use the existing root PWA worker; no second worker is installed.
+- Development `lecture-recording-playback` was deployed as v6 ACTIVE. The new `driveResourceId` route:
+  - reads the resource/source row server-side;
+  - requires a Google Drive provider source and parses the file ID only on the server;
+  - checks resource status is published, release time has passed, batch is not archived, and the user has an active/completed enrollment with a currently valid access window;
+  - forwards Range/If-Range and streams 200/206/416 responses to the client without buffering the entire file;
+  - uses stored MIME type/file name where valid, falling back to upstream metadata;
+  - does not return the Google URL, file ID or signed Drive URL.
+- Existing lecture route remains active and continues to check lecture/module/subject/batch publication, release, student enrollment and access dates.
+
+### Verification and rollout
+- GitHub Quality run #1306 (run ID `53134607889`) PASSED migration validation, TypeScript, 33 unit tests, ESLint and production build.
+- Development database verification:
+  - `get_batch_delivery_actions` masks Drive URLs.
+  - `get_batch_learning_resources` masks Drive URLs.
+  - `lecture_delivery_sources` RLS enabled; SELECT staff/teacher policies only.
+  - `learning_resource_sources` RLS enabled; SELECT staff/teacher policies only.
+  - zero Drive URLs currently in `in_app_notifications.action_url` and `announcements.body`.
+- Active Development Edge Function: `lecture-recording-playback` v6.
+- Latest app branch commit before this context update: `0dbb78ca94f58aa21fa43742ed88f911d380f1de`; PR #99 remains OPEN / DRAFT / UNMERGED.
+- Production remains untouched. A fresh frontend Preview/Cloudflare build is still required before end-to-end browser acceptance.
+
+### Important remaining Google Drive limitations
+- The gateway hides original Drive URLs from the Statistics Lover frontend, but Google Drive files remain directly accessible to anyone who already has the original link while Google sharing is set to “Anyone with the link”. Development has no Google Drive OAuth/service-account credential configured. True source-level privacy requires adding a server-side Google identity, granting it access and changing source file permissions to Restricted.
+- Ordinary uploaded Drive files (PDF, image, MP4, etc.) are streamed through the gateway. Native Google Docs/Sheets/Slides or Drive downloads that return an HTML confirmation page need Google Drive API OAuth/export handling; no frontend fallback to the original Drive URL is allowed.
+- Free-form URLs pasted into announcements or notifications are not structured resource sources. There are currently no Drive links in those fields; if these become a sharing method, they need their own server-resolved file registry and must not render raw Drive hyperlinks.
+
 ## Latest handoff update — January 1, 2027: hide Google Drive URLs from students and proxy protected playback
 
 ### Security issue and scope

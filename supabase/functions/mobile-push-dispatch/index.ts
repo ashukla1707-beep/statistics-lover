@@ -41,7 +41,13 @@ function escapeJsonControlCharacters(input: string): string {
       continue;
     }
     if (escaped) {
-      output += character;
+      const code = character.charCodeAt(0);
+      // Treat a backslash followed by a literal line break as a PEM newline escape.
+      if (character === "\n") output += "n";
+      else if (character === "\r") output += "r";
+      else if (character === "\t") output += "t";
+      else if (code <= 0x1f) output += "u" + code.toString(16).padStart(4, "0");
+      else output += character;
       escaped = false;
       continue;
     }

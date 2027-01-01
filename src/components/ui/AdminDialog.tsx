@@ -33,7 +33,7 @@ export function AdminDialog({ title, onClose, error, children }: AdminDialogProp
     if (scrollbarWidth > 0) document.body.style.paddingRight = `${scrollbarWidth}px`
 
     const dialog = dialogRef.current
-    const firstFocusable = dialog?.querySelector<HTMLElement>(focusableSelector)
+    const firstFocusable = dialog?.querySelector<HTMLElement>('form input:not([disabled]):not([type="hidden"]), form select:not([disabled]), form textarea:not([disabled]), form button:not([disabled])') ?? dialog?.querySelector<HTMLElement>(focusableSelector)
     ;(firstFocusable ?? dialog)?.focus({ preventScroll: true })
 
     function handleKeyDown(event: KeyboardEvent) {

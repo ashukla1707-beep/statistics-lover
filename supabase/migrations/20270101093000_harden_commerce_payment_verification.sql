@@ -521,6 +521,7 @@ as $function$
 declare
   offer_row public.batch_offers;
   coupon_row public.commerce_coupons;
+  existing_order public.commerce_orders;
   subtotal bigint;
   discount bigint := 0;
   result_id uuid;
@@ -604,23 +605,28 @@ begin
     else target_provider
   end;
 
-  select o.id into result_id
+  -- A student may have only one live payment route for a batch. This
+  -- avoids simultaneous manual/Razorpay orders and accidental double payment.
+  select o.* into existing_order
     from public.commerce_orders o
    where o.student_id = auth.uid()
      and o.batch_id = target_batch
-     and o.offer_id = offer_row.id
-     and o.coupon_id is not distinct from coupon_row.id
-     and o.provider = final_provider
      and o.status = 'pending'::public.commerce_order_status
      and o.expires_at > now()
-     and o.subtotal_minor = subtotal
-     and o.discount_minor = discount
-     and o.total_minor = final_total
    order by o.created_at desc
-   limit 1;
+   limit 1
+   for update;
 
-  if result_id is not null then
-    return result_id;
+  if existing_order.id is not null then
+    if existing_order.offer_id = offer_row.id
+       and existing_order.coupon_id is not distinct from coupon_row.id
+       and existing_order.provider = final_provider
+       and existing_order.subtotal_minor = subtotal
+       and existing_order.discount_minor = discount
+       and existing_order.total_minor = final_total then
+      return existing_order.id;
+    end if;
+    raise exception 'There is already a pending order for this batch. Complete it or wait for it to expire before creating another payment.';
   end if;
 
   if coupon_row.id is not null then

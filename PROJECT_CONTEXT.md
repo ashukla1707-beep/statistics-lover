@@ -1,3 +1,12 @@
+## Follow-up handoff — January 1, 2027: Drive resource MIME sanitizer lint correction and Development v12
+
+- The first Quality attempt for the Ad test 9 Paper MIME-detection patch found one ESLint `no-control-regex` violation in the filename sanitizer. TypeScript and tests had passed; lint failed before build.
+- Replaced the control-character regular expression with a character-code filter, preserving filename sanitization semantics.
+- Corrected branch commit: `dbb55ba0580c6b1c8eccb7b2f17c95b0a7ae8c6c`.
+- GitHub Quality #1425 (run ID `53172156248`) PASSED migration validation, TypeScript, 33 unit tests, ESLint and production build.
+- Redeployed the exact corrected `supabase/functions/lecture-recording-playback/index.ts` to Development project `wjsudutyvsssfhrdqvbr`: **v12 ACTIVE**. Re-fetched active function source and verified MIME sniffing, 1 KiB stream peek, safe inline PDF handling, and corrected sanitizer are active.
+- Production remains untouched. No frontend/Cloudflare deployment is needed. Final user acceptance is pending re-opening Ad test 9 → Paper; verify a PDF response logs as `application/pdf` instead of `application/octet-stream`.
+
 ## Latest handoff update — January 1, 2027: Ad test 9 “Paper” Google Drive study material opens as a download
 
 ### User report and evidence

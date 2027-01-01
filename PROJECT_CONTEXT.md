@@ -1,3 +1,34 @@
+## Latest handoff update — January 1, 2027: Recording player controls and Drive embed refinements
+
+### User-reported issues and implemented fixes
+- Reviewed the uploaded `1000384434.mp4` screen recording. It showed that the saved-recording page remained paused after opening, fullscreen was targeting only the video stage (leaving timeline and Speed/Quality controls outside it), and PiP was exposed.
+- `src/features/courses/RecordingPlayerPage.tsx` now attempts audible autoplay as soon as media metadata is ready. It automatically resumes the last saved position on that device. When the browser blocks audible autoplay, a clear **Tap to start playback** overlay is shown rather than pretending playback started.
+- Added keyboard shortcuts at the document level while avoiding form controls/editable elements:
+  - Space / K: play or pause
+  - Left / Right: seek 5 seconds
+  - J / L: seek 10 seconds
+  - Up / Down: volume
+  - M: mute
+  - F: fullscreen
+- Removed the Picture-in-Picture control and its action.
+- Fullscreen now targets the entire recording-player card, not just the video. The timeline, play/seek buttons, Speed and Quality controls remain visible in fullscreen on desktop and touch devices. The fullscreen layout respects mobile safe areas and remains scrollable if the control row is taller than the viewport.
+- Speed selector retains 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75× and 2× settings.
+- Quality handling now clearly distinguishes the media type:
+  - Adaptive HLS uses its actual levels and supports Auto / available resolutions.
+  - Current LiveKit R2 recordings are one MP4 rendition produced with a 1920×1080 Egress canvas. The UI labels the available quality **Original · 1080p max** instead of showing an empty Auto-only menu. There are no lower-quality variants to switch to until a multi-rendition transcoding pipeline is introduced; do not claim quality switching for this single-MP4 source.
+- `src/features/courses/LecturePlayerPage.tsx` no longer blocks mobile users with the **Desktop playback required** screen. Google Drive sources are embedded in the app preview player for mobile/desktop. Existing Drive links are normalized into a `/file/d/<id>/preview?autoplay=1` iframe URL when the link contains a recognized Drive file ID.
+- Existing protected student enrollment/release checks and the earlier Drive-over-private-upload precedence are unchanged.
+
+### Verification
+- Latest application commit: `bbe5f8ba5bd45af63ace0f41100fb32df4ffbd71`.
+- GitHub Quality run #1263 (run ID `53129139876`) PASSED:
+  - Supabase migration version check
+  - TypeScript
+  - 33 unit tests
+  - ESLint
+  - Production build
+- This is still on `feature/integrated-live-classroom-attendance`. PR #99 remains OPEN / DRAFT / UNMERGED. No Production deployment or merge was performed.
+- Vercel Preview status should be checked against the exact commit before sharing a test URL; an older Preview must not be represented as having these updates.
 ## Latest handoff update — January 1, 2027: Hybrid live-to-recording access and automatic R2 cleanup
 
 ### User requirements

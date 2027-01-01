@@ -128,6 +128,66 @@ function getInitialRecordingDelay(startAt: number) {
   return Math.max(0, startAt - Date.now() + 1000)
 }
 
+const TEACHER_CAMERA_CAPTURE_OPTIONS = {
+  resolution: { width: 1920, height: 1080 },
+  frameRate: 30,
+}
+const STUDENT_CAMERA_CAPTURE_OPTIONS = {
+  resolution: { width: 1280, height: 720 },
+  frameRate: 30,
+}
+
+function logLocalVideoDiagnostics(room: Room, source: Track.Source, reason: string) {
+  const publication = room.localParticipant.getTrackPublication(source)
+  const track = publication?.track
+  if (!track) {
+    console.info('LIVE_CLASSROOM_VIDEO_QUALITY', {
+      reason,
+      source,
+      published: false,
+      connectionQuality: room.localParticipant.connectionQuality,
+    })
+    return
+  }
+
+  const mediaSettings = track.mediaStreamTrack.getSettings()
+  void track.getRTCStatsReport().then((report) => {
+    const outbound = report
+      ? [...report.values()]
+        .filter((stat) => stat.type === 'outbound-rtp')
+        .map((stat) => {
+          const values = stat as unknown as Record<string, unknown>
+          return {
+            frameWidth: values.frameWidth ?? null,
+            frameHeight: values.frameHeight ?? null,
+            framesPerSecond: values.framesPerSecond ?? null,
+            bytesSent: values.bytesSent ?? null,
+            packetsLost: values.packetsLost ?? null,
+            qualityLimitationReason: values.qualityLimitationReason ?? null,
+          }
+        })
+      : []
+
+    console.info('LIVE_CLASSROOM_VIDEO_QUALITY', {
+      reason,
+      source,
+      connectionQuality: room.localParticipant.connectionQuality,
+      capture: {
+        width: mediaSettings.width ?? null,
+        height: mediaSettings.height ?? null,
+        frameRate: mediaSettings.frameRate ?? null,
+      },
+      outbound,
+    })
+  }).catch((cause: unknown) => {
+    console.debug('LIVE_CLASSROOM_VIDEO_STATS_UNAVAILABLE', {
+      source,
+      reason,
+      message: cause instanceof Error ? cause.message : 'Stats unavailable',
+    })
+  })
+}
+
 function ParticipantAudio({
   participant,
   onPlaybackBlocked,
@@ -248,6 +308,7 @@ export function LiveClassroomPage() {
   const roomRef = useRef<Room | null>(null)
   const callContainerRef = useRef<HTMLElement | null>(null)
   const recordingStartTimerRef = useRef<number | null>(null)
+  const videoDiagnosticsTimerRef = useRef<number | null>(null)
   const mediaPermissionOverridesRef = useRef<MediaPermissionOverrides>({})
   const screenShareSubscriptionRetriesRef = useRef<Set<string>>(new Set())
 
@@ -384,12 +445,16 @@ export function LiveClassroomPage() {
       const nextRoom = new Room({
         adaptiveStream: true,
         dynacast: true,
+        videoCaptureDefaults: STUDENT_CAMERA_CAPTURE_OPTIONS,
         audioCaptureDefaults: {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
         },
-        publishDefaults: { screenShareEncoding: { maxBitrate: 8_000_000, maxFramerate: 30 } },
+        publishDefaults: {
+          videoEncoding: { maxBitrate: 4_000_000, maxFramerate: 30 },
+          screenShareEncoding: { maxBitrate: 8_000_000, maxFramerate: 30 },
+        },
       })
       roomRef.current = nextRoom
       const refreshRoomMedia = () => {
@@ -424,7 +489,12 @@ export function LiveClassroomPage() {
         }, 500)
       })
       nextRoom.on(RoomEvent.TrackUnsubscribed, refreshRoomMedia)
-      nextRoom.on(RoomEvent.LocalTrackPublished, refreshRoomMedia)
+      nextRoom.on(RoomEvent.LocalTrackPublished, (publication) => {
+        refreshRoomMedia()
+        if (publication.source === Track.Source.Camera || publication.source === Track.Source.ScreenShare) {
+          logLocalVideoDiagnostics(nextRoom, publication.source, 'track-published')
+        }
+      })
       nextRoom.on(RoomEvent.LocalTrackUnpublished, refreshRoomMedia)
       nextRoom.on(RoomEvent.TrackPublished, (publication, participant) => {
         const localParticipant = nextRoom.localParticipant
@@ -531,7 +601,13 @@ export function LiveClassroomPage() {
           // Ignore malformed classroom control packets.
         }
       })
-      nextRoom.on(RoomEvent.ConnectionQualityChanged, () => updateParticipants(nextRoom))
+      nextRoom.on(RoomEvent.ConnectionQualityChanged, () => {
+        updateParticipants(nextRoom)
+        logLocalVideoDiagnostics(nextRoom, Track.Source.Camera, 'connection-quality-changed')
+        if (nextRoom.localParticipant.getTrackPublication(Track.Source.ScreenShare)) {
+          logLocalVideoDiagnostics(nextRoom, Track.Source.ScreenShare, 'connection-quality-changed')
+        }
+      })
       nextRoom.on(RoomEvent.Disconnected, () => {
         setRoom(null)
         roomRef.current = null
@@ -539,6 +615,8 @@ export function LiveClassroomPage() {
         setNetworkQuality('unknown')
         if (recordingStartTimerRef.current !== null) window.clearTimeout(recordingStartTimerRef.current)
         recordingStartTimerRef.current = null
+        if (videoDiagnosticsTimerRef.current !== null) window.clearInterval(videoDiagnosticsTimerRef.current)
+        videoDiagnosticsTimerRef.current = null
         setScreenShareEnabled(false)
         setFeaturedScreenShare(null)
         setImmersiveScreenShare(null)
@@ -568,7 +646,10 @@ export function LiveClassroomPage() {
         await nextRoom.localParticipant.setMicrophoneEnabled(true)
       }
       if (localCameraAllowed) {
-        await nextRoom.localParticipant.setCameraEnabled(true)
+        await nextRoom.localParticipant.setCameraEnabled(
+          true,
+          access.canManageRecording ? TEACHER_CAMERA_CAPTURE_OPTIONS : STUDENT_CAMERA_CAPTURE_OPTIONS,
+        )
       }
       setRoom(nextRoom)
       updateParticipants(nextRoom)
@@ -579,6 +660,17 @@ export function LiveClassroomPage() {
       setPendingMicrophoneRequests([])
       setCameraAllowed(localCameraAllowed)
       setCameraEnabled(localCameraAllowed)
+      if (access.canManageRecording && localCameraAllowed) {
+        logLocalVideoDiagnostics(nextRoom, Track.Source.Camera, 'classroom-joined')
+        if (videoDiagnosticsTimerRef.current !== null) window.clearInterval(videoDiagnosticsTimerRef.current)
+        videoDiagnosticsTimerRef.current = window.setInterval(() => {
+          if (roomRef.current !== nextRoom) return
+          logLocalVideoDiagnostics(nextRoom, Track.Source.Camera, 'periodic')
+          if (nextRoom.localParticipant.getTrackPublication(Track.Source.ScreenShare)) {
+            logLocalVideoDiagnostics(nextRoom, Track.Source.ScreenShare, 'periodic')
+          }
+        }, 15_000)
+      }
       setCameraRequestPending(false)
       setPendingCameraRequests([])
       setScreenShareEnabled(false)
@@ -736,8 +828,14 @@ export function LiveClassroomPage() {
     if (!room || !cameraAllowed) return
     const next = !cameraEnabled
     try {
-      await room.localParticipant.setCameraEnabled(next)
+      await room.localParticipant.setCameraEnabled(
+        next,
+        classState?.canManageRecording ? TEACHER_CAMERA_CAPTURE_OPTIONS : STUDENT_CAMERA_CAPTURE_OPTIONS,
+      )
       setCameraEnabled(next)
+      if (next && classState?.canManageRecording) {
+        logLocalVideoDiagnostics(room, Track.Source.Camera, 'camera-enabled')
+      }
       setError(null)
     } catch (cause) {
       setError(cause instanceof Error
@@ -778,8 +876,11 @@ export function LiveClassroomPage() {
         resolution: { width: 1920, height: 1080, frameRate: 30 },
         contentHint: 'detail',
         audio: false,
+      } : undefined, next ? {
+        screenShareEncoding: { maxBitrate: 8_000_000, maxFramerate: 30 },
       } : undefined)
       setScreenShareEnabled(next)
+      if (next) logLocalVideoDiagnostics(room, Track.Source.ScreenShare, 'screen-share-enabled')
       setError(null)
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Screen sharing could not be started.'
@@ -842,6 +943,8 @@ export function LiveClassroomPage() {
   function leaveClassroom() {
     if (recordingStartTimerRef.current !== null) window.clearTimeout(recordingStartTimerRef.current)
     recordingStartTimerRef.current = null
+    if (videoDiagnosticsTimerRef.current !== null) window.clearInterval(videoDiagnosticsTimerRef.current)
+    videoDiagnosticsTimerRef.current = null
     roomRef.current?.disconnect()
     roomRef.current = null
     setRoom(null)
@@ -857,6 +960,7 @@ export function LiveClassroomPage() {
 
   useEffect(() => () => {
     if (recordingStartTimerRef.current !== null) window.clearTimeout(recordingStartTimerRef.current)
+    if (videoDiagnosticsTimerRef.current !== null) window.clearInterval(videoDiagnosticsTimerRef.current)
     roomRef.current?.disconnect()
     roomRef.current = null
   }, [])

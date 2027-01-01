@@ -46,4 +46,4 @@ jobs:
         run: npm run build
 
       - name: Check mobile push Edge Function
-        run: deno check supabase/functions/mobile-push-dispatch/index.ts
+        run: deno check --config supabase/functions/mobile-push-dispatch/deno.json supabase/functions/mobile-push-dispatch/index.ts

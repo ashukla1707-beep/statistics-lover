@@ -83,7 +83,6 @@ export function LecturePlayerPage() {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const nativeFullscreenEnteredRef = useRef(false)
   const nativeFullscreenExitHandledRef = useRef(false)
-  const playbackStartedRef = useRef(false)
   const webkitFullscreenFallbackTimerRef = useRef<number | null>(null)
 
   const attachVideoElement = useCallback((element: HTMLVideoElement | null) => {
@@ -246,8 +245,7 @@ export function LecturePlayerPage() {
       if (nativeFullscreenEnteredRef.current && !nativeFullscreenExitHandledRef.current) {
         nativeFullscreenEnteredRef.current = false
         nativeFullscreenExitHandledRef.current = true
-        if (playbackStartedRef.current) navigateBackToCourse()
-        else setFullscreenLaunchPending(false)
+        navigateBackToCourse()
       }
     }
     const handleWebkitBegin = () => {
@@ -263,8 +261,7 @@ export function LecturePlayerPage() {
       if (!nativeFullscreenEnteredRef.current || nativeFullscreenExitHandledRef.current) return
       nativeFullscreenEnteredRef.current = false
       nativeFullscreenExitHandledRef.current = true
-      if (playbackStartedRef.current) navigateBackToCourse()
-      else setFullscreenLaunchPending(false)
+      navigateBackToCourse()
     }
 
     document.addEventListener('fullscreenchange', handleFullscreenChange)
@@ -284,6 +281,96 @@ export function LecturePlayerPage() {
       }
     }
   }, [navigateBackToCourse])
+
+  const requestNativeFullscreen = useCallback(() => {
+    const video = videoRef.current as NativeFullscreenVideo | null
+    if (!video) return
+    try {
+      if (typeof video.requestFullscreen === 'function') {
+        void video.requestFullscreen().catch(() => undefined)
+      } else {
+        video.webkitEnterFullscreen?.()
+      }
+    } catch {
+      // Keep playback available when this browser does not allow fullscreen.
+    }
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return
+      const target = event.target
+      if (target instanceof HTMLElement) {
+        if (target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(target.tagName)) return
+      }
+
+      const video = videoRef.current
+      if (!video) return
+      const key = event.key.toLowerCase()
+      let handled = true
+
+      switch (key) {
+        case ' ':
+        case 'k':
+          event.preventDefault()
+          if (video.paused) {
+            void video.play().catch(() => undefined)
+          } else {
+            video.pause()
+          }
+          break
+        case 'arrowleft':
+          event.preventDefault()
+          video.currentTime = Math.max(0, video.currentTime - 5)
+          break
+        case 'j':
+          event.preventDefault()
+          video.currentTime = Math.max(0, video.currentTime - 10)
+          break
+        case 'arrowright':
+          event.preventDefault()
+          video.currentTime = Math.min(
+            Number.isFinite(video.duration) ? video.duration : video.currentTime + 5,
+            video.currentTime + 5,
+          )
+          break
+        case 'l':
+          event.preventDefault()
+          video.currentTime = Math.min(
+            Number.isFinite(video.duration) ? video.duration : video.currentTime + 10,
+            video.currentTime + 10,
+          )
+          break
+        case 'arrowup':
+          event.preventDefault()
+          video.volume = Math.min(1, video.volume + 0.05)
+          break
+        case 'arrowdown':
+          event.preventDefault()
+          video.volume = Math.max(0, video.volume - 0.05)
+          break
+        case 'm':
+          event.preventDefault()
+          video.muted = !video.muted
+          break
+        case 'f':
+          event.preventDefault()
+          if (getNativeFullscreenElement() === video) {
+            void document.exitFullscreen?.().catch(() => undefined)
+          } else {
+            requestNativeFullscreen()
+          }
+          break
+        default:
+          handled = false
+      }
+
+      if (handled) event.stopPropagation()
+    }
+
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [requestNativeFullscreen])
 
   useEffect(() => {
     const stage = stageRef.current
@@ -344,7 +431,8 @@ export function LecturePlayerPage() {
           ref={stageRef}
           className="lecture-player-stage"
           role="region"
-          aria-label={`${state.lecture?.title ?? 'Recording'} recording`}
+          tabIndex={0}
+          aria-label={`${state.lecture?.title ?? 'Recording'} recording`
         >
           <div className="lecture-player-media">
             {state.action && state.action.provider !== 'supabase_storage' && state.action.provider !== 'google_drive' ? (
@@ -369,7 +457,6 @@ export function LecturePlayerPage() {
                 controlsList="nodownload"
                 crossOrigin="anonymous"
                 onPlaying={() => {
-                  playbackStartedRef.current = true
                   setFullscreenLaunchPending(false)
                 }}
               />

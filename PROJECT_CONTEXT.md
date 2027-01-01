@@ -32,13 +32,15 @@
 ### Agreed phased optimization plan
 Work through one phase at a time on a separate fix branch, with a baseline, focused implementation, regression tests and measured before/after comparison at each stage.
 
-#### Phase 1 — Move large Google Drive lecture-video delivery off Supabase Functions
-- Preferred direction: keep the current server-side authorization lookup, then deliver the video from a private R2 object using a short-lived signed URL. Reuse the signed-R2 approach already present for temporary MP4 classroom recordings where technically appropriate.
-- Keep the original Google Drive URL/file reference server-side. Do not expose raw Drive links, make media public, or bypass `loadAuthorizedDriveSource` and its enrollment/content-release/batch checks.
-- Plan a controlled migration from Google Drive to R2 (Cloudflare Stream can be separately evaluated for adaptive streaming). Include migration status, retry/resume, large-file multipart support where needed, object metadata mapping, integrity verification and a legacy-proxy fallback during migration.
-- Preserve HTTP Range/seek behavior, playback authorization, signed-link expiry/renewal and access revocation. Do not remove the legacy path until migrated files and rollback behavior have passed acceptance.
-- Leave PDFs and small learning resources on the existing path initially; current evidence identifies lecture MP4s as the priority, not resource PDFs.
-- Target for measurement: substantial reduction in Functions egress for the migrated playback test case; do not promise a fixed percentage before a representative before/after test. Track any R2/Stream traffic and cost separately because this moves bytes to another service.
+#### Phase 1 — Optimize Google Drive lecture-video delivery without moving storage
+- **Storage decision from the owner (2027-01-02): Google Drive is the required and only storage provider for lecture videos.** Do not copy, migrate, upload or store lecture videos in R2, Cloudflare Stream, Supabase Storage or another paid video-storage service. R2/Stream storage and migration proposals are explicitly rejected for this scope.
+- Keep Google Drive as the source of truth and retain the current server-side authorization lookup through `loadAuthorizedDriveSource`, including enrollment, content-release, batch-access and lecture checks. Do not make Drive files public or expose reusable credentials.
+- Investigate whether an authorized playback flow can hand the browser off to Google Drive for media bytes (for example, a short-lived, access-controlled redirect or another supported Drive playback mechanism) so that large video bytes no longer pass through Supabase Functions. Treat this as a design investigation, not an assumed solution: verify Drive OAuth/access semantics, URL lifetime, browser playback/CORS behavior, Range/seek support, URL/credential exposure and revocation before implementation.
+- If a secure Drive-native handoff is not feasible, keep the protected Supabase proxy and optimize it without changing the storage provider: preserve efficient HTTP Range/If-Range forwarding, prevent duplicate/full-file fetches and unnecessary preloads, and measure actual streamed bytes, cancellations and request patterns. Be explicit that a proxy which relays video bytes through Supabase will continue to contribute Functions egress; do not claim that polling optimizations alone remove media egress.
+- Preserve in-app playback, enrollment and release checks, seek, pause/resume, browser and Android compatibility, and access revocation. Keep a safe fallback to the existing protected Drive proxy until any alternative passes acceptance.
+- Leave PDFs and small learning resources on their existing protected Drive path; they are not the main egress target in the current evidence.
+- The already-existing LiveKit temporary-recording/R2 workflow is a separate subsystem and is not changed by this Phase 1 decision. Do not expand R2 use; any proposal to change that existing workflow requires a separate explicit decision.
+- Target for measurement: reduce Supabase Functions egress for the same Drive playback workload while keeping Drive as the only lecture-video storage. Do not promise a fixed percentage before a representative before/after test. No new paid storage provider or video-storage bill is acceptable for this phase.
 
 #### Phase 2 — Reduce Learning page polling
 - Avoid continuous polling when no upcoming/active classroom state can change.

@@ -105,6 +105,25 @@ export function RecordingPlayerPage() {
           throw new Error(payload?.error || `The recording could not be loaded (HTTP ${response.status}).`)
         }
 
+        const responseType = response.headers.get('content-type') || ''
+        if (responseType.includes('application/json')) {
+          const payload = await response.json() as { format?: string; playbackUrl?: string; error?: string }
+          if (payload.format !== 'mp4' || !payload.playbackUrl) {
+            throw new Error(payload.error || 'The saved MP4 playback URL was not returned.')
+          }
+          if (!active) return
+          video.src = payload.playbackUrl
+          video.addEventListener('loadedmetadata', () => { if (active) setLoading(false) }, { once: true })
+          video.addEventListener('error', () => {
+            if (active) {
+              setError('The temporary class video could not be streamed. Refresh to request a new private playback link.')
+              setLoading(false)
+            }
+          }, { once: true })
+          video.load()
+          return
+        }
+
         const manifest = await response.text()
         if (!manifest.startsWith('#EXTM3U')) throw new Error('The recording playlist is invalid.')
         if (!active) return

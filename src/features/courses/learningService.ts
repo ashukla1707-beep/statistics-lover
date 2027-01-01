@@ -298,7 +298,7 @@ export async function loadStudentDriveRecordingPlayback(lectureId: string): Prom
   const { data, error } = await client.auth.getSession()
   if (error || !data.session?.access_token) throw new Error('Sign in again to watch this recording.')
 
-  let registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+  const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
   await navigator.serviceWorker.ready
 
   const waitForControllerChange = async () => {

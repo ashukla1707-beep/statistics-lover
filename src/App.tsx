@@ -129,7 +129,7 @@ function PageReturnRestoration() {
       const previous = readState()
       if (previous?.hiddenAt && previous.pathname !== '/') {
         restoredLastRoute = true
-        navigate(previous.pathname + previous.search, { replace: true })
+        navigate(previous.pathname + previous.search, { replace: true, state: { restoreScroll: true } })
       }
     }
     if (!restoredLastRoute) {
@@ -221,9 +221,10 @@ function SiteLayout() {
 
 export default function App() {
   return (
-    <Suspense fallback={<div className="route-loading" role="status" aria-live="polite">Loading page…</div>}>
-      <PageReturnRestoration />
+    <>
       <RouteFocus />
+      <Suspense fallback={<div className="route-loading" role="status" aria-live="polite">Loading page…</div>}>
+        <PageReturnRestoration />
       <NativeReadySignal />
       <Routes>
       <Route
@@ -740,6 +741,7 @@ export default function App() {
         <Route path="*" element={<NotFoundPage />} />
       </Route>
       </Routes>
-    </Suspense>
+      </Suspense>
+    </>
   )
 }

@@ -1254,3 +1254,19 @@ html,body,body *{-webkit-tap-highlight-color:transparent}
     .learning-lecture-list
   ){scroll-behavior:smooth}
 }
+
+/* Exact three-row viewport for the hierarchy shown in Content Management. */
+.app-shell .content-item-list{--collection-max-height:216px}
+.app-shell .lecture-admin-list{--collection-max-height:228px}
+.app-shell .admin-course-list{--collection-max-height:228px}
+.app-shell .admin-batch-list{--collection-max-height:252px}
+.app-shell .student-directory-list{--collection-max-height:222px}
+.app-shell .test-admin-list{--collection-max-height:234px}
+.app-shell .resource-admin-list,
+.app-shell .assignment-admin-list{--collection-max-height:252px}
+.app-shell .student-dashboard-list,
+.app-shell .student-attendance-list,
+.app-shell .admin-overview-list,
+.app-shell .analytics-attempt-list{--collection-max-height:180px}
+.app-shell .learning-module-list{--collection-max-height:180px}
+.app-shell .learning-lecture-list{--collection-max-height:228px}

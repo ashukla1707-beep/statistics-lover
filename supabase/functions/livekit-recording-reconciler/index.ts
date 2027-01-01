@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { HeadObjectCommand, S3Client } from "npm:@aws-sdk/client-s3@3";
+import { DeleteObjectCommand, HeadObjectCommand, S3Client } from "npm:@aws-sdk/client-s3@3";
 
 const encoder = new TextEncoder();
 const MAX_RECORDINGS_PER_RUN = 25;
@@ -83,6 +83,35 @@ async function headRecording(r2: ReturnType<typeof getR2Client>, key: string): P
     }
     throw cause;
   }
+}
+
+async function deleteTemporaryMp4WhenDriveLinkExists(
+  admin: ReturnType<typeof createClient>,
+  r2: ReturnType<typeof getR2Client>,
+  recording: { id: string; lecture_id: string; file_path: string | null; temporary_deleted_at?: string | null },
+) {
+  if (!recording.file_path || recording.temporary_deleted_at) return false
+
+  const { data: watchSource, error: sourceError } = await admin
+    .from("lecture_delivery_sources")
+    .select("provider,provider_reference")
+    .eq("lecture_id", recording.lecture_id)
+    .eq("action_kind", "watch")
+    .maybeSingle()
+  if (sourceError) throw sourceError
+  if (watchSource?.provider !== "google_drive"
+    || !watchSource.provider_reference.startsWith("https://drive.google.com/file/d/")) {
+    return false
+  }
+
+  await r2.client.send(new DeleteObjectCommand({ Bucket: r2.bucket, Key: recording.file_path }))
+  const deletedAt = new Date().toISOString()
+  const { error: updateError } = await admin.from("live_classroom_recordings")
+    .update({ temporary_deleted_at: deletedAt, updated_at: deletedAt })
+    .eq("id", recording.id)
+    .is("temporary_deleted_at", null)
+  if (updateError) throw updateError
+  return true
 }
 
 function normalizeEgressStatus(value: string | number | undefined) {
@@ -179,6 +208,29 @@ Deno.serve(async (req: Request) => {
     if (authorized !== true) return json({ error: "Unauthorized" }, 401);
 
     const now = Date.now();
+    const r2 = getR2Client();
+
+    // Also sweep already-finalized files: the Drive URL may be saved before
+    // Egress completes or after staff has closed the admin page.
+    const { data: readyTemporaryRecordings, error: readyRecordingsError } = await admin
+      .from("live_classroom_recordings")
+      .select("id,lecture_id,file_path,temporary_deleted_at")
+      .eq("status", "ready")
+      .not("file_path", "is", null)
+      .is("temporary_deleted_at", null)
+      .limit(100);
+    if (readyRecordingsError) throw readyRecordingsError;
+
+    let replacedByDrive = 0;
+    const cleanupErrors: string[] = [];
+    for (const recording of readyTemporaryRecordings ?? []) {
+      try {
+        if (await deleteTemporaryMp4WhenDriveLinkExists(admin, r2, recording)) replacedByDrive += 1;
+      } catch (cause) {
+        cleanupErrors.push(recording.id + ": automatic Drive replacement cleanup: " + (cause instanceof Error ? cause.message : "unknown error").slice(0, 160));
+      }
+    }
+
     const { data: sessions, error: sessionError } = await admin
       .from("live_classroom_sessions")
       .select("id,lecture_id,room_name,status,ends_at,finalized_at")
@@ -188,12 +240,12 @@ Deno.serve(async (req: Request) => {
     const sessionById = new Map((sessions ?? []).map((session) => [session.id, session]));
     const sessionIds = [...sessionById.keys()];
     if (sessionIds.length === 0) {
-      return json({ ok: true, checked: 0, stopRequested: 0, finalized: 0, failed: 0, pending: 0 });
+      return json({ ok: cleanupErrors.length === 0, checked: 0, stopRequested: 0, finalized: 0, failed: 0, pending: 0, replacedByDrive, errors: cleanupErrors.slice(0, 10) });
     }
 
     const { data: recordings, error: recordingError } = await admin
       .from("live_classroom_recordings")
-      .select("id,session_id,egress_id,status,provider_status,file_path,started_at,ended_at,updated_at")
+      .select("id,lecture_id,session_id,egress_id,status,provider_status,file_path,temporary_deleted_at,started_at,ended_at,updated_at")
       .in("session_id", sessionIds)
       .in("status", ["starting", "recording", "processing"])
       .order("updated_at", { ascending: true })
@@ -201,10 +253,8 @@ Deno.serve(async (req: Request) => {
     if (recordingError) throw recordingError;
 
     if (!recordings?.length) {
-      return json({ ok: true, checked: 0, stopRequested: 0, finalized: 0, failed: 0, pending: 0 });
+      return json({ ok: cleanupErrors.length === 0, checked: 0, stopRequested: 0, finalized: 0, failed: 0, pending: 0, replacedByDrive, errors: cleanupErrors.slice(0, 10) });
     }
-
-    const r2 = getR2Client();
     const serverUrl = toServerUrl(livekitUrl);
     const egressToken = await signLiveKitToken(livekitApiKey, livekitApiSecret, "statistics-lover-recording-reconciler", { roomRecord: true });
     const livekitHeaders = {
@@ -216,7 +266,7 @@ Deno.serve(async (req: Request) => {
     let finalized = 0;
     let failed = 0;
     let pending = 0;
-    const errors: string[] = [];
+    const errors: string[] = [...cleanupErrors];
 
     for (const recording of recordings) {
       const session = sessionById.get(recording.session_id);
@@ -246,6 +296,11 @@ Deno.serve(async (req: Request) => {
               .eq("status", "processing");
             if (error) throw error;
             finalized += 1;
+            try {
+              if (await deleteTemporaryMp4WhenDriveLinkExists(admin, r2, recording)) replacedByDrive += 1;
+            } catch (cause) {
+              errors.push(recording.id + ": automatic Drive replacement cleanup: " + (cause instanceof Error ? cause.message : "unknown error").slice(0, 160));
+            }
             try {
               await closeRoom(serverUrl, livekitApiKey, livekitApiSecret, session.room_name);
             } catch (cause) {
@@ -319,6 +374,11 @@ Deno.serve(async (req: Request) => {
               .in("status", ["starting", "recording", "processing"]);
             if (error) throw error;
             finalized += 1;
+            try {
+              if (await deleteTemporaryMp4WhenDriveLinkExists(admin, r2, recording)) replacedByDrive += 1;
+            } catch (cause) {
+              errors.push(recording.id + ": automatic Drive replacement cleanup: " + (cause instanceof Error ? cause.message : "unknown error").slice(0, 160));
+            }
             try {
               await closeRoom(serverUrl, livekitApiKey, livekitApiSecret, session.room_name);
             } catch (cause) {
@@ -398,6 +458,7 @@ Deno.serve(async (req: Request) => {
       finalized,
       failed,
       pending,
+      replacedByDrive,
       errors: errors.slice(0, 10),
     });
   } catch (cause) {

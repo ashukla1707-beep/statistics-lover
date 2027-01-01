@@ -175,6 +175,9 @@ begin
     to_jsonb('owner-managed-payment-instructions'::text)
   );
   perform public.save_app_setting('commerce_razorpay_enabled','false'::jsonb);
+  -- Set a known flag value so the Admin direct-table test can prove RLS
+  -- prevented a write rather than relying on a silent zero-row UPDATE.
+  perform public.save_app_setting('commerce_razorpay_enabled','true'::jsonb);
 
   -- A blank/missing payment reference must never authorize enrollment.
   v_blocked:=false;
@@ -424,13 +427,15 @@ begin
   exception when others then v_blocked:=true; end;
   if not v_blocked then raise exception 'Admin role changed Commerce payment instructions'; end if;
 
-  v_blocked:=false;
-  begin
-    update public.app_settings
-       set value=to_jsonb('admin-direct-write-not-allowed'::text)
-     where key='commerce_razorpay_enabled';
-  exception when others then v_blocked:=true; end;
-  if not v_blocked then raise exception 'Admin role changed Commerce rollout settings through direct table access'; end if;
+  update public.app_settings
+     set value='false'::jsonb
+   where key='commerce_razorpay_enabled';
+  if not exists(
+    select 1 from public.app_settings
+     where key='commerce_razorpay_enabled' and value='true'::jsonb
+  ) then
+    raise exception 'Admin role changed Commerce rollout settings through direct table access';
+  end if;
 
   -- Ordinary operational settings remain editable by Admin.
   perform public.save_app_setting('student_portal_notice',to_jsonb('Commerce security acceptance test'));

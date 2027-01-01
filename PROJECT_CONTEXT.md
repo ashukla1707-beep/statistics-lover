@@ -1,3 +1,10 @@
+## Deployment status refinement — January 1, 2027
+
+- Vercel latest READY Preview checked during all-Drive-source work: `https://statistics-lover-i36kq7mj9-statistics-lover.vercel.app`, commit `a35acbde9e6a149eb2c95f6e99072b9e88e1c16c`. This is the early migration-only commit and does not include the student resource player, unified PWA route or global AuthProvider session lifecycle. Do not use it for acceptance testing.
+- Fresh Preview deployment requested for latest branch/docs head `6d7835d8cecf16caf176db338300c18049c6e66a`, but Vercel returned HTTP 402 `api-deployments-free-per-day` (>100 deployments in 24 hours; retry after 86400 seconds). The API rejected the explicit `target=preview` parameter (Preview is the default when target is omitted); corrected request with target omitted reached the same 402 quota response. No repeated attempts after the quota error and no billing/team settings changed.
+- Vercel CLI fallback unavailable because this runtime has no local repo checkout or authenticated CLI. No current Cloudflare build was created or verified.
+- For browser acceptance, first deploy the current feature branch to a fresh Preview after the Vercel quota resets, or rebuild the connected Cloudflare Worker from the latest branch. Do not promote this branch to Production without separate approval.
+
 ## Final refinement — January 1, 2027: PWA rollout versioning and global auth lifecycle
 
 - The unified Drive route is now versioned in `public/sw.js` as cache version `statistics-lover-static-v18`. Its protected playback worker handshake is version 2. An old worker that acknowledges version 1 is rejected; `loadStudentDrivePlaybackRoute` requests an update and waits for a new controller before handing the route to a student. This avoids stale installed PWA workers missing the new `/resource/<uuid>` route.

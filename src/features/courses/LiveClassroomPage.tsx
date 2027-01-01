@@ -265,6 +265,19 @@ export function LiveClassroomPage() {
     try {
       const next = await getLiveClassroomState(lectureId, false)
       setClassState(next)
+      // The database-backed state is authoritative. The initial StartEgress
+      // response can still say "starting" after LiveKit has emitted
+      // egress_started, so allow this poll to advance the visible indicator.
+      if (next.recordingState) {
+        setRecordingStatus(next.recordingState)
+        if (next.recordingState === 'recording') {
+          setRecordingMessage('● Recording · private draft')
+        } else if (next.recordingState === 'processing') {
+          setRecordingMessage('Recording is finalizing…')
+        } else {
+          setRecordingMessage('Recording is starting…')
+        }
+      }
       setError(next.error ?? null)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not check the classroom schedule.')
@@ -296,12 +309,14 @@ export function LiveClassroomPage() {
 
   useEffect(() => {
     const initial = window.setTimeout(() => { void refreshState() }, 0)
-    const poll = window.setInterval(() => { void refreshState() }, 15_000)
+    // During a live call, check recording state frequently so the indicator
+    // changes shortly after LiveKit confirms EGRESS_ACTIVE.
+    const poll = window.setInterval(() => { void refreshState() }, room ? 3_000 : 15_000)
     return () => {
       window.clearTimeout(initial)
       window.clearInterval(poll)
     }
-  }, [refreshState])
+  }, [refreshState, room])
 
   useEffect(() => {
     if (!classState?.endsAt || !roomRef.current) return

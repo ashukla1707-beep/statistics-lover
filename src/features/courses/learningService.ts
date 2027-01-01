@@ -288,15 +288,18 @@ export async function syncStudentDrivePlaybackSession(
   })
 }
 
-export async function loadStudentDriveRecordingPlayback(lectureId: string): Promise<string> {
+async function loadStudentDrivePlaybackRoute(
+  resourceType: 'lecture' | 'resource',
+  resourceId: string,
+): Promise<string> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
-    throw new Error('Secure video playback is not supported by this browser.')
+    throw new Error('Secure Google Drive playback is not supported by this browser.')
   }
-  if (!/^[0-9a-f-]{36}$/i.test(lectureId)) throw new Error('A valid lecture ID is required.')
+  if (!/^[0-9a-f-]{36}$/i.test(resourceId)) throw new Error('A valid resource ID is required.')
 
   const client = requireSupabase()
   const { data, error } = await client.auth.getSession()
-  if (error || !data.session?.access_token) throw new Error('Sign in again to watch this recording.')
+  if (error || !data.session?.access_token) throw new Error('Sign in again to open this Drive file.')
 
   const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
   await navigator.serviceWorker.ready
@@ -305,7 +308,7 @@ export async function loadStudentDriveRecordingPlayback(lectureId: string): Prom
     await new Promise<void>((resolve, reject) => {
       const timeout = window.setTimeout(() => {
         navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
-        reject(new Error('The secure video player is updating. Refresh the page and try again.'))
+        reject(new Error('The secure Drive player is updating. Refresh the page and try again.'))
       }, 10_000)
       const onControllerChange = () => {
         window.clearTimeout(timeout)
@@ -333,9 +336,10 @@ export async function loadStudentDriveRecordingPlayback(lectureId: string): Prom
     await navigator.serviceWorker.ready
     if (!navigator.serviceWorker.controller) await waitForControllerChange()
     worker = navigator.serviceWorker.controller
-    if (!worker) throw new Error('The secure video player could not take control of this page. Refresh and try again.')
+    if (!worker) throw new Error('The secure Drive player could not take control of this page. Refresh and try again.')
     await postDrivePlaybackSession(worker, { type: 'PING_DRIVE_SESSION_WORKER' })
   }
+
   await postDrivePlaybackSession(worker, {
     type: 'SET_DRIVE_SESSION',
     accessToken: data.session.access_token,
@@ -344,7 +348,18 @@ export async function loadStudentDriveRecordingPlayback(lectureId: string): Prom
     expiresAt: data.session.expires_at,
   })
 
-  return new URL('/__sl-drive-playback/' + encodeURIComponent(lectureId), window.location.origin).toString()
+  return new URL(
+    '/__sl-drive-playback/' + resourceType + '/' + encodeURIComponent(resourceId),
+    window.location.origin,
+  ).toString()
+}
+
+export async function loadStudentDriveRecordingPlayback(lectureId: string): Promise<string> {
+  return loadStudentDrivePlaybackRoute('lecture', lectureId)
+}
+
+export async function loadStudentDriveResourcePlayback(resourceId: string): Promise<string> {
+  return loadStudentDrivePlaybackRoute('resource', resourceId)
 }
 
 export async function loadStudentLectureVideoPlayback(batchId: string, lectureId: string): Promise<string | null> {
@@ -372,7 +387,7 @@ export async function loadBatchLearningResources(batchId: string): Promise<Stude
 
   if (error) throw error
 
-  return ((data ?? []) as LearningResourceRow[]).map((row) => ({
+  return Promise.all(((data ?? []) as LearningResourceRow[]).map(async (row) => ({
     id: row.resource_id,
     scope: row.resource_scope,
     subjectId: row.subject_id,
@@ -382,11 +397,13 @@ export async function loadBatchLearningResources(batchId: string): Promise<Stude
     title: row.title,
     description: row.description,
     provider: row.provider,
-    actionUrl: row.action_url,
+    actionUrl: row.provider === 'google_drive'
+      ? await loadStudentDriveResourcePlayback(row.resource_id)
+      : row.action_url,
     actionLabel: row.action_label,
     fileName: row.file_name,
     mimeType: row.mime_type,
     sizeBytes: row.size_bytes,
     position: row.resource_position,
-  }))
+  })))
 }

@@ -15,6 +15,11 @@ select set_config(
      join public.user_roles r on r.user_id=p.id and r.role='student'::public.app_role
     where p.account_status='active'::public.account_status
       and p.id<>current_setting('commerce_security.owner')::uuid
+      and not exists (
+        select 1 from public.user_roles elevated
+         where elevated.user_id=p.id
+           and elevated.role in ('admin'::public.app_role,'owner'::public.app_role)
+      )
     order by p.created_at
     limit 1),
   true
@@ -385,6 +390,27 @@ begin
   if not exists(select 1 from public.enrollments where student_id=current_setting('commerce_security.owner')::uuid and batch_id=current_setting('commerce_security.gateway_batch')::uuid and status='active') then
     raise exception 'delayed Razorpay capture did not provision enrollment';
   end if;
+  -- Exact replay of the same provider event is idempotent.
+  perform public.record_verified_commerce_payment(
+    v_order,
+    'razorpay'::public.commerce_payment_provider,
+    'payment:pay-commerce-security-1:captured',
+    'pay-commerce-security-1',
+    40000,
+    'INR',
+    jsonb_build_object(
+      'source','commerce_security_acceptance',
+      'razorpay_order_id','order_commerce_security_acceptance',
+      'razorpay_payment_id','pay-commerce-security-1',
+      'captured',true,
+      'status','captured'
+    )
+  );
+  if (select count(*) from public.commerce_payments
+       where order_id=v_order
+         and provider_event_id='payment:pay-commerce-security-1:captured')<>1 then
+    raise exception 'same Razorpay event replay created a duplicate payment record';
+  end if;
 end $commerce_test$;
 reset role;
 
@@ -531,6 +557,80 @@ begin
     raise exception 'Admin role changed Commerce rollout settings through direct table access';
   end if;
 end $commerce_test$;
+
+-- Remove the temporary elevated role and prove the same boundaries for a
+-- pure Student account, including isolation from another student's records.
+delete from public.user_roles
+ where user_id=current_setting('commerce_security.admin')::uuid
+   and role='admin'::public.app_role;
+
+select set_config(
+  'request.jwt.claims',
+  json_build_object('sub',current_setting('commerce_security.admin'),'role','authenticated')::text,
+  true
+);
+set local role authenticated;
+
+do $commerce_test$
+declare
+  v_blocked boolean;
+begin
+  v_blocked:=false;
+  begin
+    perform public.mark_commerce_order_paid(
+      current_setting('commerce_security.manual_order')::uuid,
+      'UTR-STUDENT-ATTEMPT',
+      40000,
+      'upi',
+      true
+    );
+  exception when others then v_blocked:=true; end;
+  if not v_blocked then raise exception 'Student role manually verified a payment'; end if;
+
+  if exists(
+    select 1 from public.commerce_orders
+     where id=current_setting('commerce_security.manual_order')::uuid
+  ) then raise exception 'Student can read another user''s commerce order'; end if;
+
+  if exists(
+    select 1 from public.commerce_receipts
+     where order_id=current_setting('commerce_security.manual_order')::uuid
+  ) then raise exception 'Student can read another user''s commerce receipt'; end if;
+
+  v_blocked:=false;
+  begin
+    insert into public.enrollments(student_id,batch_id,status,source,granted_by)
+    values(
+      auth.uid(),
+      current_setting('commerce_security.policy_batch')::uuid,
+      'active'::public.enrollment_status,
+      'manual',
+      auth.uid()
+    );
+  exception when others then v_blocked:=true; end;
+  if not v_blocked then raise exception 'Student manually granted its own enrollment'; end if;
+
+  update public.enrollments
+     set status='cancelled'::public.enrollment_status
+   where student_id=current_setting('commerce_security.owner')::uuid
+     and batch_id=current_setting('commerce_security.manual_batch')::uuid;
+  if not exists(
+    select 1 from public.enrollments
+     where student_id=current_setting('commerce_security.owner')::uuid
+       and batch_id=current_setting('commerce_security.manual_batch')::uuid
+       and status='active'::public.enrollment_status
+  ) then raise exception 'Student changed another user''s enrollment'; end if;
+
+  delete from public.enrollments
+   where student_id=current_setting('commerce_security.owner')::uuid
+     and batch_id=current_setting('commerce_security.manual_batch')::uuid;
+  if not exists(
+    select 1 from public.enrollments
+     where student_id=current_setting('commerce_security.owner')::uuid
+       and batch_id=current_setting('commerce_security.manual_batch')::uuid
+  ) then raise exception 'Student deleted another user''s enrollment'; end if;
+end $commerce_test$;
+reset role;
 
 rollback;
 

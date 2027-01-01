@@ -78,7 +78,6 @@ export function LearningPage() {
         state: {
           returnTo: location.pathname + location.search,
           enterNativeFullscreen: true,
-          watchProvider,
         },
       })
     })
@@ -100,7 +99,11 @@ export function LearningPage() {
     event.preventDefault()
     flushSync(() => {
       navigate(`/learn/${batchId}/lecture/${lectureId}`, {
-        state: { returnTo: location.pathname + location.search },
+        state: {
+          returnTo: location.pathname + location.search,
+          enterNativeFullscreen: true,
+          watchProvider,
+        },
       })
     })
   }

@@ -192,8 +192,13 @@ function driveFilenameFromDisposition(value: string | null): string | null {
 }
 
 function safeDriveFilename(value: string | null, mimeType: string): string {
-  const cleaned = (value ?? 'statistics-lover-resource')
-    .replace(/[\\/:*?"<>|\r\n\u0000-\u001f]/g, '_')
+  const cleaned = Array.from(value ?? 'statistics-lover-resource')
+    .filter((character) => {
+      const code = character.charCodeAt(0)
+      return code >= 32 && code !== 127
+    })
+    .join('')
+    .replace(/[\\/:*?"<>|]/g, '_')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 160) || 'statistics-lover-resource'

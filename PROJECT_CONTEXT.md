@@ -1,3 +1,12 @@
+## Final refinement — January 1, 2027: PWA rollout versioning and global auth lifecycle
+
+- The unified Drive route is now versioned in `public/sw.js` as cache version `statistics-lover-static-v18`. Its protected playback worker handshake is version 2. An old worker that acknowledges version 1 is rejected; `loadStudentDrivePlaybackRoute` requests an update and waits for a new controller before handing the route to a student. This avoids stale installed PWA workers missing the new `/resource/<uuid>` route.
+- Protected Drive session synchronization is now centralized in `src/features/auth/AuthProvider.tsx`, which updates the worker on Supabase token refresh and clears it on sign-out, regardless of which app page is currently mounted. Duplicate page-level auth listeners were removed from `LearningPage.tsx` and `LecturePlayerPage.tsx`.
+- Latest app commit: `2c321f54dbd04269b3af9332edf767c62264307b`.
+- Final Quality run #1312 (run ID `53135186519`) PASSED migration version check, TypeScript, 33 unit tests, ESLint and production build.
+- Development database migration `20270101114842_mask_drive_learning_resource_urls` remains applied. Development Edge Function `lecture-recording-playback` v6 remains ACTIVE. No backend function code changed after v6 deployment.
+- Latest frontend code is still on the feature branch / PR #99 (draft, unmerged). A fresh Preview/Cloudflare build is required for browser acceptance; Production remains untouched.
+
 ## Latest handoff update — January 1, 2027: apply protected Drive delivery to every structured student Drive source
 
 ### Coverage inventory

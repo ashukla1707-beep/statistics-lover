@@ -44,6 +44,7 @@ export interface StudentLearningResource {
   fileName: string | null
   mimeType: string | null
   sizeBytes: number | null
+  downloadable: boolean
   position: number
 }
 
@@ -441,11 +442,19 @@ export async function loadStudentLectureVideoPlayback(batchId: string, lectureId
 }
 
 export async function loadBatchLearningResources(batchId: string): Promise<StudentLearningResource[]> {
-  const { data, error } = await requireSupabase().rpc('get_batch_learning_resources', {
-    target_batch: batchId,
-  })
+  const client = requireSupabase()
+  const [{ data, error }, { data: permissionRows, error: permissionError }] = await Promise.all([
+    client.rpc('get_batch_learning_resources', { target_batch: batchId }),
+    client.rpc('get_batch_learning_resource_download_flags', { target_batch: batchId }),
+  ])
 
   if (error) throw error
+  if (permissionError) throw permissionError
+
+  const downloadableByResource = new Map(
+    ((permissionRows ?? []) as Array<{ resource_id: string; downloadable: boolean }>)
+      .map((row) => [row.resource_id, row.downloadable === true]),
+  )
 
   return Promise.all(((data ?? []) as LearningResourceRow[]).map(async (row) => ({
     id: row.resource_id,
@@ -464,6 +473,7 @@ export async function loadBatchLearningResources(batchId: string): Promise<Stude
     fileName: row.file_name,
     mimeType: row.mime_type,
     sizeBytes: row.size_bytes,
+    downloadable: downloadableByResource.get(row.resource_id) === true,
     position: row.resource_position,
   })))
 }

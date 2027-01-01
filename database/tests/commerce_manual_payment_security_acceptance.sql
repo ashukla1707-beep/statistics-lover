@@ -282,7 +282,7 @@ end $commerce_test$;
 -- Create an Owner-managed coupon that Admin update/delete checks can target.
 select set_config(
   'commerce_security.policy_coupon_code',
-  'SECURITY-OWNER-'||substr(gen_random_uuid()::text,1,8),
+  upper('SECURITY-OWNER-'||substr(gen_random_uuid()::text,1,8)),
   true
 );
 insert into public.commerce_coupons(code,discount_type,discount_value,per_user_limit)

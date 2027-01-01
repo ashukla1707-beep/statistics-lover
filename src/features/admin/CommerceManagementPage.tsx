@@ -92,7 +92,7 @@ export function CommerceManagementPage(){
   }
 
   function startManualPayment(order:ManagedOrder){
-    const expired=new Date(order.expiresAt).getTime()<=Date.now()
+    const expired=now===0||new Date(order.expiresAt).getTime()<=now
     if(!canManageCommerce||order.status!=='pending'||order.provider!=='manual'||order.providerOrderReference||expired||order.totalMinor<=0)return
     setManualPaymentForm({orderId:order.id,orderNumber:order.orderNumber,paymentReference:'',amount:(order.totalMinor/100).toFixed(2),method:'upi',confirmedReceived:false})
     setError(null);setNotice(null)

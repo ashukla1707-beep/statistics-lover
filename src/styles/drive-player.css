@@ -5,3 +5,78 @@
 .lecture-player-media video:focus-visible{outline:2px solid #ff8bb5;outline-offset:-2px}
 
 
+
+
+/* Protected lecture video fullscreen launch surface. The route mounts its
+   video node immediately, but hides the page chrome until the browser either
+   confirms native fullscreen or rejects the request. */
+.lecture-player-page.is-launching-native-fullscreen{
+  position:fixed!important;
+  inset:0!important;
+  z-index:2147483000!important;
+  display:block!important;
+  width:100vw!important;
+  width:100dvw!important;
+  height:100vh!important;
+  height:100dvh!important;
+  min-height:0!important;
+  margin:0!important;
+  padding:0!important;
+  overflow:hidden!important;
+  background:#020617!important;
+}
+.lecture-player-page.is-launching-native-fullscreen .lecture-player-shell{
+  display:block!important;
+  width:100%!important;
+  height:100%!important;
+  max-width:none!important;
+  min-height:0!important;
+  margin:0!important;
+  padding:0!important;
+}
+.lecture-player-page.is-launching-native-fullscreen .lecture-player-toolbar,
+.lecture-player-page.is-launching-native-fullscreen .lecture-player-heading,
+.lecture-player-page.is-launching-native-fullscreen .lecture-player-meta{
+  display:none!important;
+}
+.lecture-player-page.is-launching-native-fullscreen .lecture-player-stage{
+  position:absolute!important;
+  inset:0!important;
+  width:100%!important;
+  height:100%!important;
+  min-height:0!important;
+  max-height:none!important;
+  max-width:none!important;
+  aspect-ratio:auto!important;
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:#020617!important;
+  box-shadow:none!important;
+}
+.lecture-player-page.is-launching-native-fullscreen .lecture-player-media,
+.lecture-player-page.is-launching-native-fullscreen .lecture-player-media video{
+  position:absolute!important;
+  inset:0!important;
+  width:100%!important;
+  height:100%!important;
+  max-width:none!important;
+  max-height:none!important;
+  aspect-ratio:auto!important;
+  border:0!important;
+  border-radius:0!important;
+  background:#020617!important;
+  object-fit:contain!important;
+  transform:none!important;
+}
+.lecture-player-page.is-launching-native-fullscreen .lecture-player-loading{
+  position:absolute!important;
+  inset:0!important;
+  z-index:3!important;
+  display:grid!important;
+  place-content:center!important;
+  background:#020617!important;
+  color:#e5edf9!important;
+  text-align:center!important;
+}

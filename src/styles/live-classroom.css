@@ -474,3 +474,434 @@
     display:grid;
   }
 }
+
+
+/* Responsive saved-recording player: video-first controls, compact options and
+   fullscreen entered from the user's original Watch recording gesture. */
+.recording-player-page{
+  min-height:100svh;
+  padding-top:clamp(1rem,3vw,2.5rem);
+  padding-bottom:clamp(1.25rem,4vw,3rem);
+}
+.recording-player-shell{
+  display:flex;
+  flex-direction:column;
+  gap:clamp(.8rem,2vw,1.4rem);
+}
+.recording-player-page-header{
+  display:grid;
+  gap:clamp(.8rem,2vw,1.2rem);
+}
+.recording-player-page-header .live-classroom-heading{
+  margin:.35rem 0 .25rem;
+}
+.recording-player-card{
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  gap:0;
+  overflow:hidden;
+  padding:0;
+  border:1px solid rgba(159,177,211,.18);
+  border-radius:clamp(14px,2vw,22px);
+  background:#030812;
+  box-shadow:0 22px 60px rgba(2,8,23,.22);
+}
+.recording-player-stage{
+  position:relative;
+  flex:1 1 auto;
+  min-width:0;
+  min-height:clamp(220px,48vw,420px);
+  width:100%;
+  aspect-ratio:16/9;
+  overflow:hidden;
+  border:0;
+  border-radius:0;
+  background:#020617;
+  isolation:isolate;
+}
+.recording-player-stage .recording-player-video{
+  position:absolute;
+  inset:0;
+  z-index:0;
+  display:block;
+  width:100%;
+  height:100%;
+  max-height:none;
+  aspect-ratio:auto;
+  border:0;
+  border-radius:0;
+  background:#020617;
+  object-fit:contain;
+}
+.recording-player-loading{
+  z-index:2;
+  gap:.9rem;
+  align-content:center;
+  background:rgba(2,8,23,.82);
+  color:#dce7f8;
+  font-size:.9rem;
+}
+.recording-player-spinner{
+  width:34px;
+  height:34px;
+  border:3px solid rgba(255,255,255,.18);
+  border-top-color:#62d8c3;
+  border-radius:50%;
+  animation:recording-player-spin .8s linear infinite;
+}
+@keyframes recording-player-spin{to{transform:rotate(360deg)}}
+.recording-player-control-overlay{
+  position:absolute;
+  inset:auto 0 0;
+  z-index:4;
+  opacity:1;
+  transform:translateY(0);
+  transition:opacity .28s ease,transform .28s ease;
+  pointer-events:auto;
+}
+.recording-player-card.is-controls-hidden .recording-player-control-overlay{
+  opacity:0;
+  transform:translateY(8px);
+  pointer-events:none;
+}
+.recording-player-card.is-controls-hidden .recording-player-stage{
+  cursor:none;
+}
+.recording-player-control-scrim{
+  display:grid;
+  gap:.75rem;
+  padding:clamp(.75rem,2.2vw,1.35rem);
+  padding-top:clamp(2.5rem,6vw,4rem);
+  background:linear-gradient(180deg,transparent 0%,rgba(2,8,23,.64) 24%,rgba(2,8,23,.96) 100%);
+}
+.recording-player-topline{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:1rem;
+  color:#dce7f8;
+  font-size:.68rem;
+  font-weight:800;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+}
+.recording-player-live-label{
+  display:inline-flex;
+  align-items:center;
+  gap:.5rem;
+}
+.recording-player-live-label i{
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:#62d8c3;
+  box-shadow:0 0 0 4px rgba(98,216,195,.13);
+}
+.recording-player-top-hint{
+  color:rgba(220,231,248,.65);
+  font-size:.62rem;
+  font-weight:600;
+  letter-spacing:0;
+  text-transform:none;
+}
+.recording-player-timeline{
+  display:grid;
+  gap:.25rem;
+}
+.recording-player-timeline input{
+  width:100%;
+  height:20px;
+  margin:0;
+  accent-color:#62d8c3;
+  cursor:pointer;
+  touch-action:pan-x;
+}
+.recording-player-time{
+  display:flex;
+  justify-content:space-between;
+  color:#e4ecf9;
+  font-size:.72rem;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+}
+.recording-player-toolbar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:1rem;
+  min-width:0;
+}
+.recording-player-transport,
+.recording-player-options{
+  display:flex;
+  align-items:center;
+  gap:.5rem;
+  min-width:0;
+}
+.recording-player-controls button,
+.recording-player-controls select,
+.recording-player-transport button,
+.recording-player-options select{
+  min-height:40px;
+  padding:.5rem .8rem;
+  border:1px solid rgba(194,210,236,.22);
+  border-radius:11px;
+  background:rgba(17,31,52,.88);
+  color:#f4f7fd;
+  font:inherit;
+  font-size:.76rem;
+  font-weight:750;
+  cursor:pointer;
+}
+.recording-player-transport button{
+  min-width:48px;
+  background:rgba(28,43,65,.84);
+}
+.recording-player-transport .recording-player-play{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:.5rem;
+  min-width:96px;
+  border-color:rgba(98,216,195,.48);
+  background:linear-gradient(110deg,#247d78,#2774a3);
+  color:#fff;
+}
+.recording-player-options label{
+  display:flex;
+  align-items:center;
+  gap:.45rem;
+  color:rgba(231,239,251,.76);
+  font-size:.69rem;
+  font-weight:750;
+}
+.recording-player-options select{
+  min-width:78px;
+  max-width:150px;
+  background:#14233a;
+}
+.recording-player-options select:disabled{
+  opacity:1;
+  color:#dce7f8;
+  cursor:default;
+}
+.recording-player-controls button:disabled,
+.recording-player-transport button:disabled{
+  opacity:.45;
+  cursor:not-allowed;
+}
+.recording-player-keyboard-hint{
+  color:rgba(214,226,245,.58);
+  font-size:.64rem;
+  line-height:1.4;
+}
+.recording-player-status{
+  margin:0;
+  padding:.6rem 1rem;
+  color:#9eacc4;
+  font-size:.72rem;
+}
+.recording-player-status-error{
+  color:#ffb4b4;
+}
+.recording-player-autoplay{
+  z-index:5;
+}
+.recording-player-page.is-fullscreen{
+  display:flex;
+  width:100%;
+  height:100dvh;
+  min-height:100dvh;
+  max-height:100dvh;
+  overflow:hidden;
+  padding:0;
+  margin:0;
+  background:#020617;
+}
+.recording-player-page.is-fullscreen .live-classroom-ambient,
+.recording-player-page.is-fullscreen .recording-player-page-header{
+  display:none;
+}
+.recording-player-page.is-fullscreen .recording-player-shell{
+  width:100%;
+  height:100%;
+  max-width:none;
+  min-height:0;
+  gap:0;
+  padding:0;
+  margin:0;
+}
+.recording-player-page.is-fullscreen .recording-player-card{
+  flex:1 1 auto;
+  width:100%;
+  height:100%;
+  min-height:0;
+  border:0;
+  border-radius:0;
+  box-shadow:none;
+}
+.recording-player-page.is-fullscreen .recording-player-stage{
+  flex:1 1 auto;
+  width:100%;
+  height:100%;
+  min-height:0;
+  aspect-ratio:auto;
+  border:0;
+  border-radius:0;
+}
+.recording-player-page.is-fullscreen .recording-player-control-scrim{
+  padding:clamp(.8rem,2.3vh,1.5rem) clamp(1rem,4vw,3rem);
+  padding-top:clamp(3rem,10vh,7rem);
+}
+html:fullscreen,
+html:-webkit-full-screen{
+  width:100%;
+  height:100%;
+  overflow:hidden;
+  background:#020617;
+}
+html:fullscreen body,
+html:-webkit-full-screen body,
+html:fullscreen #root,
+html:-webkit-full-screen #root{
+  width:100%;
+  height:100%;
+  min-height:100%;
+  margin:0;
+  overflow:hidden;
+}
+@media(max-width:760px){
+  .recording-player-page:not(.is-fullscreen){
+    padding:0 0 max(1.25rem,env(safe-area-inset-bottom));
+  }
+  .recording-player-page:not(.is-fullscreen) .recording-player-shell{
+    width:100%;
+    padding:0 .7rem;
+    gap:.7rem;
+  }
+  .recording-player-page-header .live-classroom-heading{
+    padding:.8rem .9rem;
+    border-radius:15px;
+  }
+  .recording-player-page-header .live-classroom-heading h1{
+    font-size:clamp(1.7rem,7vw,2.3rem);
+  }
+  .recording-player-page-header .live-classroom-heading p{
+    font-size:.85rem;
+    line-height:1.45;
+  }
+  .recording-player-card{
+    border-radius:15px;
+  }
+  .recording-player-stage{
+    min-height:0;
+    aspect-ratio:16/9;
+  }
+  .recording-player-control-scrim{
+    gap:.5rem;
+    padding:.55rem .7rem .7rem;
+    padding-top:2.5rem;
+  }
+  .recording-player-topline{
+    font-size:.58rem;
+  }
+  .recording-player-top-hint{
+    font-size:.56rem;
+  }
+  .recording-player-timeline input{
+    height:18px;
+  }
+  .recording-player-time{
+    font-size:.64rem;
+  }
+  .recording-player-toolbar{
+    display:grid;
+    gap:.65rem;
+  }
+  .recording-player-transport{
+    display:grid;
+    grid-template-columns:48px minmax(90px,1fr) 48px 64px;
+    gap:.4rem;
+    width:100%;
+  }
+  .recording-player-transport button{
+    min-width:0;
+    min-height:39px;
+    padding:.4rem .35rem;
+    font-size:.72rem;
+  }
+  .recording-player-transport .recording-player-play{
+    min-width:0;
+  }
+  .recording-player-options{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:.6rem;
+    width:100%;
+  }
+  .recording-player-options label{
+    display:grid;
+    gap:.25rem;
+    min-width:0;
+    font-size:.61rem;
+  }
+  .recording-player-options select{
+    width:100%;
+    min-width:0;
+    max-width:none;
+    min-height:37px;
+    padding:.35rem .45rem;
+    font-size:.69rem;
+  }
+  .recording-player-keyboard-hint{
+    display:none;
+  }
+  .recording-player-page.is-fullscreen .recording-player-control-scrim{
+    padding:
+      clamp(1rem,3vh,1.5rem)
+      max(.85rem,env(safe-area-inset-right))
+      max(.75rem,env(safe-area-inset-bottom))
+      max(.85rem,env(safe-area-inset-left));
+    padding-top:clamp(3rem,9vh,5rem);
+  }
+  .recording-player-page.is-fullscreen .recording-player-toolbar{
+    display:flex;
+    align-items:center;
+    gap:.7rem;
+  }
+  .recording-player-page.is-fullscreen .recording-player-transport{
+    grid-template-columns:48px minmax(84px,1fr) 48px 60px;
+  }
+  .recording-player-page.is-fullscreen .recording-player-options{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+}
+@media(min-width:761px){
+  .recording-player-page .recording-player-shell{
+    max-width:1160px;
+  }
+  .recording-player-page .recording-player-card{
+    width:100%;
+  }
+  .recording-player-page .recording-player-stage{
+    min-height:clamp(420px,58vw,720px);
+    max-height:calc(100vh - 230px);
+  }
+  .recording-player-page.is-fullscreen .recording-player-stage{
+    max-height:none;
+  }
+  .recording-player-page.is-fullscreen .recording-player-toolbar{
+    max-width:1100px;
+    margin:0 auto;
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  .recording-player-control-overlay,
+  .recording-player-spinner{
+    animation:none;
+    transition:none;
+  }
+}

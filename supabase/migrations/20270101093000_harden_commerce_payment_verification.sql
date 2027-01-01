@@ -224,10 +224,7 @@ begin
     now(),
     access_end,
     auth.uid(),
-    case
-      when target_amount = 0 then 'free_enrollment'
-      else 'payment:' || target_provider::text
-    end
+    'payment:' || target_provider::text
   )
   on conflict (student_id, batch_id) do update
     set status = 'active'::public.enrollment_status,

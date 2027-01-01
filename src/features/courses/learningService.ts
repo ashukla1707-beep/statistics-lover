@@ -243,16 +243,88 @@ export async function loadBatchLiveClassroomAccess(batchId: string): Promise<Stu
   }))
 }
 
-export async function loadStudentDriveRecordingPlayback(lectureId: string): Promise<string> {
-  const { data, error } = await requireSupabase().functions.invoke('lecture-recording-playback', {
-    body: { action: 'issueDrivePlayback', lectureId },
+type DrivePlaybackSessionMessage = {
+  type: 'SET_DRIVE_SESSION' | 'CLEAR_DRIVE_SESSION'
+  accessToken?: string
+  publishableKey?: string
+  supabaseUrl?: string
+  expiresAt?: number
+}
+
+function postDrivePlaybackSession(worker: ServiceWorker, message: DrivePlaybackSessionMessage): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const channel = new MessageChannel()
+    const timeout = window.setTimeout(() => {
+      channel.port1.close()
+      reject(new Error('Secure recording session setup timed out.'))
+    }, 5000)
+    channel.port1.onmessage = (event: MessageEvent<{ ok?: boolean; error?: string }>) => {
+      window.clearTimeout(timeout)
+      channel.port1.close()
+      if (event.data?.ok) resolve()
+      else reject(new Error(event.data?.error || 'Secure recording session could not be stored.'))
+    }
+    worker.postMessage(message, [channel.port2])
   })
-  if (error) throw new Error(error.message || 'Secure Google Drive playback could not be initialized.')
-  const payload = data as { format?: string; playbackUrl?: string } | null
-  if (payload?.format !== 'drive-proxy' || !payload.playbackUrl) {
-    throw new Error('The secure recording player did not return a playback session.')
+}
+
+export async function syncStudentDrivePlaybackSession(
+  accessToken: string | null,
+  expiresAt?: number,
+): Promise<void> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
+  const worker = navigator.serviceWorker.controller
+  if (!worker) return
+  if (!accessToken) {
+    await postDrivePlaybackSession(worker, { type: 'CLEAR_DRIVE_SESSION' })
+    return
   }
-  return payload.playbackUrl
+  await postDrivePlaybackSession(worker, {
+    type: 'SET_DRIVE_SESSION',
+    accessToken,
+    publishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim(),
+    supabaseUrl: import.meta.env.VITE_SUPABASE_URL?.trim(),
+    expiresAt,
+  })
+}
+
+export async function loadStudentDriveRecordingPlayback(lectureId: string): Promise<string> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    throw new Error('Secure video playback is not supported by this browser.')
+  }
+  if (!/^[0-9a-f-]{36}$/i.test(lectureId)) throw new Error('A valid lecture ID is required.')
+
+  const client = requireSupabase()
+  const { data, error } = await client.auth.getSession()
+  if (error || !data.session?.access_token) throw new Error('Sign in again to watch this recording.')
+
+  const registration = await navigator.serviceWorker.register('/drive-stream-sw.js', { scope: '/' })
+  await navigator.serviceWorker.ready
+  if (!navigator.serviceWorker.controller) {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(() => {
+        navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
+        reject(new Error('The secure video player is starting. Refresh the page and try again.'))
+      }, 6000)
+      const onControllerChange = () => {
+        window.clearTimeout(timeout)
+        resolve()
+      }
+      navigator.serviceWorker.addEventListener('controllerchange', onControllerChange, { once: true })
+    })
+  }
+
+  const worker = navigator.serviceWorker.controller ?? registration.active
+  if (!worker) throw new Error('The secure video player could not be activated.')
+  await postDrivePlaybackSession(worker, {
+    type: 'SET_DRIVE_SESSION',
+    accessToken: data.session.access_token,
+    publishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim(),
+    supabaseUrl: import.meta.env.VITE_SUPABASE_URL?.trim(),
+    expiresAt: data.session.expires_at,
+  })
+
+  return new URL('/__sl-drive-playback/' + encodeURIComponent(lectureId), window.location.origin).toString()
 }
 
 export async function loadStudentLectureVideoPlayback(batchId: string, lectureId: string): Promise<string | null> {

@@ -1,3 +1,52 @@
+## Latest handoff update — January 1, 2027: hide Google Drive URLs from students and proxy protected playback
+
+### Security issue and scope
+- User noticed that the student's Google Drive recording URL was returned in the frontend and visible in browser developer tools. The old student RPC `get_batch_delivery_actions` returned `lecture_delivery_sources.provider_reference` as `action_url`; the student player embedded `drive.google.com/file/d/.../preview`.
+- The intent of this fix is to keep the Drive URL and Google file ID server-side, and enforce Statistics Lover authentication/enrollment/release checks for every video request, including seek/Range requests.
+- Important limit: Development currently has no Google Drive OAuth/service-account credentials configured (Vault lists only `livekit_recording_reconciler_token`). Existing Drive file shares appear to be link-accessible. The new proxy hides the original URL in the Statistics Lover frontend and gates Statistics Lover playback, but cannot make the Google Drive object itself private while it remains shared as “Anyone with the link”. Someone who already knows or independently obtains the old Google URL can still access it directly at Google. To achieve source-level privacy, configure Google Drive OAuth/service-account credentials server-side, grant that identity access to the file, and change the Drive file to Restricted. Do not claim that this Google-side restriction has been completed.
+
+### Database protection — Development
+- Applied Development migration version `20270101111646`, `mask_drive_links_from_student_delivery_rpc`, to project `wjsudutyvsssfhrdqvbr`. Matching committed migration: `supabase/migrations/20270101111646_mask_drive_links_from_student_delivery_rpc.sql`.
+- Replaced `private.get_batch_delivery_actions` so Google Drive actions return an empty `action_url`; non-Drive providers keep their existing URL behavior. The source `provider_reference` stays server-side.
+- Replaced public SECURITY INVOKER wrapper `public.get_batch_delivery_actions` to delegate to the private function.
+- Verified database function definition masks Drive URLs.
+- Verified `public.lecture_delivery_sources` has RLS enabled. SELECT policies are `lecture_delivery_sources_read_staff` (content_manager/admin/owner) and `lecture_delivery_sources_read_teacher` (assigned-teacher lecture access); no student SELECT policy exists. The Data API SELECT grant to authenticated remains constrained by those RLS policies.
+
+### Same-origin student playback architecture
+- Student-facing `LecturePlayerPage` no longer builds or embeds a Google Drive URL. It recognizes the masked Google Drive action from the delivery RPC, initializes the authenticated player route, and renders an HTML5 `<video>` element using a same-origin URL of the form `/__sl-drive-playback/<lecture-uuid>`. The URL contains only the lecture ID, not the Google Drive URL/file ID or a bearer playback ticket.
+- Integrated the route into the existing app-wide PWA service worker `public/sw.js` (cache version now `statistics-lover-static-v17`). A redundant second `public/drive-stream-sw.js` worker was deleted to avoid conflicting root scopes.
+- The existing PWA worker stores the signed-in session (access token, publishable key, Supabase URL, expiry) in same-origin IndexedDB. It intercepts only the exact same-origin protected playback path, attaches the current Supabase JWT and publishable key, forwards `Range` / `If-Range`, and fetches the Edge Function using `cache: no-store`. It does not expose any Google Drive URL or file ID to the browser. It supports `SET_DRIVE_SESSION`, `CLEAR_DRIVE_SESSION`, and a version handshake `PING_DRIVE_SESSION_WORKER`.
+- `learningService.ts` registers/updates the existing `/sw.js`, verifies that the page is controlled by the current version, sets the session before video playback, and returns the same-origin lecture route. It waits for the controller-change event when the old PWA worker is still active.
+- `LecturePlayerPage.tsx` synchronizes the worker session on Supabase Auth state changes and clears it on sign-out. Auth sync failures during worker upgrades are caught; the video initializer performs the strict version handshake and setup before returning a player URL.
+- Existing Drive source continues to be configured by staff in `lecture_delivery_sources`; staff UI still has the link for editing. RLS prevents ordinary students from querying the underlying source table directly.
+
+### Authenticated server-side proxy — Development
+- Updated `supabase/functions/lecture-recording-playback/index.ts` and deployed Development function `lecture-recording-playback` v5 ACTIVE (`verify_jwt=false` because the handler manually validates a Supabase user JWT through `/auth/v1/user` for every GET/HEAD request).
+- The Drive proxy route accepts only `driveLectureId` (lecture UUID) plus a valid signed-in Supabase JWT. It loads the current Google Drive source on the server, extracts the file ID server-side, and checks:
+  - source is a saved Google Drive `watch` action and within its availability window;
+  - lecture is published, Recorded/Hybrid, and past its release time;
+  - module and subject are published; batch is not archived;
+  - the authenticated user has an active/completed enrollment in the batch and their enrollment access window is currently valid.
+- These checks run on every request, including every HTTP Range/seek request. The function forwards Range and If-Range headers to Google Drive and passes 200/206/416 plus Content-Length, Content-Range, ETag, Last-Modified and Accept-Ranges through to the HTML5 video player. Upstream response streaming is returned without downloading the entire MP4 into Edge memory. Response is `private, no-store`; the endpoint does not return a signed Google URL or a bearer ticket.
+- Existing private R2 MP4 and HLS playlist playback behavior remains in the same function; Drive playback uses its separate `driveLectureId` route.
+- Deployed code was fetched from the active function after rollout and verified: v5 ACTIVE; no `driveTicket` path; requires `authenticate(req,...)`; Drive route present; Range forwarding code present. A direct unauthenticated HTTP request could not be exercised with the available web/runtime tools, so do not claim a full negative HTTP test; code path and active deployed source were verified.
+
+### Quality and branch
+- GitHub Quality run #1294 (run ID `53132185963`) PASSED all steps: Supabase migration version validation, TypeScript, 33 unit tests, ESLint and production build.
+- One intermediate Quality run #1293 flagged only `let registration` as prefer-const; corrected to `const`, then full Quality #1294 passed.
+- Latest app branch commit: `96157e456ce6d45d29fccb6cbd0aa79058efea7b`. PR #99 remains OPEN / DRAFT / UNMERGED.
+- No Production DB/function/config changes were made.
+- The latest frontend changes still require a fresh current Preview/Cloudflare rebuild before end-to-end student playback testing. Vercel Preview has repeatedly been blocked by its daily deployment quota; do not share an older Preview as if it contains this code. Cloudflare frontend rebuild is not verified here.
+
+### Acceptance test when the latest frontend is deployed
+1. As a student, open a Recorded lecture with saved Drive link. Player should load through `/__sl-drive-playback/<lecture-id>`, with no Google domain or Drive file ID in the frontend request URL.
+2. In DevTools Network, confirm only same-origin `/__sl-drive-playback/<lecture-id>` and Supabase `lecture-recording-playback?driveLectureId=<lecture-id>` are visible. Do not expect a Drive file ID or Google source URL.
+3. Confirm initial playback, seek forward/backward (Range/206), speed and fullscreen.
+4. Sign out or use a different non-enrolled account and retry the same player route; it must return unauthorized/forbidden and not stream video.
+5. Revoke enrollment or expire access, then retry Range request; backend should deny it.
+6. Confirm the Google Drive file is still link-accessible at Google until OAuth is configured and Drive sharing is changed to Restricted. The player proxy does not itself revoke the original public Drive URL.
+7. Test a large Drive video that may trigger Google's confirmation/download page; if proxy returns “Google Drive returned a confirmation page,” add Drive OAuth/Google Drive API file download rather than exposing/falling back to the iframe.
+
 ## Latest handoff update — January 1, 2027: Recording player controls and Drive embed refinements
 
 ### User-reported issues and implemented fixes

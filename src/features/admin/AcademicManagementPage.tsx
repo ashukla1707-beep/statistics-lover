@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { AdminDialog } from '../../components/ui/AdminDialog'
+import { AdminSubnav } from './AdminSubnav'
 import { useAuth } from '../auth'
 import {
   createManagedBatch,
@@ -413,6 +414,7 @@ export function AcademicManagementPage() {
   return (
     <section className="admin-page">
       <div className="container admin-shell">
+        <AdminSubnav active="academics" />
         <header className="admin-page-heading">
           <div>
             <span className="eyebrow">Owner & staff workspace</span>

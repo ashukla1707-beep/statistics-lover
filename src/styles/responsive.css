@@ -520,7 +520,7 @@ html{color-scheme:light}
 :root{--collection-scroll-thumb:rgba(16,38,75,.24);--collection-scroll-track:transparent}
 .app-shell :where(.admin-course-list,.admin-batch-list,.question-bank-list,.test-admin-list,.test-roster-select,.resource-admin-list,.assignment-admin-list,.submission-list,.student-directory-list,.student-enrollment-list,.staff-list,.assignment-list,.teacher-assignment-list,.student-test-list,.student-assignment-list,.commerce-list,.commerce-order-list,.commerce-student-order-list,.student-dashboard-list,.student-attendance-list,.admin-overview-list,.attendance-roster,.analytics-question-table,.analytics-attempt-list,.analytics-distribution-list,.analytics-detail-category-list,.analytics-detail-attempt-list,.audit-list,.announcement-admin-list,.notification-list,.learning-subject-list,.learning-module-list,.learning-lecture-list,.learning-resource-list,.test-section-editor-list,.test-selected-questions,.test-question-bank,.assessment-review-list,.student-subject-performance,.student-course-card-grid,.student-recent-tests){
  min-height:0;max-height:var(--collection-max-height,300px);overflow-x:hidden;overflow-y:auto;
- overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;
+ overscroll-behavior-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin;
  scrollbar-color:var(--collection-scroll-thumb) var(--collection-scroll-track);touch-action:pan-y;
 }
 .app-shell :where(.admin-course-list,.admin-batch-list,.test-admin-list,.resource-admin-list,.assignment-admin-list,.student-directory-list,.staff-list,.assignment-list,.commerce-list,.commerce-order-list,.student-dashboard-list,.student-attendance-list,.admin-overview-list,.attendance-roster,.analytics-attempt-list,.analytics-distribution-list,.audit-list){--collection-max-height:252px}
@@ -529,9 +529,9 @@ html{color-scheme:light}
 .app-shell :where(.teacher-assignment-list,.student-test-list,.student-assignment-list,.learning-subject-list,.assessment-review-list){--collection-max-height:720px}
 .app-shell :where(.test-section-editor-list,.student-course-card-grid){--collection-max-height:680px}
 .app-shell :where(.learning-module-list,.learning-lecture-list){--collection-max-height:252px}
-.app-shell .test-schedule-list{max-height:330px;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:var(--collection-scroll-thumb) var(--collection-scroll-track)}
+.app-shell .test-schedule-list{max-height:330px;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:var(--collection-scroll-thumb) var(--collection-scroll-track)}
 .app-shell .test-schedule-list>.admin-panel-heading{position:sticky;z-index:2;top:0;background:var(--paper)}
-.app-shell .analytics-question-table{max-height:330px;overflow-x:auto;overflow-y:auto;overscroll-behavior:contain}
+.app-shell .analytics-question-table{max-height:330px;overflow-x:auto;overflow-y:auto;overscroll-behavior:auto}
 .app-shell .analytics-question-table .analytics-table-head{position:sticky;z-index:2;top:0;background:var(--pink-50)}
 .app-shell .student-directory-row{min-height:74px}
 .app-shell .admin-course-row{min-height:76px}

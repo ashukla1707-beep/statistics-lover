@@ -4445,3 +4445,24 @@ The owner-approved next task from the earlier release milestone remains the high
 1. Correct the separate AdminDialog.tsx ref-during-render lint error in a focused change; rerun Quality and confirm typecheck, tests, lint and build all pass.
 2. After Vercel's daily deployment quota permits a new Preview, verify page scrolling with pointer/wheel and touchpad gestures over both ordinary page areas and nested lists, including reaching each list's top and bottom edges.
 3. Keep Production/main untouched unless the owner separately approves a release.
+
+
+---
+
+## PR #99 conflict resolution and merge — January 1, 2027
+
+- Owner asked to resolve the divergence/conflicts preventing PR #99 from merging into `develop`.
+- PR #99's feature branch was `feature/integrated-live-classroom-attendance`; before synchronization its head was `7d4ff7cc49e0a9a6cd4e099272ef261e45844869`.
+- The common ancestor was `6eed36b2f4f7be96adb94fc4c716a78a74fd72ff`; `develop` had advanced to `0bb4d856e52ccd539138c86ff530069dfcae5989`.
+- Only four paths had changed on both sides: `PROJECT_CONTEXT.md`, `src/App.tsx`, `src/features/admin/ContentManagementPage.tsx`, and `src/features/admin/ResourceManagementPage.tsx`.
+- Resolved the source-file changes using a three-way comparison against the common ancestor:
+  - `App.tsx` preserves the newer develop route/application changes and the integrated classroom + protected resource viewer routes.
+  - `ContentManagementPage.tsx` preserves the develop AdminDialog/editor changes and the feature's new-lecture Hybrid / 60-minute defaults.
+  - `ResourceManagementPage.tsx` preserves the develop AdminDialog/editor changes and the feature's opt-in Google Drive download checkbox.
+  - `PROJECT_CONTEXT.md` preserves feature handoff notes and develop-side scroll/admin handoff updates.
+- Synchronized feature branch commit: `ceaede0b55852976937b40ba4eda52e807fda434`. GitHub recalculated PR #99 as mergeable.
+- Pre-merge Quality #1456 (run ID `53181842886`) PASSED migration-version validation, TypeScript, 33 tests, ESLint and production build.
+- PR #99 was merged to `develop` on January 1, 2027. PR URL: https://github.com/ashukla1707-beep/statistics-lover/pull/99
+- Verified merge commit and `develop` HEAD: `6da416eaacc5c88b8a7121e5f442f04db50d8c53`.
+- Post-merge Quality #1458 (run ID `53182149825`) PASSED migration-version validation, TypeScript, 33 tests, ESLint and production build.
+- Production branch, Production Supabase, and Production hosting were not changed by this merge. Development Edge Functions/migration deployments already recorded above remain Development-only.

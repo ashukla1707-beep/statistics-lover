@@ -1,3 +1,21 @@
+## Latest handoff update — January 1, 2027: improve initial screen-share recording clarity
+
+- User reported in Ad test 4 that the shared-screen portion was blurry through roughly 3:15 of the MP4, then became clear. This suggests the incoming/forwarded screen-share quality may have started on a lower layer or low effective resolution and later adapted upward. Existing Ad test 4 logs do not retain receiver-side frame dimensions at that timestamp, so the exact cause is not proven.
+- Updated teacher publisher settings in `src/features/courses/LiveClassroomPage.tsx`:
+  - Primary screen-share encoding now uses LiveKit `ScreenSharePresets.h1080fps30.encoding` (1080p/30 profile, 5 Mbps).
+  - Adds one explicit 720p/15 fallback simulcast layer (`ScreenSharePresets.h720fps15`) rather than relying on unspecified default screen-share layers.
+  - Sets `degradationPreference: 'maintain-resolution'` for screen-share publishing so text/detail resolution is favored over frame rate when bandwidth is constrained.
+  - Keeps the 1920x1080 / 30 FPS capture request and `contentHint: 'detail'`. Existing local sender diagnostics continue to log outbound dimensions, FPS, bytes, packet loss and quality limitation reason.
+- Updated `src/features/courses/RecordingTemplatePage.tsx`:
+  - Recording room remains `adaptiveStream: false` (the recording compositor is full-frame, not a thumbnail).
+  - Before subscribing to teacher screen-share publications, explicitly requests `VideoQuality.HIGH` and 30 FPS. Reasserts this on TrackSubscribed.
+  - Added `RECORDING_TEMPLATE_SCREEN_QUALITY` receiver diagnostics every 15 seconds and on initial subscription, including received width/height, FPS, frames decoded/dropped, packet loss, jitter, bytes received and current bitrate. Intervals are cleared when screen-share track ends or recording template disconnects/unmounts.
+- LiveKit docs: `RemoteTrackPublication.setVideoQuality(VideoQuality.HIGH)` requests the highest supported simulcast layer, while the server may still fall back under insufficient bandwidth; receiver stats are needed to see the actual received dimensions. Screen-share publish options support custom simulcast layers and degradation preference. See https://docs.livekit.io/reference/client-sdk-js/classes/RemoteTrackPublication.html, https://docs.livekit.io/reference/client-sdk-js/interfaces/TrackPublishOptions.html and https://docs.livekit.io/transport/media/advanced/.
+- Commits: `cf87bd198f7d63a64c7e5956c0ec606f674f12e7` (recorder high quality subscription + receiver stats), `95f4438bcc5a6192c407d4bc43da2f3d9d4a44a5` (teacher screen-share encoding + fallback layer).
+- GitHub Quality run #1218 PASSED migration validation, TypeScript, 33 unit tests, ESLint and production build.
+- These app/template changes are committed on `feature/integrated-live-classroom-attendance` / PR #99. A Cloudflare deployment/rebuild has not been executed or verified from this session; don't claim the change is live until Cloudflare Preview serves this branch head.
+- Next acceptance: create a new recording with a teacher sharing equation-heavy slides from the beginning. Inspect `LIVE_CLASSROOM_VIDEO_QUALITY` (teacher outbound) and `RECORDING_TEMPLATE_SCREEN_QUALITY` (recording receiver) from the start. Confirm received frame dimensions stay 1920x1080 where bandwidth permits, or at least 1280x720 fallback; compare first 3:15 and later MP4 sections. If the sender is already 1080p but receiver remains at 720p/low bitrate with packet loss/jitter, the remaining issue is network/LiveKit forwarding, not Egress MP4 encoding. If sender capture itself is low resolution, investigate display/capture source.
+
 ## Latest handoff update — January 1, 2027: teacher camera picture-in-picture bottom-right
 
 - User shared a reference screenshot marking the bottom-right corner of the shared-screen recording as the target camera location.

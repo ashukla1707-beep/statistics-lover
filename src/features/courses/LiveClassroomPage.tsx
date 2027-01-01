@@ -15,6 +15,7 @@ import {
   setLiveClassroomStudentMedia,
   startLiveClassroomRecording,
   stopLiveClassroomRecording,
+  muteLiveClassroomMicrophonesForAll,
   type RecordingRunState,
 } from './liveClassroomRecordingService'
 import '../../styles/live-classroom.css'
@@ -294,11 +295,11 @@ export function LiveClassroomPage() {
   const [pendingMicrophoneRequests, setPendingMicrophoneRequests] = useState<string[]>([])
   const [microphoneActionIdentity, setMicrophoneActionIdentity] = useState<string | null>(null)
   const [allMicrophonesBusy, setAllMicrophonesBusy] = useState(false)
+  const [allMicrophonesAction, setAllMicrophonesAction] = useState<'allow' | 'mute' | null>(null)
+  const [studentPermissionsExpanded, setStudentPermissionsExpanded] = useState(false)
+  const [handRaiseNotifications, setHandRaiseNotifications] = useState<Array<{ id: string; identity: string; name: string }>>([])
   const [mediaPermissionNotice, setMediaPermissionNotice] = useState<string | null>(null)
   const [mediaPermissionOverrides, setMediaPermissionOverrides] = useState<MediaPermissionOverrides>({})
-  const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false)
-  const [videoPlaybackBlocked, setVideoPlaybackBlocked] = useState(false)
-  const [mediaPlaybackUnlocked, setMediaPlaybackUnlocked] = useState(false)
   const [cameraEnabled, setCameraEnabled] = useState(true)
   const [cameraAllowed, setCameraAllowed] = useState(true)
   const [cameraRequestPending, setCameraRequestPending] = useState(false)
@@ -312,15 +313,43 @@ export function LiveClassroomPage() {
   const [recordingMessage, setRecordingMessage] = useState<string | null>(null)
   const [networkQuality, setNetworkQuality] = useState('unknown')
   const [error, setError] = useState<string | null>(null)
-  const markAudioPlaybackBlocked = useCallback(() => setAudioPlaybackBlocked(true), [])
-  const markVideoPlaybackBlocked = useCallback(() => setVideoPlaybackBlocked(true), [])
   const screenShareSupported = typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getDisplayMedia)
   const roomRef = useRef<Room | null>(null)
   const callContainerRef = useRef<HTMLElement | null>(null)
   const recordingStartTimerRef = useRef<number | null>(null)
   const videoDiagnosticsTimerRef = useRef<number | null>(null)
+  const handRaiseNotificationTimersRef = useRef<Map<string, number>>(new Map())
+  const pendingHandRaiseIdentitiesRef = useRef<Set<string>>(new Set())
   const mediaPermissionOverridesRef = useRef<MediaPermissionOverrides>({})
   const screenShareSubscriptionRetriesRef = useRef<Set<string>>(new Set())
+
+  function showHandRaiseNotification(student: Participant) {
+    const identity = student.identity
+    if (pendingHandRaiseIdentitiesRef.current.has(identity)) return
+    pendingHandRaiseIdentitiesRef.current.add(identity)
+    const id = identity + '-' + Date.now().toString()
+    const name = student.name || 'A student'
+    setHandRaiseNotifications((current) => [{ id, identity, name }, ...current].slice(0, 3))
+    const timer = window.setTimeout(() => {
+      setHandRaiseNotifications((current) => current.filter((item) => item.id !== id))
+      handRaiseNotificationTimersRef.current.delete(id)
+    }, 8000)
+    handRaiseNotificationTimersRef.current.set(id, timer)
+  }
+
+  function dismissHandRaiseNotification(id: string) {
+    const timer = handRaiseNotificationTimersRef.current.get(id)
+    if (timer !== undefined) window.clearTimeout(timer)
+    handRaiseNotificationTimersRef.current.delete(id)
+    setHandRaiseNotifications((current) => current.filter((item) => item.id !== id))
+  }
+
+  function clearHandRaiseNotifications() {
+    for (const timer of handRaiseNotificationTimersRef.current.values()) window.clearTimeout(timer)
+    handRaiseNotificationTimersRef.current.clear()
+    pendingHandRaiseIdentitiesRef.current.clear()
+    setHandRaiseNotifications([])
+  }
 
   function setMediaPermissionOverride(identity: string, changes: { cameraAllowed?: boolean; microphoneAllowed?: boolean }) {
     const next = {
@@ -527,12 +556,6 @@ export function LiveClassroomPage() {
       nextRoom.on(RoomEvent.TrackUnpublished, refreshRoomMedia)
       nextRoom.on(RoomEvent.TrackSubscriptionPermissionChanged, refreshRoomMedia)
       nextRoom.on(RoomEvent.Reconnected, refreshRoomMedia)
-      nextRoom.on(RoomEvent.AudioPlaybackStatusChanged, () => {
-        setAudioPlaybackBlocked(!nextRoom.canPlaybackAudio)
-      })
-      nextRoom.on(RoomEvent.VideoPlaybackStatusChanged, () => {
-        setVideoPlaybackBlocked(!nextRoom.canPlaybackVideo)
-      })
       nextRoom.on(RoomEvent.TrackMuted, refreshRoomMedia)
       nextRoom.on(RoomEvent.TrackUnmuted, refreshRoomMedia)
       nextRoom.on(RoomEvent.ParticipantMetadataChanged, (_previousMetadata, participant) => {
@@ -588,7 +611,9 @@ export function LiveClassroomPage() {
             setPendingMicrophoneRequests((current) => current.includes(sender.identity)
               ? current
               : [...current, sender.identity])
+            showHandRaiseNotification(sender)
           } else if (message.type === 'cancel-microphone-request') {
+            pendingHandRaiseIdentitiesRef.current.delete(sender.identity)
             setPendingMicrophoneRequests((current) => current.filter((identity) => identity !== sender.identity))
           } else if (message.type === 'request-camera') {
             setPendingCameraRequests((current) => current.includes(sender.identity)
@@ -599,6 +624,7 @@ export function LiveClassroomPage() {
               setPendingMicrophoneRequests((current) => current.includes(sender.identity)
                 ? current
                 : [...current, sender.identity])
+              showHandRaiseNotification(sender)
             }
             if (message.camera === true) {
               setPendingCameraRequests((current) => current.includes(sender.identity)
@@ -631,10 +657,9 @@ export function LiveClassroomPage() {
         setScreenShareEnabled(false)
         setFeaturedScreenShare(null)
         setImmersiveScreenShare(null)
-        setAudioPlaybackBlocked(false)
-        setVideoPlaybackBlocked(false)
-        setMediaPlaybackUnlocked(false)
         screenShareSubscriptionRetriesRef.current.clear()
+        clearHandRaiseNotifications()
+        setStudentPermissionsExpanded(false)
       })
 
       await nextRoom.connect(access.serverUrl, access.participantToken)
@@ -646,9 +671,6 @@ export function LiveClassroomPage() {
           if (publication && !publication.isSubscribed) publication.setSubscribed(true)
         }
       }
-      setAudioPlaybackBlocked(!nextRoom.canPlaybackAudio)
-      setVideoPlaybackBlocked(!nextRoom.canPlaybackVideo)
-      setMediaPlaybackUnlocked(false)
       const localMicrophoneAllowed = access.canManageRecording === true
         || isMicrophoneAllowed(nextRoom.localParticipant)
       const localCameraAllowed = access.canManageRecording === true
@@ -816,6 +838,7 @@ export function LiveClassroomPage() {
   async function allowMicrophonesForEveryone() {
     if (!room || !classState?.canManageRecording || allMicrophonesBusy) return
     setAllMicrophonesBusy(true)
+    setAllMicrophonesAction('allow')
     setMediaPermissionNotice(null)
     setError(null)
     try {
@@ -823,7 +846,10 @@ export function LiveClassroomPage() {
       setMediaPermissionNotice(result.message ?? `Microphone access allowed for ${result.updatedCount ?? 0} student(s).`)
       if (result.studentIdentities?.length) {
         const approved = result.studentIdentities
-        for (const identity of approved) setMediaPermissionOverride(identity, { microphoneAllowed: true })
+        for (const identity of approved) {
+          setMediaPermissionOverride(identity, { microphoneAllowed: true })
+          pendingHandRaiseIdentitiesRef.current.delete(identity)
+        }
         setPendingMicrophoneRequests((current) => current.filter((identity) => !approved.includes(identity)))
         reconcileRoomSubscriptions(room, mediaPermissionOverridesRef.current)
       }
@@ -831,6 +857,33 @@ export function LiveClassroomPage() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Microphone access could not be allowed for everyone.')
     } finally {
+      setAllMicrophonesAction(null)
+      setAllMicrophonesBusy(false)
+    }
+  }
+
+  async function muteMicrophonesForEveryone() {
+    if (!room || !classState?.canManageRecording || allMicrophonesBusy) return
+    if (!window.confirm('Mute every connected student and revoke microphone access? Students can raise their hand to request access again.')) return
+    setAllMicrophonesBusy(true)
+    setAllMicrophonesAction('mute')
+    setMediaPermissionNotice(null)
+    setError(null)
+    try {
+      const result = await muteLiveClassroomMicrophonesForAll(lectureId)
+      setMediaPermissionNotice(result.message ?? `Muted ${result.updatedCount ?? 0} student microphone(s) and revoked their access.`)
+      const mutedIdentities = result.studentIdentities ?? []
+      for (const identity of mutedIdentities) {
+        setMediaPermissionOverride(identity, { microphoneAllowed: false })
+        pendingHandRaiseIdentitiesRef.current.delete(identity)
+      }
+      setPendingMicrophoneRequests((current) => current.filter((identity) => !mutedIdentities.includes(identity)))
+      reconcileRoomSubscriptions(room, mediaPermissionOverridesRef.current)
+      updateParticipants(room)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Student microphones could not be muted for everyone.')
+    } finally {
+      setAllMicrophonesAction(null)
       setAllMicrophonesBusy(false)
     }
   }
@@ -852,26 +905,6 @@ export function LiveClassroomPage() {
       setError(cause instanceof Error
         ? `Camera could not be ${next ? 'started' : 'stopped'}: ${cause.message}`
         : 'Camera could not be changed. Check browser camera permission.')
-    }
-  }
-
-  async function enableClassMediaPlayback() {
-    if (!room) return
-    try {
-      await room.startAudio()
-      await room.startVideo()
-      const audioReady = room.canPlaybackAudio
-      const videoReady = room.canPlaybackVideo
-      setAudioPlaybackBlocked(!audioReady)
-      setVideoPlaybackBlocked(!videoReady)
-      setMediaPlaybackUnlocked(audioReady && videoReady)
-      if (!audioReady || !videoReady) {
-        setError('Your browser is still blocking classroom audio or video. Check site permissions and tap Enable audio & video again.')
-      } else {
-        setError(null)
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Class audio and video could not be enabled.')
     }
   }
 
@@ -965,11 +998,15 @@ export function LiveClassroomPage() {
     setCameraRequestPending(false)
     setPendingMicrophoneRequests([])
     setPendingCameraRequests([])
+    setStudentPermissionsExpanded(false)
+    clearHandRaiseNotifications()
   }
 
   useEffect(() => () => {
     if (recordingStartTimerRef.current !== null) window.clearTimeout(recordingStartTimerRef.current)
     if (videoDiagnosticsTimerRef.current !== null) window.clearInterval(videoDiagnosticsTimerRef.current)
+    for (const timer of handRaiseNotificationTimersRef.current.values()) window.clearTimeout(timer)
+    handRaiseNotificationTimersRef.current.clear()
     roomRef.current?.disconnect()
     roomRef.current = null
   }, [])
@@ -995,7 +1032,9 @@ export function LiveClassroomPage() {
           <h1>{classState?.lectureTitle || 'Live class'}</h1>
           <p>Join your class, collaborate with your teacher and follow the lesson in real time.</p>
           </div>
-          <div className="live-classroom-heading-mark" aria-hidden="true"><span>SL</span><i /></div>
+          <div className="live-classroom-heading-mark">
+            <img src="/brand/statistics-lover-live-logo.webp" alt="Statistics Lover" width={64} height={64} decoding="async" />
+          </div>
         </header>
 
         {!room && (
@@ -1048,7 +1087,7 @@ export function LiveClassroomPage() {
                 <ParticipantAudio
                   key={participant.identity}
                   participant={participant}
-                  onPlaybackBlocked={markAudioPlaybackBlocked}
+                  
                 />
               ))}
             </div>
@@ -1064,7 +1103,7 @@ export function LiveClassroomPage() {
                     local={participant.identity === room.localParticipant.identity}
                     screenShare
                     immersive
-                    onPlaybackBlocked={markVideoPlaybackBlocked}
+                    
                     onOpenImmersive={() => toggleImmersiveScreenShare(participant.identity)}
                   />
                 ))}
@@ -1179,7 +1218,7 @@ export function LiveClassroomPage() {
                         participant={participant}
                         local={participant.identity === room.localParticipant.identity}
                         screenShare
-                        onPlaybackBlocked={markVideoPlaybackBlocked}
+                        
                         onOpenImmersive={studentView ? () => toggleImmersiveScreenShare(participant.identity) : undefined}
                       />
                     </div>
@@ -1188,7 +1227,7 @@ export function LiveClassroomPage() {
                     <VideoTile
                     participant={participant}
                     local={participant.identity === room.localParticipant.identity}
-                    onPlaybackBlocked={markVideoPlaybackBlocked}
+                    
                   />
                   </div>
                   {participant.getTrackPublication(Track.Source.ScreenShare) && !featuredScreenShare && (
@@ -1196,7 +1235,7 @@ export function LiveClassroomPage() {
                         participant={participant}
                         local={participant.identity === room.localParticipant.identity}
                         screenShare
-                        onPlaybackBlocked={markVideoPlaybackBlocked}
+                        
                         onOpenImmersive={studentView ? () => toggleImmersiveScreenShare(participant.identity) : undefined}
                       />
                   )}
@@ -1204,11 +1243,6 @@ export function LiveClassroomPage() {
               ))}
             </div>
             <div className="live-classroom-controls">
-              {(!mediaPlaybackUnlocked || audioPlaybackBlocked || videoPlaybackBlocked) && (
-                <button className="button live-classroom-control live-classroom-enable-audio" type="button" onClick={() => void enableClassMediaPlayback()}>
-                  Enable audio &amp; video
-                </button>
-              )}
               <button
                 className={`button live-classroom-control${microphoneEnabled ? '' : ' is-off'}`}
                 type="button"

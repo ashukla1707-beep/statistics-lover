@@ -288,6 +288,52 @@ declare
   v_order uuid:=current_setting('commerce_security.gateway_order')::uuid;
   v_blocked boolean;
 begin
+  -- A captured payment tied to a different gateway order must fail.
+  v_blocked:=false;
+  begin
+    perform public.record_verified_commerce_payment(
+      v_order,
+      'razorpay'::public.commerce_payment_provider,
+      'payment:pay-commerce-security-wrong-order:captured',
+      'pay-commerce-security-wrong-order',
+      40000,
+      'INR',
+      jsonb_build_object(
+        'source','commerce_security_acceptance',
+        'razorpay_order_id','order-not-this-order',
+        'razorpay_payment_id','pay-commerce-security-wrong-order',
+        'captured',true,
+        'status','captured'
+      )
+    );
+  exception when others then
+    v_blocked:=true;
+  end;
+  if not v_blocked then raise exception 'captured payment for another gateway order was accepted'; end if;
+
+  -- Amount mismatch must fail even for the trusted service role.
+  v_blocked:=false;
+  begin
+    perform public.record_verified_commerce_payment(
+      v_order,
+      'razorpay'::public.commerce_payment_provider,
+      'payment:pay-commerce-security-wrong-amount:captured',
+      'pay-commerce-security-wrong-amount',
+      39999,
+      'INR',
+      jsonb_build_object(
+        'source','commerce_security_acceptance',
+        'razorpay_order_id','order_commerce_security_acceptance',
+        'razorpay_payment_id','pay-commerce-security-wrong-amount',
+        'captured',true,
+        'status','captured'
+      )
+    );
+  exception when others then
+    v_blocked:=true;
+  end;
+  if not v_blocked then raise exception 'captured payment with mismatched amount was accepted'; end if;
+
   v_blocked:=false;
   begin
     perform public.record_verified_commerce_payment(
@@ -317,7 +363,7 @@ begin
   if not exists(select 1 from public.commerce_payments where order_id=v_order and provider='razorpay' and status='verified') then
     raise exception 'delayed Razorpay capture did not create a verified payment record';
   end if;
-  if not exists(select 1 from public.enrollments where student_id=auth.uid() and batch_id=current_setting('commerce_security.gateway_batch')::uuid and status='active') then
+  if not exists(select 1 from public.enrollments where student_id=current_setting('commerce_security.owner')::uuid and batch_id=current_setting('commerce_security.gateway_batch')::uuid and status='active') then
     raise exception 'delayed Razorpay capture did not provision enrollment';
   end if;
 end $commerce_test$;
@@ -330,8 +376,9 @@ select set_config(
   json_build_object('sub',current_setting('commerce_security.admin'),'role','authenticated')::text,
   true
 );
+set local role authenticated;
 
-do $$
+do $
 declare
   v_blocked boolean;
 begin

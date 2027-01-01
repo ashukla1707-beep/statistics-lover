@@ -1,3 +1,12 @@
+## Latest handoff update — January 1, 2027: reflect confirmed recording state in teacher UI
+
+- During live Cloudflare preview test "Ad test 3", Development database showed recording row status `recording` and provider status `EGRESS_ACTIVE`; `egress_started` webhook was received HTTP 200. However, the screen continued displaying the StartEgress response message "LiveKit accepted the recording request..." because local `recordingStatus='starting'` took precedence over the database-backed `classState.recordingState`.
+- Root cause: `LiveClassroomPage.tsx` refreshes classroom state periodically via `getLiveClassroomState`, and `livekit-token` returns active recording status from `live_classroom_recordings`, but the UI did not copy this server-confirmed state to the display state and its render logic preferred stale local state.
+- Fixed `src/features/courses/LiveClassroomPage.tsx`: on state refresh, sync non-null server `recordingState` into local recording state and corresponding message; while room is connected, poll every 3 seconds rather than every 15 seconds, so "● Recording · private draft" appears shortly after Egress is confirmed active. Outside an active call, existing 15-second schedule polling remains.
+- Code commit: `1f4a38502fad9fb4ac1a95ac7e06e534fe832c54`. GitHub Quality workflow #1208 has passed migration validation, TypeScript and 33 tests; ESLint/build are running/awaiting completion at handoff time.
+- No backend changes were needed for this UI mismatch: the Development row already transitioned to `recording` with `EGRESS_ACTIVE`. "Ad test 3" remained active at the time checked; it had an `egress_started` event and no `egress_ended` yet. Do not stop the user's current class merely to test the indicator.
+- There is no Cloudflare deployment tool connected in this session. The source change is on feature branch/PR #99; confirm whether the user's Cloudflare preview rebuilds automatically from that branch before claiming the UI fix is live. Vercel deployment quota previously blocked a fresh deployment. Production untouched.
+
 ## Latest handoff update — January 1, 2027: approve exact Cloudflare Workers preview origin
 
 - User will test LiveKit recording from the Cloudflare Workers preview, not Vercel.

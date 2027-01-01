@@ -132,6 +132,16 @@ export function Header() {
           className={`primary-nav ${isMenuOpen ? 'is-open' : ''}`}
           aria-label="Primary navigation"
         >
+          <div className="mobile-nav-heading">
+            <div className="mobile-nav-heading-copy">
+              <span>STATISTICS LOVER</span>
+              <strong>Explore</strong>
+              <small>Choose where you want to go next</small>
+            </div>
+            <button className="mobile-nav-close" type="button" onClick={closeMenu} aria-label="Close navigation">
+              <span aria-hidden="true">×</span>
+            </button>
+          </div>
           <Link to="/store" onClick={closeMenu}>Courses</Link>
           {status === 'authenticated' ? (
             <>

@@ -7,6 +7,7 @@ import { RichContent } from '../../components/ui/RichContent'
 // mount its video element synchronously inside the original user gesture.
 void import('./RecordingPlayerPage')
 void import('./LecturePlayerPage')
+void import('./ResourceViewerPage')
 import { useAuth } from '../auth'
 import { loadMyBatchAttendance, type StudentAttendanceRecord } from '../admin/attendanceService'
 import { loadStudentCourseEnrollments, type StudentCourseEnrollment } from './courseService'
@@ -38,18 +39,36 @@ function humanize(value: string) {
   return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
-function ResourceLinks({ resources, title = 'Study material' }: { resources: StudentLearningResource[]; title?: string }) {
+function ResourceLinks({ resources, title = 'Study material', batchId }: {
+  resources: StudentLearningResource[]
+  title?: string
+  batchId: string
+}) {
+  const location = useLocation()
   if (resources.length === 0) return null
   return (
     <div className="learning-resource-block">
       <span className="learning-resource-block-title">{title}</span>
       <div className="learning-resource-list">
         {resources.map((resource) => (
-          <a className="learning-resource-link" href={resource.actionUrl} target="_blank" rel="noreferrer" key={resource.id}>
-            <strong>{resource.title}</strong>
-            <span>{resource.actionLabel}</span>
-            <small>{humanize(resource.kind)} · {humanize(resource.provider)}{resource.fileName ? ` · ${resource.fileName}` : ''}</small>
-          </a>
+          resource.provider === 'google_drive' ? (
+            <Link
+              className="learning-resource-link"
+              to={`/learn/${batchId}/resource/${resource.id}`}
+              state={{ resource, returnTo: location.pathname + location.search }}
+              key={resource.id}
+            >
+              <strong>{resource.title}</strong>
+              <span>{resource.actionLabel}</span>
+              <small>{humanize(resource.kind)} · Protected in-page viewer{resource.fileName ? ` · ${resource.fileName}` : ''}</small>
+            </Link>
+          ) : (
+            <a className="learning-resource-link" href={resource.actionUrl} key={resource.id}>
+              <strong>{resource.title}</strong>
+              <span>{resource.actionLabel}</span>
+              <small>{humanize(resource.kind)} · {humanize(resource.provider)}{resource.fileName ? ` · ${resource.fileName}` : ''}</small>
+            </a>
+          )
         ))}
       </div>
     </div>
@@ -204,7 +223,7 @@ export function LearningPage() {
           </div>
         </header>
 
-        {batchResources.length > 0 && <section className="learning-batch-resources"><ResourceLinks resources={batchResources} title="Batch resources" /></section>}
+        {batchResources.length > 0 && <section className="learning-batch-resources"><ResourceLinks resources={batchResources} title="Batch resources" batchId={batchId} /></section>}
 
         {state.attendance.length > 0 && (
           <section className="student-attendance-card">
@@ -238,14 +257,14 @@ export function LearningPage() {
               return <section className="learning-subject-card" key={subject.id}>
                 <header><div><span className="learning-number">{String(subjectIndex + 1).padStart(2, '0')}</span><h2>{subject.title}</h2>{subject.code && <small>{subject.code}</small>}</div><span className="learning-count">{subject.modules.length} {subject.modules.length === 1 ? 'module' : 'modules'}</span></header>
                 {subject.description && <div className="learning-description"><RichContent content={subject.description}/></div>}
-                <ResourceLinks resources={subjectResources} title="Subject resources" />
+                <ResourceLinks resources={subjectResources} title="Subject resources" batchId={batchId} />
                 {subject.modules.length === 0 ? <p className="learning-muted">No published modules yet.</p> : (
                   <div className="learning-module-list">{subject.modules.map((module) => {
                     const moduleResources = resourcesByScope.get(`module:${module.id}`) ?? []
                     return <details className="learning-module" key={module.id} open={subject.modules.length === 1}>
                       <summary><div><strong>{module.title}</strong><span>{module.lectures.length} {module.lectures.length === 1 ? 'lecture' : 'lectures'}</span></div></summary>
                       {module.description && <div className="learning-module-rich-description"><RichContent content={module.description}/></div>}
-                      {moduleResources.length > 0 && <div className="learning-module-resource-wrap"><ResourceLinks resources={moduleResources} title="Module resources" /></div>}
+                      {moduleResources.length > 0 && <div className="learning-module-resource-wrap"><ResourceLinks resources={moduleResources} title="Module resources" batchId={batchId} /></div>}
                       {module.lectures.length === 0 ? <p className="learning-muted">No available lectures yet.</p> : (
                         <div className="learning-lecture-list">{module.lectures.map((lecture) => {
                           const deliveryActions = actionsByLecture.get(lecture.id) ?? []
@@ -313,7 +332,7 @@ export function LearningPage() {
                                   )
                                 )}
                               </div>}
-                              <ResourceLinks resources={lectureResources} title="Lecture resources" />
+                              <ResourceLinks resources={lectureResources} title="Lecture resources" batchId={batchId} />
                               {(deliveryActions.length > 0 || state.videoLectureIds.includes(lecture.id) || hasInternalLiveClassroom) && <small className="learning-provider-note">{hasInternalLiveClassroom ? "Live classroom opens automatically 15 minutes before class · attendance is automatic" : "Access checked for your enrollment · private video links expire after 60 minutes"}</small>}
                             </div>
                           </article>

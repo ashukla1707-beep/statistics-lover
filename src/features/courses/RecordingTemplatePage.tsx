@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   RemoteTrackPublication,
+  RemoteTrack,
   Room,
   RoomEvent,
   Track,
   type RemoteParticipant,
-  type RemoteTrack,
 } from 'livekit-client'
 import '../../styles/recording-template.css'
 
@@ -171,6 +171,27 @@ export function RecordingTemplatePage() {
       setTracks((current) => current.filter((item) =>
         !(item.identity === participant.identity && item.source === publication.source),
       ))
+      if (isTeacher(participant) && publication.source === Track.Source.Camera) {
+        setPresenterIdentity(getPresenter(room)?.identity ?? null)
+      }
+    })
+    room.on(RoomEvent.TrackMuted, (publication, participant) => {
+      if (!isTeacher(participant) || publication.source !== Track.Source.Camera) return
+      // A muted camera must remove the picture-in-picture tile immediately.
+      // If screen sharing continues, the screen remains the only visible video.
+      setTracks((current) => current.filter((item) =>
+        !(item.identity === participant.identity && item.source === Track.Source.Camera),
+      ))
+    })
+    room.on(RoomEvent.TrackUnmuted, (publication, participant) => {
+      if (!active || !isTeacher(participant) || publication.source !== Track.Source.Camera) return
+      const track = publication.track
+      if (!(track instanceof RemoteTrack)) return
+      setPresenterIdentity(getPresenter(room)?.identity ?? participant.identity)
+      setTracks((current) => [
+        ...current.filter((item) => !(item.identity === participant.identity && item.source === Track.Source.Camera)),
+        { identity: participant.identity, source: Track.Source.Camera, track },
+      ])
     })
     room.on(RoomEvent.Disconnected, () => {
       if (active) console.log('END_RECORDING')

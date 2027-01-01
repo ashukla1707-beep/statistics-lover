@@ -6,14 +6,22 @@ import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner@3";
 const BUCKET = "lecture-recordings";
 const SIGNED_URL_TTL_SECONDS = 7 * 60 * 60;
 const corsHeaders = {
-  "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
-  "access-control-allow-methods": "GET, OPTIONS",
+  "access-control-allow-headers": "authorization, apikey, content-type, x-client-info, range, if-range",
+  "access-control-allow-methods": "GET, POST, HEAD, OPTIONS",
   "access-control-allow-origin": "*",
   "cache-control": "private, no-store",
+  "access-control-expose-headers": "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified",
 };
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "content-type": "application/json; charset=utf-8" } });
+function json(body: unknown, status = 200, origin?: string) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...corsHeaders,
+      ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {}),
+      "content-type": "application/json; charset=utf-8",
+    },
+  });
 }
 function getR2Config() {
   const endpoint = Deno.env.get("R2_ENDPOINT")?.trim().replace(/\/$/, "");
@@ -74,6 +82,288 @@ async function canManageLecture(
   );
 }
 
+
+const DRIVE_TICKET_TTL_SECONDS = 2 * 60 * 60;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+type DriveTicketClaims = {
+  version: 1;
+  userId: string;
+  lectureId: string;
+  fileId: string;
+  expiresAt: number;
+  origin: string;
+  userAgentHash: string;
+};
+
+function base64UrlEncode(bytes: Uint8Array) {
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64UrlDecode(value: string) {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
+  return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+}
+
+async function driveTicketKey(secret: string) {
+  const material = await crypto.subtle.digest("SHA-256", encoder.encode("statistics-lover-drive-ticket-v1:" + secret));
+  return crypto.subtle.importKey("raw", material, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+async function encryptDriveTicket(claims: DriveTicketClaims, secret: string) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await driveTicketKey(secret);
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoder.encode(JSON.stringify(claims)));
+  const combined = new Uint8Array(iv.length + encrypted.byteLength);
+  combined.set(iv, 0);
+  combined.set(new Uint8Array(encrypted), iv.length);
+  return base64UrlEncode(combined);
+}
+
+async function decryptDriveTicket(ticket: string, secret: string): Promise<DriveTicketClaims | null> {
+  try {
+    const combined = base64UrlDecode(ticket);
+    if (combined.length <= 12) return null;
+    const iv = combined.slice(0, 12);
+    const ciphertext = combined.slice(12);
+    const key = await driveTicketKey(secret);
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+    const claims = JSON.parse(decoder.decode(plain)) as DriveTicketClaims;
+    if (claims.version !== 1 || !claims.userId || !claims.lectureId || !claims.fileId
+      || !Number.isFinite(claims.expiresAt) || claims.expiresAt <= Math.floor(Date.now() / 1000)
+      || !claims.origin || !claims.userAgentHash) return null;
+    return claims;
+  } catch {
+    return null;
+  }
+}
+
+async function sha256Hex(value: string) {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
+  return [...new Uint8Array(digest)].map((part) => part.toString(16).padStart(2, "0")).join("");
+}
+
+function googleDriveFileId(reference: string) {
+  try {
+    const url = new URL(reference);
+    if (url.protocol !== "https:" || url.hostname.toLowerCase() !== "drive.google.com") return null;
+    const path = url.pathname.match(/^\\/file\\/d\\/([^/?#]+)/);
+    if (path && path[1]) return path[1];
+    if (url.pathname === "/open" || url.pathname === "/uc") return url.searchParams.get("id");
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadAuthorizedDriveSource(
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+  lectureId: string,
+) {
+  const now = Date.now();
+  const { data: source, error: sourceError } = await admin
+    .from("lecture_delivery_sources")
+    .select("provider,action_kind,provider_reference,available_from,available_until")
+    .eq("lecture_id", lectureId)
+    .eq("action_kind", "watch")
+    .maybeSingle();
+  if (sourceError) throw sourceError;
+  if (!source || source.provider !== "google_drive" || source.action_kind !== "watch") return null;
+  if (source.available_from && Date.parse(source.available_from) > now) return null;
+  if (source.available_until && Date.parse(source.available_until) <= now) return null;
+
+  const fileId = googleDriveFileId(source.provider_reference);
+  if (!fileId) return null;
+
+  const { data: lecture, error: lectureError } = await admin
+    .from("lectures")
+    .select("id,module_id,status,delivery_mode,release_at")
+    .eq("id", lectureId)
+    .maybeSingle();
+  if (lectureError) throw lectureError;
+  if (!lecture || lecture.status !== "published" || !["recorded", "hybrid"].includes(lecture.delivery_mode)) return null;
+  if (lecture.release_at && Date.parse(lecture.release_at) > now) return null;
+
+  const { data: moduleRow, error: moduleError } = await admin
+    .from("modules").select("id,subject_id,status").eq("id", lecture.module_id).maybeSingle();
+  if (moduleError) throw moduleError;
+  if (!moduleRow || moduleRow.status !== "published") return null;
+
+  const { data: subject, error: subjectError } = await admin
+    .from("subjects").select("id,batch_id,status").eq("id", moduleRow.subject_id).maybeSingle();
+  if (subjectError) throw subjectError;
+  if (!subject || !subject.batch_id || subject.status !== "published") return null;
+
+  const { data: batch, error: batchError } = await admin
+    .from("batches").select("status").eq("id", subject.batch_id).maybeSingle();
+  if (batchError) throw batchError;
+  if (!batch || batch.status === "archived") return null;
+
+  const { data: enrollments, error: enrollmentError } = await admin
+    .from("enrollments")
+    .select("id,access_starts_at,access_ends_at")
+    .eq("student_id", userId)
+    .eq("batch_id", subject.batch_id)
+    .in("status", ["active", "completed"]);
+  if (enrollmentError) throw enrollmentError;
+  const enrollment = (enrollments ?? []).find((item) =>
+    (!item.access_starts_at || Date.parse(item.access_starts_at) <= now)
+    && (!item.access_ends_at || Date.parse(item.access_ends_at) > now)
+  );
+  if (!enrollment) return null;
+
+  return { fileId, batchId: subject.batch_id };
+}
+
+function driveCorsHeaders(origin: string) {
+  return {
+    ...corsHeaders,
+    "access-control-allow-origin": origin,
+    "access-control-allow-methods": "GET, HEAD, OPTIONS",
+    "vary": "Origin",
+    "cross-origin-resource-policy": "cross-origin",
+    "x-content-type-options": "nosniff",
+    "cache-control": "private, no-store, max-age=0",
+  };
+}
+
+async function issueDrivePlaybackTicket(
+  req: Request,
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+  serviceRoleKey: string,
+) {
+  const origin = req.headers.get("origin") ?? "";
+  let parsedOrigin: URL;
+  try {
+    parsedOrigin = new URL(origin);
+  } catch {
+    return json({ error: "A valid classroom player origin is required." }, 403);
+  }
+  if (parsedOrigin.protocol !== "https:" && parsedOrigin.hostname !== "localhost" && parsedOrigin.hostname !== "127.0.0.1") {
+    return json({ error: "Secure playback requires HTTPS." }, 403, origin);
+  }
+
+  let body: { action?: string; lectureId?: string };
+  try {
+    body = await req.json() as { action?: string; lectureId?: string };
+  } catch {
+    return json({ error: "Invalid playback request." }, 400, origin);
+  }
+  if (body.action !== "issueDrivePlayback" || !body.lectureId || !/^[0-9a-f-]{36}$/i.test(body.lectureId)) {
+    return json({ error: "A valid lecture ID is required." }, 400, origin);
+  }
+
+  const authorizedSource = await loadAuthorizedDriveSource(admin, userId, body.lectureId);
+  if (!authorizedSource) return json({ error: "This Google Drive recording is not available for your account." }, 403, origin);
+
+  const claims: DriveTicketClaims = {
+    version: 1,
+    userId,
+    lectureId: body.lectureId,
+    fileId: authorizedSource.fileId,
+    expiresAt: Math.floor(Date.now() / 1000) + DRIVE_TICKET_TTL_SECONDS,
+    origin,
+    userAgentHash: await sha256Hex(req.headers.get("user-agent") ?? ""),
+  };
+  const ticket = await encryptDriveTicket(claims, serviceRoleKey);
+  const playbackUrl = new URL(supabaseUrlForPlayback());
+  playbackUrl.searchParams.set("driveTicket", ticket);
+  return json({
+    format: "drive-proxy",
+    playbackUrl: playbackUrl.toString(),
+    expiresInSeconds: DRIVE_TICKET_TTL_SECONDS,
+  }, 200, origin);
+}
+
+function supabaseUrlForPlayback() {
+  return Deno.env.get("SUPABASE_URL")!.replace(/\\/$/, "") + "/functions/v1/lecture-recording-playback";
+}
+
+async function streamDrivePlayback(
+  req: Request,
+  admin: ReturnType<typeof createClient>,
+  serviceRoleKey: string,
+) {
+  const requestUrl = new URL(req.url);
+  const ticket = requestUrl.searchParams.get("driveTicket") ?? "";
+  if (!ticket || ticket.length > 4096) return json({ error: "A valid playback ticket is required." }, 401);
+
+  const claims = await decryptDriveTicket(ticket, serviceRoleKey);
+  if (!claims) return json({ error: "This playback session has expired. Reopen the recording." }, 401);
+
+  const origin = req.headers.get("origin") ?? "";
+  const userAgentHash = await sha256Hex(req.headers.get("user-agent") ?? "");
+  if (origin !== claims.origin || userAgentHash !== claims.userAgentHash) {
+    return json({ error: "This playback link is valid only in the authorized Statistics Lover player." }, 403, origin);
+  }
+
+  // Re-check the enrollment, release window and current Drive source for each
+  // Range request, so revoked access or a replaced link invalidates old tickets.
+  const authorizedSource = await loadAuthorizedDriveSource(admin, claims.userId, claims.lectureId);
+  if (!authorizedSource || authorizedSource.fileId !== claims.fileId) {
+    return json({ error: "Your recording access has expired or the source has changed." }, 403, origin);
+  }
+
+  const upstreamHeaders = new Headers({
+    accept: "video/mp4, application/octet-stream;q=0.9, */*;q=0.5",
+    "accept-encoding": "identity",
+  });
+  const range = req.headers.get("range");
+  const ifRange = req.headers.get("if-range");
+  if (range) upstreamHeaders.set("range", range);
+  if (ifRange) upstreamHeaders.set("if-range", ifRange);
+
+  const downloadUrls = [
+    "https://drive.usercontent.google.com/download?id=" + encodeURIComponent(claims.fileId) + "&export=download&confirm=t",
+    "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(claims.fileId) + "&confirm=t",
+  ];
+
+  let upstream: Response | null = null;
+  for (const downloadUrl of downloadUrls) {
+    const response = await fetch(downloadUrl, { method: req.method, headers: upstreamHeaders, redirect: "follow" });
+    const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+    if ((response.ok || response.status === 416) && !contentType.includes("text/html")) {
+      upstream = response;
+      break;
+    }
+    await response.body?.cancel();
+    if (response.status === 401 || response.status === 403 || response.status === 404) {
+      upstream = response;
+      break;
+    }
+  }
+  if (!upstream) return json({ error: "Google Drive did not return a playable video file. Check that the file is a direct video file and its sharing permits download." }, 502, origin);
+  if (upstream.status !== 200 && upstream.status !== 206 && upstream.status !== 416) {
+    await upstream.body?.cancel();
+    return json({ error: upstream.status === 403 ? "Google Drive denied the download. Check the file's sharing permissions." : "Google Drive could not provide this recording." }, upstream.status === 401 ? 401 : upstream.status === 403 ? 403 : 502, origin);
+  }
+
+  const contentType = (upstream.headers.get("content-type") ?? "video/mp4").toLowerCase();
+  if (contentType.includes("text/html")) {
+    await upstream.body?.cancel();
+    return json({ error: "Google Drive returned a confirmation page instead of video data. This file requires Google Drive authorization." }, 502, origin);
+  }
+
+  const responseHeaders = new Headers(driveCorsHeaders(claims.origin));
+  responseHeaders.set("content-type", contentType.includes("video/") ? contentType : "video/mp4");
+  responseHeaders.set("content-disposition", "inline; filename=statistics-lover-recording.mp4");
+  responseHeaders.set("accept-ranges", upstream.headers.get("accept-ranges") ?? "bytes");
+  for (const name of ["content-length", "content-range", "etag", "last-modified"]) {
+    const value = upstream.headers.get(name);
+    if (value) responseHeaders.set(name, value);
+  }
+
+  return new Response(req.method === "HEAD" ? null : upstream.body, {
+    status: upstream.status,
+    headers: responseHeaders,
+  });
+}
+
 function objectPathFromPlaylistUri(uri: string, playlistPath: string, objectPrefix: string): string {
   const cleaned = uri.trim();
   if (!cleaned || cleaned.startsWith("#") || /^[a-z][a-z0-9+.-]*:/i.test(cleaned) || cleaned.startsWith("//")) {
@@ -105,7 +395,9 @@ function extractUris(playlist: string, playlistPath: string, objectPrefix: strin
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
+  if (req.method !== "GET" && req.method !== "POST" && req.method !== "HEAD") {
+    return json({ error: "Method not allowed" }, 405);
+  }
 
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")?.trim();
@@ -113,13 +405,26 @@ Deno.serve(async (req: Request) => {
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim();
     if (!supabaseUrl || !publishableKey || !serviceRoleKey) throw new Error("Supabase function environment is incomplete.");
 
+    const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    const requestUrl = new URL(req.url);
+
+    if ((req.method === "GET" || req.method === "HEAD") && requestUrl.searchParams.has("driveTicket")) {
+      return await streamDrivePlayback(req, admin, serviceRoleKey);
+    }
+
+    if (req.method === "POST") {
+      const user = await authenticate(req, supabaseUrl, publishableKey);
+      if (!user) return json({ error: "Your login session could not be verified. Sign in again." }, 401);
+      return await issueDrivePlaybackTicket(req, admin, user.id, serviceRoleKey);
+    }
+
+    if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
     const user = await authenticate(req, supabaseUrl, publishableKey);
     if (!user) return json({ error: "Your login session could not be verified. Sign in again." }, 401);
 
-    const recordingId = new URL(req.url).searchParams.get("recordingId");
+    const recordingId = requestUrl.searchParams.get("recordingId");
     if (!recordingId || !/^[0-9a-f-]{36}$/i.test(recordingId)) return json({ error: "A valid recordingId is required." }, 400);
 
-    const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: recording, error: recordingError } = await admin
       .from("live_classroom_recordings")
       .select("id,lecture_id,session_id,bucket_id,object_prefix,playlist_path,file_path,temporary_deleted_at,status,visibility")

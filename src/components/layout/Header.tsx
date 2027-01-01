@@ -115,9 +115,16 @@ export function Header() {
           aria-label={isMenuOpen ? 'Close navigation' : 'Open navigation'}
           onClick={() => setIsMenuOpen((open) => !open)}
         >
-          <span aria-hidden="true" />
-          <span aria-hidden="true" />
-          <span aria-hidden="true" />
+          {isMenuOpen ? (
+            <svg className="menu-toggle-icon is-close" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5" />
+            </svg>
+          ) : (
+            <svg className="menu-toggle-icon is-menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M4 6.5H17.5M4 12H14.5M4 17.5H17.5" />
+              <circle cx="19.5" cy="12" r="1.5" />
+            </svg>
+          )}
         </button>
 
         <div

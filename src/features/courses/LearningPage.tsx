@@ -10,8 +10,9 @@ import {
   loadBatchLearningContent,
   loadBatchLearningResources,
   loadBatchLectureVideoIds,
-  loadBatchLiveClassroomRecordingIds,
+  loadBatchLiveClassroomAccess,
   type LectureDeliveryAction,
+  type StudentLiveClassroomAccess,
   type StudentLearningResource,
   type StudentSubject,
 } from './learningService'
@@ -23,7 +24,7 @@ type LearningState = {
   resources: StudentLearningResource[]
   attendance: StudentAttendanceRecord[]
   videoLectureIds: string[]
-  classroomRecordings: Array<{ lectureId: string; recordingId: string }>
+  classroomAccess: StudentLiveClassroomAccess[]
   error: string | null
   loaded: boolean
 }
@@ -53,7 +54,7 @@ function ResourceLinks({ resources, title = 'Study material' }: { resources: Stu
 export function LearningPage() {
   const { batchId = '' } = useParams()
   const { identity } = useAuth()
-  const [state, setState] = useState<LearningState>({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomRecordings: [], error: null, loaded: false })
+  const [state, setState] = useState<LearningState>({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomAccess: [], error: null, loaded: false })
 
   useEffect(() => {
     if (!identity?.userId || !batchId) return
@@ -62,24 +63,45 @@ export function LearningPage() {
       .then(async (enrollments) => {
         const enrollment = enrollments.find((item) => item.batch.id === batchId) ?? null
         if (!enrollment) {
-          if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomRecordings: [], error: 'This batch is not assigned to your account.', loaded: true })
+          if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomAccess: [], error: 'This batch is not assigned to your account.', loaded: true })
           return
         }
-        const [subjects, deliveryActions, resources, attendance, videoLectureIds, classroomRecordings] = await Promise.all([
+        const [subjects, deliveryActions, resources, attendance, videoLectureIds, classroomAccess] = await Promise.all([
           loadBatchLearningContent(batchId),
           loadBatchDeliveryActions(batchId),
           loadBatchLearningResources(batchId),
           loadMyBatchAttendance(batchId),
           loadBatchLectureVideoIds(batchId).catch(() => []),
-          loadBatchLiveClassroomRecordingIds(batchId).catch(() => []),
+          loadBatchLiveClassroomAccess(batchId).catch(() => []),
         ])
-        if (active) setState({ enrollment, subjects, deliveryActions, resources, attendance, videoLectureIds, classroomRecordings, error: null, loaded: true })
+        if (active) setState({ enrollment, subjects, deliveryActions, resources, attendance, videoLectureIds, classroomAccess, error: null, loaded: true })
       })
       .catch(() => {
-        if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomRecordings: [], error: 'We could not load this learning space right now.', loaded: true })
+        if (active) setState({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomAccess: [], error: 'We could not load this learning space right now.', loaded: true })
       })
     return () => { active = false }
   }, [batchId, identity?.userId])
+
+  useEffect(() => {
+    if (!batchId || !state.loaded) return
+    let active = true
+    const refreshClassroomAccess = async () => {
+      try {
+        const [deliveryActions, classroomAccess] = await Promise.all([
+          loadBatchDeliveryActions(batchId),
+          loadBatchLiveClassroomAccess(batchId),
+        ])
+        if (active) setState((current) => ({ ...current, deliveryActions, classroomAccess }))
+      } catch {
+        // Keep the last known lecture controls visible during temporary refresh failures.
+      }
+    }
+    const timer = window.setInterval(() => { void refreshClassroomAccess() }, 15_000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [batchId, state.loaded])
 
   const actionsByLecture = useMemo(() => {
     const map = new Map<string, LectureDeliveryAction[]>()
@@ -174,8 +196,22 @@ export function LearningPage() {
                         <div className="learning-lecture-list">{module.lectures.map((lecture) => {
                           const deliveryActions = actionsByLecture.get(lecture.id) ?? []
                           const lectureResources = resourcesByScope.get(`lecture:${lecture.id}`) ?? []
-                          const classroomRecording = state.classroomRecordings.find((recording) => recording.lectureId === lecture.id)
-                          const hasInternalLiveClassroom = (lecture.deliveryMode === 'live' || lecture.deliveryMode === 'hybrid') && Boolean(lecture.scheduledAt && lecture.durationMinutes && lecture.durationMinutes >= 10)
+                          const classroomAccess = state.classroomAccess.find((item) => item.lectureId === lecture.id)
+                          const hasInternalLiveClassroom = (lecture.deliveryMode === 'live' || lecture.deliveryMode === 'hybrid')
+                            && Boolean(lecture.scheduledAt && lecture.durationMinutes && lecture.durationMinutes >= 10)
+                          const joinAction = deliveryActions.find((action) => action.actionKind === 'join') ?? null
+                          const watchAction = deliveryActions.find((action) => action.actionKind === 'watch') ?? null
+                          const liveEnded = classroomAccess?.classEnded === true
+                          const isLiveOnly = lecture.deliveryMode === 'live'
+                          const isHybrid = lecture.deliveryMode === 'hybrid'
+                          const recordingProcessing = ['starting', 'recording', 'processing'].includes(classroomAccess?.recordingStatus ?? '')
+                          const showPrivateUpload = lecture.deliveryMode === 'recorded' && state.videoLectureIds.includes(lecture.id)
+                          const showDeliveryActions = Boolean(
+                            showPrivateUpload
+                            || (hasInternalLiveClassroom && (isLiveOnly || isHybrid))
+                            || (!hasInternalLiveClassroom && joinAction)
+                            || watchAction
+                          )
                           return <article className="learning-lecture" key={lecture.id}>
                             <div className="learning-lecture-index">{lecture.position + 1}</div>
                             <div className="learning-lecture-copy">
@@ -183,15 +219,43 @@ export function LearningPage() {
                               <span>{humanize(lecture.deliveryMode)}{lecture.durationMinutes ? ` · ${lecture.durationMinutes} min` : ''}</span>
                               {lecture.scheduledAt && <small>{new Date(lecture.scheduledAt).toLocaleString()}</small>}
                               {lecture.description && <div className="learning-lecture-rich-description"><RichContent content={lecture.description}/></div>}
-                              {(deliveryActions.length > 0 || state.videoLectureIds.includes(lecture.id) || hasInternalLiveClassroom) && <div className="learning-delivery-actions">
-                                {state.videoLectureIds.includes(lecture.id) && <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`}>Watch private video</Link>}
-                                {hasInternalLiveClassroom && <Link className="button button-small" to={`/learn/${batchId}/live/${lecture.id}`}>Join live classroom</Link>}
-                                {classroomRecording && <Link className="button button-small button-secondary" to={`/recording/${classroomRecording.recordingId}`}>Watch class recording</Link>}
-                                {deliveryActions.filter((action) => !(hasInternalLiveClassroom && action.actionKind === 'join')).map((action) => action.provider === 'google_drive' && action.actionKind === 'watch' ? (
-                                  <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} key={`${action.lectureId}-${action.actionKind}`}>{action.label}</Link>
-                                ) : (
-                                  <a className="button button-small" href={action.actionUrl} target="_blank" rel="noreferrer" key={`${action.lectureId}-${action.actionKind}`}>{action.label}</a>
-                                ))}
+                              {showDeliveryActions && <div className="learning-delivery-actions">
+                                {showPrivateUpload && <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`}>Watch private video</Link>}
+                                {hasInternalLiveClassroom && isLiveOnly && !liveEnded && (
+                                  <Link className="button button-small" to={`/learn/${batchId}/live/${lecture.id}`}>Join live classroom</Link>
+                                )}
+                                {hasInternalLiveClassroom && isLiveOnly && liveEnded && (
+                                  <span className="learning-delivery-ended" role="status">Class ended</span>
+                                )}
+                                {hasInternalLiveClassroom && isHybrid && !liveEnded && (
+                                  <Link className="button button-small" to={`/learn/${batchId}/live/${lecture.id}`}>Join live classroom</Link>
+                                )}
+                                {hasInternalLiveClassroom && isHybrid && liveEnded && watchAction && (
+                                  watchAction.provider === 'google_drive' ? (
+                                    <Link className="button button-small button-secondary" to={`/learn/${batchId}/lecture/${lecture.id}`}>{watchAction.label}</Link>
+                                  ) : (
+                                    <a className="button button-small button-secondary" href={watchAction.actionUrl} target="_blank" rel="noreferrer">{watchAction.label}</a>
+                                  )
+                                )}
+                                {hasInternalLiveClassroom && isHybrid && liveEnded && !watchAction && classroomAccess?.recordingId && (
+                                  <Link className="button button-small button-secondary" to={`/recording/${classroomAccess.recordingId}`}>Watch recording</Link>
+                                )}
+                                {hasInternalLiveClassroom && isHybrid && liveEnded && !watchAction && !classroomAccess?.recordingId && recordingProcessing && (
+                                  <span className="learning-delivery-pending" role="status">Recording is processing…</span>
+                                )}
+                                {hasInternalLiveClassroom && isHybrid && liveEnded && !watchAction && !classroomAccess?.recordingId && !recordingProcessing && (
+                                  <span className="learning-delivery-ended" role="status">Class ended</span>
+                                )}
+                                {!hasInternalLiveClassroom && joinAction && (
+                                  <a className="button button-small" href={joinAction.actionUrl} target="_blank" rel="noreferrer">{joinAction.label}</a>
+                                )}
+                                {!hasInternalLiveClassroom && watchAction && (
+                                  watchAction.provider === 'google_drive' ? (
+                                    <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`}>{watchAction.label}</Link>
+                                  ) : (
+                                    <a className="button button-small" href={watchAction.actionUrl} target="_blank" rel="noreferrer">{watchAction.label}</a>
+                                  )
+                                )}
                               </div>}
                               <ResourceLinks resources={lectureResources} title="Lecture resources" />
                               {(deliveryActions.length > 0 || state.videoLectureIds.includes(lecture.id) || hasInternalLiveClassroom) && <small className="learning-provider-note">{hasInternalLiveClassroom ? "Live classroom opens automatically 15 minutes before class · attendance is automatic" : "Access checked for your enrollment · private video links expire after 60 minutes"}</small>}

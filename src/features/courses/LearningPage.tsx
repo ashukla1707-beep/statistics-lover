@@ -3,7 +3,6 @@ import { Link, useParams } from 'react-router-dom'
 import { BackLink } from '../../components/ui/BackLink'
 import { RichContent } from '../../components/ui/RichContent'
 import { useAuth } from '../auth'
-import { requireSupabase } from '../../services/supabase/client'
 import { loadMyBatchAttendance, type StudentAttendanceRecord } from '../admin/attendanceService'
 import { loadStudentCourseEnrollments, type StudentCourseEnrollment } from './courseService'
 import {
@@ -12,7 +11,6 @@ import {
   loadBatchLearningResources,
   loadBatchLectureVideoIds,
   loadBatchLiveClassroomAccess,
-  syncStudentDrivePlaybackSession,
   type LectureDeliveryAction,
   type StudentLiveClassroomAccess,
   type StudentLearningResource,
@@ -57,13 +55,6 @@ export function LearningPage() {
   const { batchId = '' } = useParams()
   const { identity } = useAuth()
   const [state, setState] = useState<LearningState>({ enrollment: null, subjects: [], deliveryActions: [], resources: [], attendance: [], videoLectureIds: [], classroomAccess: [], error: null, loaded: false })
-
-  useEffect(() => {
-    const { data: { subscription } } = requireSupabase().auth.onAuthStateChange((_event, session) => {
-      void syncStudentDrivePlaybackSession(session?.access_token ?? null, session?.expires_at).catch(() => undefined)
-    })
-    return () => subscription.unsubscribe()
-  }, [])
 
   useEffect(() => {
     if (!identity?.userId || !batchId) return

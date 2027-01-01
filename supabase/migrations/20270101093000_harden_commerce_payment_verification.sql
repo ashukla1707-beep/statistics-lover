@@ -501,6 +501,7 @@ with check (
 create policy enrollments_update_owner on public.enrollments for update to authenticated
 using ((select private.is_active_user()) and (select private.has_role('owner'::public.app_role)))
 with check ((select private.is_active_user()) and (select private.has_role('owner'::public.app_role)));
+grant update on table public.enrollments to authenticated;
 create policy enrollments_delete_owner on public.enrollments for delete to authenticated
 using ((select private.is_active_user()) and (select private.has_role('owner'::public.app_role)));
 

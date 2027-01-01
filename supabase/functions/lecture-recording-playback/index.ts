@@ -150,7 +150,7 @@ function googleDriveFileId(reference: string) {
   try {
     const url = new URL(reference);
     if (url.protocol !== "https:" || url.hostname.toLowerCase() !== "drive.google.com") return null;
-    const path = url.pathname.match(/^\\/file\\/d\\/([^/?#]+)/);
+    const path = url.pathname.match(/^\/file\/d\/([^/?#]+)/);
     if (path && path[1]) return path[1];
     if (url.pathname === "/open" || url.pathname === "/uc") return url.searchParams.get("id");
     return null;
@@ -216,7 +216,7 @@ async function loadAuthorizedDriveSource(
   );
   if (!enrollment) return null;
 
-  return { fileId, batchId: subject.batch_id };
+  return { fileId };
 }
 
 function driveCorsHeaders(origin: string) {
@@ -281,7 +281,7 @@ async function issueDrivePlaybackTicket(
 }
 
 function supabaseUrlForPlayback() {
-  return Deno.env.get("SUPABASE_URL")!.replace(/\\/$/, "") + "/functions/v1/lecture-recording-playback";
+  return Deno.env.get("SUPABASE_URL")!.replace(/\/$/, "") + "/functions/v1/lecture-recording-playback";
 }
 
 async function streamDrivePlayback(

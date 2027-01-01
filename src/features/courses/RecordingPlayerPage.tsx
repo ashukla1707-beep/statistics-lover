@@ -1,13 +1,15 @@
 import Hls, { type Level } from 'hls.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
-import { BackLink } from '../../components/ui/BackLink'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { consumeRecordingVideoFullscreenGesture } from './playerFullscreen'
 import { requireSupabase } from '../../services/supabase/client'
 import '../../styles/live-classroom.css'
 
 type QualityOption = { index: number; label: string }
 type FullscreenDocument = Document & { webkitFullscreenElement?: Element | null }
-type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void }
+type FullscreenVideo = HTMLVideoElement & {
+  webkitEnterFullscreen?: () => void
+}
 
 function getFullscreenElement() {
   const fullscreenDocument = document as FullscreenDocument
@@ -34,9 +36,10 @@ function getQualityLabel(level: Level) {
 export function RecordingPlayerPage() {
   const { recordingId = '' } = useParams()
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const playerCardRef = useRef<HTMLElement | null>(null)
   const hlsRef = useRef<Hls | null>(null)
   const controlsTimerRef = useRef<number | null>(null)
+  const nativeFullscreenEnteredRef = useRef(false)
+  const nativeFullscreenExitHandledRef = useRef(false)
   const resumeKey = recordingId ? `sl-recording-position:${recordingId}` : ''
 
   const [loading, setLoading] = useState(true)
@@ -57,6 +60,44 @@ export function RecordingPlayerPage() {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [autoplayBlocked, setAutoplayBlocked] = useState(false)
+  const navigate = useNavigate()
+  const location = useLocation()
+  const routeState = location.state as { returnTo?: string } | null
+  const returnTo = routeState?.returnTo || '/dashboard'
+
+  const navigateBackToCourse = useCallback(() => {
+    const historyIndex = (window.history.state as { idx?: number } | null)?.idx
+    if (typeof historyIndex === 'number' && historyIndex > 0) {
+      navigate(-1)
+    } else {
+      navigate(returnTo, { replace: true })
+    }
+  }, [navigate, returnTo])
+
+  const attachVideoElement = useCallback((element: HTMLVideoElement | null) => {
+    videoRef.current = element
+    if (!element || !consumeRecordingVideoFullscreenGesture()) return
+
+    const video = element as FullscreenVideo
+    nativeFullscreenExitHandledRef.current = false
+    video.controls = true
+
+    try {
+      if (typeof video.requestFullscreen === 'function') {
+        void video.requestFullscreen().catch(() => {
+          video.controls = false
+          nativeFullscreenEnteredRef.current = false
+        })
+      } else if (typeof video.webkitEnterFullscreen === 'function') {
+        video.webkitEnterFullscreen()
+      } else {
+        video.controls = false
+      }
+    } catch {
+      video.controls = false
+      nativeFullscreenEnteredRef.current = false
+    }
+  }, [])
 
   const clearControlsTimer = useCallback(() => {
     if (controlsTimerRef.current !== null) {
@@ -280,17 +321,47 @@ export function RecordingPlayerPage() {
 
   useEffect(() => {
     const onFullscreen = () => {
-      setIsFullscreen(getFullscreenElement() === document.documentElement)
-      setControlsVisible(true)
+      const active = getFullscreenElement() === videoRef.current
+      if (active) {
+        nativeFullscreenEnteredRef.current = true
+        nativeFullscreenExitHandledRef.current = false
+        setIsFullscreen(true)
+        setControlsVisible(true)
+        return
+      }
+      setIsFullscreen(false)
+      if (nativeFullscreenEnteredRef.current && !nativeFullscreenExitHandledRef.current) {
+        nativeFullscreenEnteredRef.current = false
+        nativeFullscreenExitHandledRef.current = true
+        navigateBackToCourse()
+      }
     }
+    const onWebkitBeginFullscreen = () => {
+      nativeFullscreenEnteredRef.current = true
+      nativeFullscreenExitHandledRef.current = false
+      setIsFullscreen(true)
+    }
+    const onWebkitEndFullscreen = () => {
+      if (!nativeFullscreenEnteredRef.current || nativeFullscreenExitHandledRef.current) return
+      nativeFullscreenEnteredRef.current = false
+      nativeFullscreenExitHandledRef.current = true
+      setIsFullscreen(false)
+      navigateBackToCourse()
+    }
+
+    const video = videoRef.current as FullscreenVideo | null
     document.addEventListener('fullscreenchange', onFullscreen)
     document.addEventListener('webkitfullscreenchange', onFullscreen)
-    onFullscreen()
+    video?.addEventListener('webkitbeginfullscreen', onWebkitBeginFullscreen as EventListener)
+    video?.addEventListener('webkitendfullscreen', onWebkitEndFullscreen as EventListener)
+
     return () => {
       document.removeEventListener('fullscreenchange', onFullscreen)
       document.removeEventListener('webkitfullscreenchange', onFullscreen)
+      video?.removeEventListener('webkitbeginfullscreen', onWebkitBeginFullscreen as EventListener)
+      video?.removeEventListener('webkitendfullscreen', onWebkitEndFullscreen as EventListener)
     }
-  }, [])
+  }, [navigateBackToCourse])
 
   useEffect(() => () => clearControlsTimer(), [clearControlsTimer])
 
@@ -312,12 +383,16 @@ export function RecordingPlayerPage() {
     const video = videoRef.current as FullscreenVideo | null
     if (!video) return
     try {
+      video.controls = true
       if (typeof video.requestFullscreen === 'function') {
-        void video.requestFullscreen().catch(() => undefined)
-      } else {
-        video.webkitEnterFullscreen?.()
+        void video.requestFullscreen().catch(() => {
+          video.controls = false
+        })
+      } else if (typeof video.webkitEnterFullscreen === 'function') {
+        video.webkitEnterFullscreen()
       }
     } catch {
+      video.controls = false
       // Native video fullscreen is optional; playback remains available inline.
     }
   }, [])
@@ -400,11 +475,11 @@ export function RecordingPlayerPage() {
   const hasAdaptiveQuality = qualityOptions.length > 0
 
   return (
-    <section className={`live-classroom-page recording-page recording-player-page${isFullscreen ? ' is-fullscreen' : ''}`}>
+    <section className="live-classroom-page recording-page recording-player-page">
       <div className="live-classroom-ambient" aria-hidden="true" />
       <div className="container live-classroom-shell recording-player-shell">
         <header className="recording-player-page-header">
-          <BackLink to="/dashboard">Back to dashboard</BackLink>
+          <button type="button" className="recording-player-back" onClick={navigateBackToCourse}>← Back to course</button>
           <div className="live-classroom-heading">
             <div className="live-classroom-heading-copy">
               <span className="eyebrow">Statistics Lover · Saved class</span>
@@ -416,7 +491,6 @@ export function RecordingPlayerPage() {
         </header>
 
         <section
-          ref={playerCardRef}
           className={`live-classroom-call recording-player-card${controlsVisible ? '' : ' is-controls-hidden'}`}
           onPointerMove={revealControls}
           onPointerDown={revealControls}
@@ -426,7 +500,7 @@ export function RecordingPlayerPage() {
         >
           <div className="recording-player-stage" onClick={revealControls}>
             <video
-              ref={videoRef}
+              ref={attachVideoElement}
               playsInline
               preload="metadata"
               className="recording-player-video"

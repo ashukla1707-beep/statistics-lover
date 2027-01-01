@@ -94,7 +94,15 @@ function PageReturnRestoration() {
   // position when the student exits fullscreen or presses Back.
   useEffect(() => {
     const entryKey = `statistics-lover:history-scroll:v1:${location.key}`
+    let restoring = false
+    let restored = false
+    let restoreFrame = 0
+    let restoreTimeout = 0
+    let resizeObserver: ResizeObserver | null = null
+    let savedPosition: { pathname?: string; search?: string; scrollX?: number; scrollY?: number } | null = null
+
     const saveEntryScroll = () => {
+      if (restoring && !restored) return
       try {
         sessionStorage.setItem(entryKey, JSON.stringify({
           pathname: location.pathname,
@@ -107,41 +115,61 @@ function PageReturnRestoration() {
       }
     }
 
+    const finishRestore = (force = false) => {
+      if (restored) return
+      const targetY = Math.max(0, Number(savedPosition?.scrollY) || 0)
+      const maximumY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+      if (!force && maximumY + 24 < targetY) return
+
+      restored = true
+      restoring = false
+      window.scrollTo({
+        left: Math.max(0, Number(savedPosition?.scrollX) || 0),
+        top: Math.min(targetY, maximumY),
+        behavior: 'instant',
+      })
+      resizeObserver?.disconnect()
+      if (restoreTimeout) window.clearTimeout(restoreTimeout)
+      saveEntryScroll()
+    }
+
     window.history.scrollRestoration = 'manual'
-    let restoreFrame = 0
     try {
       const saved = sessionStorage.getItem(entryKey)
-      const parsed = saved ? JSON.parse(saved) as {
-        pathname?: string
-        search?: string
-        scrollX?: number
-        scrollY?: number
-      } : null
-      if (parsed?.pathname === location.pathname && parsed.search === location.search) {
-        restoreFrame = window.requestAnimationFrame(() => {
-          window.scrollTo({
-            left: Number(parsed.scrollX) || 0,
-            top: Number(parsed.scrollY) || 0,
-            behavior: 'instant',
-          })
-          saveEntryScroll()
-        })
-      } else {
-        restoreFrame = window.requestAnimationFrame(() => {
-          window.scrollTo({ left: 0, top: 0, behavior: 'instant' })
-          saveEntryScroll()
-        })
-      }
+      savedPosition = saved ? JSON.parse(saved) as typeof savedPosition : null
     } catch {
-      restoreFrame = window.requestAnimationFrame(() => {
-        window.scrollTo({ left: 0, top: 0, behavior: 'instant' })
-      })
+      savedPosition = null
+    }
+
+    if (
+      savedPosition?.pathname === location.pathname
+      && savedPosition.search === location.search
+    ) {
+      restoring = true
+      resizeObserver = typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => finishRestore(false))
+      resizeObserver?.observe(document.documentElement)
+
+      const attemptRestore = () => {
+        finishRestore(false)
+        if (!restored) restoreFrame = window.requestAnimationFrame(attemptRestore)
+      }
+      restoreFrame = window.requestAnimationFrame(attemptRestore)
+      // If the current page content is shorter than the saved position even
+      // after loading, restore to the maximum available position eventually.
+      restoreTimeout = window.setTimeout(() => finishRestore(true), 10_000)
+    } else {
+      window.scrollTo({ left: 0, top: 0, behavior: 'instant' })
+      saveEntryScroll()
     }
 
     window.addEventListener('scroll', saveEntryScroll, { passive: true })
     window.addEventListener('pagehide', saveEntryScroll)
     return () => {
-      window.cancelAnimationFrame(restoreFrame)
+      if (restoreFrame) window.cancelAnimationFrame(restoreFrame)
+      if (restoreTimeout) window.clearTimeout(restoreTimeout)
+      resizeObserver?.disconnect()
       saveEntryScroll()
       window.removeEventListener('scroll', saveEntryScroll)
       window.removeEventListener('pagehide', saveEntryScroll)

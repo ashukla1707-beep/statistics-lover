@@ -82,8 +82,8 @@ begin
      or position('available_at=excluded.available_at' in lower(enqueue_definition))=0
      or position('available_at is distinct from excluded.available_at' in lower(enqueue_definition))=0
      or position('attempts=0' in lower(enqueue_definition))=0
-     or position(\"status='pending'\" in lower(enqueue_definition))=0
-     or position(\"status in ('skipped','failed')\" in lower(enqueue_definition))=0 then
+     or position('status=''pending''' in lower(enqueue_definition))=0
+     or position('status in (''skipped'',''failed'')' in lower(enqueue_definition))=0 then
     raise exception 'Push outbox must follow a rescheduled notification availability time and reset delivery state';
   end if;
 

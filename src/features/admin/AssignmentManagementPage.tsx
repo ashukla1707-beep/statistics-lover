@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { AdminDialog } from '../../components/ui/AdminDialog'
 import { BackLink } from '../../components/ui/BackLink'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
@@ -126,7 +127,7 @@ export function AssignmentManagementPage({teacherMode=false}:{teacherMode?:boole
       <CollectionPager page={assignmentPager.page} totalPages={assignmentPager.totalPages} pageSize={assignmentPager.pageSize} totalItems={visible.length} onPageChange={assignmentPager.setPage} onPageSizeChange={assignmentPager.setPageSize}/>
     </section>
 
-    {form&&<section className="admin-panel assignment-editor"><form className="admin-form" onSubmit={saveAssignment}>
+    {form&&<AdminDialog title={form.id?'Edit assignment':'New assignment'} onClose={()=>setForm(null)} error={error}><form className="admin-form" onSubmit={saveAssignment}>
       <div className="admin-form-subheading"><strong>{form.id?'Edit assignment':'New assignment'}</strong><button type="button" className="admin-text-button" onClick={()=>setForm(null)}>Close</button></div>
       <div className="admin-form-grid">
         <label className="form-field admin-field-wide"><span>Title</span><input required minLength={2} maxLength={180} value={form.title} onChange={(e)=>setForm((x)=>x&&({...x,title:e.target.value}))}/></label>
@@ -138,7 +139,7 @@ export function AssignmentManagementPage({teacherMode=false}:{teacherMode?:boole
         <label className="form-field"><span>Position</span><input type="number" min={0} value={form.position} onChange={(e)=>setForm((x)=>x&&({...x,position:Number(e.target.value)}))}/></label>
         <label className="staff-check"><input type="checkbox" checked={form.allowLate} onChange={(e)=>setForm((x)=>x&&({...x,allowLate:e.target.checked}))}/><span>Allow late submission</span></label>
       </div><div className="admin-form-actions"><button className="button button-small" disabled={saving}>{saving?'Saving…':'Save assignment'}</button></div>
-    </form></section>}
+    </form></AdminDialog>}
 
     {selected&&<section className="admin-panel submission-panel"><div className="admin-panel-heading compact"><div><span>Student work</span><h2>{selected.title}</h2></div><span>{submissions.length} submissions</span></div>
       {!submissions.length&&<p className="admin-empty">No submissions yet.</p>}

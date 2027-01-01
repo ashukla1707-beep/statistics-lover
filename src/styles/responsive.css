@@ -475,7 +475,7 @@ html{color-scheme:light}
 
 /* Mobile navigation drawer: clear hierarchy, true overlay, and a locked page behind it. */
 @media (max-width:1180px){
-  .app-shell .site-header{z-index:80}
+  .app-shell .site-header{z-index:80;backdrop-filter:none;-webkit-backdrop-filter:none}
   .app-shell .mobile-nav-backdrop{
     position:fixed;
     inset:78px 0 0;

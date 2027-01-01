@@ -1,3 +1,36 @@
+## Latest handoff update — January 1, 2027: restore Drive player parity with the working local/R2 fullscreen flow
+
+### User report / root cause
+- User confirmed the saved local/R2 recording player now behaves correctly, but Google Drive lecture recordings were behaving differently and asked for parity.
+- Traced the regression to the provider-specific navigation refactor: `openLectureVideo` had accidentally stopped passing `enterNativeFullscreen: true` in its router state. The R2 `openClassRecording` path still passed the flag. As a result, `LecturePlayerPage` computed `shouldEnterFullscreen = false`, so it did not run the same one-tap native fullscreen launch as the R2 player.
+- During that same refactor, the Drive URL setup was still sequential after the lecture context RPC, increasing the time the video sat without a source.
+
+### Fixes
+- Corrected `src/features/courses/LearningPage.tsx`:
+  - R2 saved recording navigation continues to pass `enterNativeFullscreen: true`, with no Drive-only provider field.
+  - Google Drive and private uploaded video navigation now pass `enterNativeFullscreen: true` plus `watchProvider` (`google_drive` or `supabase_storage`) to the lecture player.
+- Updated `src/features/courses/LecturePlayerPage.tsx`:
+  - Reads the provider-specific route intent so Drive/private video gets the exact same one-tap native fullscreen launch as R2.
+  - Starts `loadStudentLecturePlayerContext` and the appropriate secure playback URL preparation concurrently (`Promise.all`) instead of waiting for the access-context RPC before initializing the protected Drive Service Worker route.
+  - Source is attached only after the lecture access context validates the selected watch action. The source remains the same-origin `/__sl-drive-playback/lecture/<id>` relay; no Google Drive URL is exposed.
+  - If the route is opened directly without Watch navigation state, the existing secure playback URL fallback is preserved.
+  - When playback actually starts, the launch surface is released just as it is for the local recording player.
+  - On lookup errors, the launch state is cleared so the error UI is not hidden.
+- The fullscreen exit / browser fallback behavior and per-history-entry return position are preserved. No changes to local/R2 fullscreen logic or protected Drive backend/security checks.
+
+### Verification and rollout
+- GitHub Quality #1394 (run ID `53151293496`) PASSED: Supabase migration-version validation, TypeScript, 33 unit tests, ESLint, production build.
+- Latest app commit: `f6c62cf3f777c631d3adcf767c6842f8cbf3afa5`.
+- PR #99 remains OPEN / DRAFT / UNMERGED.
+- No Supabase/Edge Function/R2/Production changes.
+- Fresh Cloudflare frontend deployment is required to test the parity fix on Android; this session did not deploy the Cloudflare Worker.
+
+### Acceptance
+1. Tap a local/R2 Watch recording and confirm the already-working flow is unchanged.
+2. Tap a Google Drive Watch recording once. It should now pass the fullscreen launch flag and request native fullscreen the same way as local/R2.
+3. Confirm Drive media source initialization starts in parallel with the lecture-context check, then attaches only after server-side student access is confirmed.
+4. Play for at least 30 seconds, exit native fullscreen, and confirm return to the same Learning page position.
+5. Repeat for a private uploaded lecture. Production remains untouched.
 ## Latest handoff update — January 1, 2027: suppress old player layout flash during one-tap fullscreen handoff
 
 ### Evidence from user screen recording

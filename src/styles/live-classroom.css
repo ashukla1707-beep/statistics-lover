@@ -346,3 +346,131 @@
     width:100%;
   }
 }
+
+
+/* Recording player refinements: persistent full-screen controls and touch-friendly autoplay fallback. */
+.recording-player-autoplay{
+  position:absolute;
+  inset:0;
+  z-index:4;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:.65rem;
+  width:100%;
+  border:0;
+  background:rgba(3,8,18,.42);
+  color:#fff;
+  cursor:pointer;
+  touch-action:manipulation;
+}
+.recording-player-autoplay span{
+  display:grid;
+  place-items:center;
+  width:68px;
+  height:68px;
+  padding-left:5px;
+  border:1px solid rgba(255,255,255,.5);
+  border-radius:50%;
+  background:rgba(30,135,126,.95);
+  box-shadow:0 8px 28px rgba(0,0,0,.35);
+  font-size:1.65rem;
+}
+.recording-player-autoplay strong{
+  padding:.55rem .85rem;
+  border-radius:999px;
+  background:rgba(3,8,18,.82);
+  font-size:.85rem;
+}
+.recording-player-footer{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:.35rem 1rem;
+  color:#92a1b9;
+  font-size:.68rem;
+  line-height:1.45;
+}
+.recording-player-controls select:disabled{
+  opacity:.9;
+  color:#d4deed;
+  cursor:default;
+}
+.recording-player-card:fullscreen,
+.recording-player-card:-webkit-full-screen{
+  position:fixed;
+  inset:0;
+  z-index:2147483000;
+  display:flex;
+  flex-direction:column;
+  gap:.65rem;
+  box-sizing:border-box;
+  width:100vw;
+  height:100vh;
+  height:100dvh;
+  max-width:none;
+  max-height:100dvh;
+  margin:0;
+  padding:max(.65rem,env(safe-area-inset-top)) max(.65rem,env(safe-area-inset-right)) max(.65rem,env(safe-area-inset-bottom)) max(.65rem,env(safe-area-inset-left));
+  overflow-y:auto;
+  border:0;
+  border-radius:0;
+  background:#020617;
+  box-shadow:none;
+}
+.recording-player-card:fullscreen .recording-player-stage,
+.recording-player-card:-webkit-full-screen .recording-player-stage{
+  flex:1 1 auto;
+  min-height:0;
+  aspect-ratio:auto;
+  border:0;
+  border-radius:10px;
+}
+.recording-player-card:fullscreen .recording-player-controls,
+.recording-player-card:-webkit-full-screen .recording-player-controls{
+  flex:0 0 auto;
+  padding:.75rem .9rem;
+  border-radius:12px;
+}
+.recording-player-card:fullscreen .recording-player-options,
+.recording-player-card:-webkit-full-screen .recording-player-options{
+  flex-wrap:wrap;
+}
+.recording-player-card:fullscreen .recording-player-footer,
+.recording-player-card:-webkit-full-screen .recording-player-footer{
+  flex:0 0 auto;
+  padding:0 .2rem;
+}
+@media(max-width:650px){
+  .recording-player-card:fullscreen,
+  .recording-player-card:-webkit-full-screen{
+    gap:.45rem;
+    padding:max(.45rem,env(safe-area-inset-top)) max(.45rem,env(safe-area-inset-right)) max(.45rem,env(safe-area-inset-bottom)) max(.45rem,env(safe-area-inset-left));
+  }
+  .recording-player-card:fullscreen .recording-player-stage,
+  .recording-player-card:-webkit-full-screen .recording-player-stage{
+    min-height:120px;
+    border-radius:8px;
+  }
+  .recording-player-card:fullscreen .recording-player-controls,
+  .recording-player-card:-webkit-full-screen .recording-player-controls{
+    padding:.55rem;
+    gap:.55rem;
+  }
+  .recording-player-card:fullscreen .recording-player-options,
+  .recording-player-card:-webkit-full-screen .recording-player-options{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    width:100%;
+  }
+  .recording-player-card:fullscreen .recording-player-options label,
+  .recording-player-card:-webkit-full-screen .recording-player-options label{
+    justify-content:space-between;
+  }
+  .recording-player-card:fullscreen .recording-player-footer,
+  .recording-player-card:-webkit-full-screen .recording-player-footer{
+    display:grid;
+  }
+}

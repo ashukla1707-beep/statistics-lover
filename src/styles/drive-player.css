@@ -71,3 +71,113 @@
 
 .lecture-player-media video{display:block;width:100%;height:100%;border:0;background:#000;object-fit:contain}
 .lecture-player-media video:focus-visible{outline:2px solid #ff8bb5;outline-offset:-2px}
+
+
+/* Native <video> sources (protected Drive relay / private R2) expose the
+   Statistics Lover fullscreen action on touch devices. Keep it away from the
+   browser's bottom video timeline so it remains easy to tap. */
+.lecture-player-stage-video .lecture-player-fullscreen{
+  top:12px;
+  right:12px;
+  bottom:auto;
+  z-index:50;
+  width:44px;
+  height:44px;
+  border:1px solid rgba(255,255,255,.3);
+  border-radius:10px;
+  background:rgba(3,9,20,.78);
+  box-shadow:0 3px 14px rgba(0,0,0,.38);
+}
+.lecture-player-stage-video .lecture-player-fullscreen:active{
+  background:rgba(15,28,48,.95);
+}
+
+/* CSS fullscreen fallback for mobile browsers/custom tabs that expose no
+   usable Element.requestFullscreen() for a div. The page content is hidden
+   behind a fixed video stage; the video keeps its native controls and aspect. */
+.lecture-player-stage-mobile-fullscreen{
+  position:fixed!important;
+  inset:0!important;
+  z-index:2147483000!important;
+  width:100vw!important;
+  width:100dvw!important;
+  height:100vh!important;
+  height:100dvh!important;
+  min-height:0!important;
+  max-width:none!important;
+  max-height:none!important;
+  aspect-ratio:auto!important;
+  margin:0!important;
+  border:0!important;
+  border-radius:0!important;
+  overflow:hidden!important;
+  background:#000!important;
+  box-shadow:none!important;
+  display:grid!important;
+  place-items:center!important;
+  padding:0!important;
+}
+.lecture-player-stage-mobile-fullscreen .lecture-player-media{
+  position:absolute!important;
+  inset:0!important;
+  left:0!important;
+  top:0!important;
+  width:100%!important;
+  height:100%!important;
+  max-width:none!important;
+  max-height:none!important;
+  aspect-ratio:auto!important;
+  transform:none!important;
+  transform-origin:center center!important;
+  will-change:auto!important;
+}
+.lecture-player-stage-mobile-fullscreen .lecture-player-media video{
+  display:block!important;
+  width:100%!important;
+  height:100%!important;
+  max-width:none!important;
+  max-height:none!important;
+  object-fit:contain!important;
+  background:#000!important;
+}
+.lecture-player-stage-mobile-fullscreen .lecture-player-overlay{
+  position:absolute!important;
+  inset:0!important;
+  left:0!important;
+  top:0!important;
+  width:100%!important;
+  height:100%!important;
+  max-width:none!important;
+  max-height:none!important;
+  aspect-ratio:auto!important;
+  transform:none!important;
+  z-index:60!important;
+}
+.lecture-player-stage-mobile-fullscreen .lecture-player-corner-controls{
+  position:absolute!important;
+  inset:0!important;
+  width:100%!important;
+  height:100%!important;
+}
+.lecture-player-stage-mobile-fullscreen .lecture-player-fullscreen{
+  top:max(12px,env(safe-area-inset-top))!important;
+  right:max(12px,env(safe-area-inset-right))!important;
+  bottom:auto!important;
+  width:48px!important;
+  height:48px!important;
+  z-index:70!important;
+  background:rgba(3,9,20,.82)!important;
+}
+.lecture-player-stage:fullscreen .lecture-player-media video{
+  width:100%;
+  height:100%;
+  object-fit:contain;
+}
+@media(max-width:700px){
+  .lecture-player-stage-video .lecture-player-fullscreen{
+    top:8px;
+    right:8px;
+    width:42px;
+    height:42px;
+  }
+}

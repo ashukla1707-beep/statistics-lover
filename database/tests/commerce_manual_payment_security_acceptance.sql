@@ -267,7 +267,7 @@ begin
   ) then
     raise exception 'anonymous role can manually verify payments';
   end if;
-end $$;
+end $commerce_test$;
 
 -- A genuine delayed Razorpay capture can still settle an expired/cancelled
 -- local order, but only for the exact bound gateway order and exact amount.

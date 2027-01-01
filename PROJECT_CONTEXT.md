@@ -1,3 +1,15 @@
+## Latest handoff update — January 1, 2027: native mobile video fullscreen; remove custom button and forced orientation
+
+- User clarified that the custom fullscreen control was the problem: it rotates the phone briefly, then returns to portrait; entering fullscreen and using the phone's Auto-rotate setting produces the desired landscape behavior.
+- Removed the Statistics Lover custom fullscreen button from `src/features/courses/LecturePlayerPage.tsx`, including its click handler, Android page-level fullscreen bridge, CSS fixed-viewport fallback, and custom fullscreen classes.
+- Removed all page-level programmatic orientation locking/unlocking (`screen.orientation.lock('landscape')` and `unlock()`). The page no longer attempts to override device orientation.
+- Fullscreen is now delegated to the native browser/player controls on the HTML5 `<video controls>` element. External iframe providers retain their own `allowFullScreen` controls. Mobile orientation is left to Android/iOS/browser and the device's Auto-rotate setting.
+- Kept viewport/resize/orientation change observation only to refresh responsive player sizing; it does not change orientation.
+- Removed custom fullscreen button CSS, stage fullscreen CSS and fixed viewport fallback styles from `src/styles/drive-player.css`. Video native controls and the video layout remain.
+- Latest app commit: `6dba2d740fe43690a9f304bb9347bfdc08204557` plus CSS cleanup commit `856bf938d2bd48afce2a446085c98505b6169731`.
+- GitHub Quality #1339 (run ID `53139687286`) PASSED: Supabase migration version validation, TypeScript, 33 tests, ESLint and production build.
+- Current feature branch: `feature/integrated-live-classroom-attendance`; PR #99 remains draft/unmerged. No backend or Production changes.
+- Latest Cloudflare frontend deployment has not been performed from this session; rebuild Cloudflare from the latest feature branch before checking the phone behavior. To test automatic rotation, use the native fullscreen icon in the video controls and leave the device's Auto-rotate setting enabled. With Auto-rotate disabled, native fullscreen may remain portrait by design.
 ## Latest handoff update — January 1, 2027: faster protected Drive playback and reliable mobile fullscreen
 
 ### User report and screen recording

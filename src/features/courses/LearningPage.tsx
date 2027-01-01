@@ -8,7 +8,6 @@ import { RichContent } from '../../components/ui/RichContent'
 void import('./RecordingPlayerPage')
 void import('./LecturePlayerPage')
 import { useAuth } from '../auth'
-import { armNativeVideoFullscreenFromGesture, armRecordingVideoFullscreenFromGesture } from './playerFullscreen'
 import { loadMyBatchAttendance, type StudentAttendanceRecord } from '../admin/attendanceService'
 import { loadStudentCourseEnrollments, type StudentCourseEnrollment } from './courseService'
 import {
@@ -74,10 +73,9 @@ export function LearningPage() {
     ) return
 
     event.preventDefault()
-    armRecordingVideoFullscreenFromGesture()
     flushSync(() => {
       navigate(`/recording/${recordingId}`, {
-        state: { returnTo: location.pathname + location.search },
+        state: { returnTo: location.pathname + location.search, enterNativeFullscreen: true },
       })
     })
   }
@@ -92,7 +90,6 @@ export function LearningPage() {
     ) return
 
     event.preventDefault()
-    armNativeVideoFullscreenFromGesture()
     flushSync(() => {
       navigate(`/learn/${batchId}/lecture/${lectureId}`, {
         state: { returnTo: location.pathname + location.search },

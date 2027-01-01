@@ -3,6 +3,7 @@ import { BackLink } from '../../components/ui/BackLink'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
+import { formatVideoBytes } from './lectureVideoService'
 import {
   deleteTemporaryLiveClassroomRecording,
   forceDeleteTemporaryLiveClassroomRecording,

@@ -243,6 +243,18 @@ export async function loadBatchLiveClassroomAccess(batchId: string): Promise<Stu
   }))
 }
 
+export async function loadStudentDriveRecordingPlayback(lectureId: string): Promise<string> {
+  const { data, error } = await requireSupabase().functions.invoke('lecture-recording-playback', {
+    body: { action: 'issueDrivePlayback', lectureId },
+  })
+  if (error) throw new Error(error.message || 'Secure Google Drive playback could not be initialized.')
+  const payload = data as { format?: string; playbackUrl?: string } | null
+  if (payload?.format !== 'drive-proxy' || !payload.playbackUrl) {
+    throw new Error('The secure recording player did not return a playback session.')
+  }
+  return payload.playbackUrl
+}
+
 export async function loadStudentLectureVideoPlayback(batchId: string, lectureId: string): Promise<string | null> {
   const client = requireSupabase()
   const { data, error } = await client.rpc('get_lecture_video_playback', {

@@ -432,7 +432,7 @@ export function LecturePlayerPage() {
           className="lecture-player-stage"
           role="region"
           tabIndex={0}
-          aria-label={`${state.lecture?.title ?? 'Recording'} recording`
+          aria-label={`${state.lecture?.title ?? 'Recording'} recording`}
         >
           <div className="lecture-player-media">
             {state.action && state.action.provider !== 'supabase_storage' && state.action.provider !== 'google_drive' ? (

@@ -2978,7 +2978,7 @@ The owner-approved next task from the earlier release milestone remains the high
 ### Announcement & notification repair — dedicated branch (2027-01-01)
 
 - Dedicated repair branch: `fix/announcement-notification-pipeline`, created from the then-current `develop` head `0bb4d856e52ccd539138c86ff530069dfcae5989`.
-- Latest verified implementation commit before this documentation-only refresh: `993e83f9f3038e28105c1f787d8e09813d04198e`.
+- Latest implementation commit for the primary-channel guarantee: `fc16fa8bca014f480ca84cf7b80c38f61f4d76bb`.
 - This work is **not merged into develop**. Do not merge automatically; wait for the user's later merge instruction.
 - Repair scope:
   - Replace the invalid `profiles.status` reference with `profiles.account_status` in the in-app notification dispatcher.
@@ -2994,10 +2994,12 @@ The owner-approved next task from the earlier release milestone remains the high
 - Live Dev had no `notification_dispatch_url` or `notification_dispatch_service_role_key` Vault secrets at review time. After merge/migration, add those two secrets in Supabase Vault as described in `docs/ANNOUNCEMENT_NOTIFICATION_RELEASE_CHECKLIST.md`; never commit service-role credentials.
 - Provider setup remains external: Resend credentials/from address and approved WhatsApp Cloud API credentials/template.
 - Subject announcements use active student enrollments in the selected batch because the current schema has no per-student subject-enrollment relation. The selected subject is stored and validated, but a narrower subject-only student roster requires a separate data-model feature.
-- GitHub Quality run **53137150132** passed on implementation commit `993e83f9f3038e28105c1f787d8e09813d04198e`: Supabase migration version check, TypeScript typecheck, all 33 unit tests (5 files), lint and production build.
+- GitHub Quality run **53138166862** passed on implementation commit `fc16fa8bca014f480ca84cf7b80c38f61f4d76bb`: Supabase migration version check, TypeScript typecheck, all 33 unit tests (5 files), lint and production build.
+- Owner-approved channel reliability rule: in-app notifications are the required primary channel; external Email/WhatsApp queueing is optional/best-effort. The migration first creates in-app notifications, then attempts external outbox enqueue inside a nested exception block. An external queue error rolls back only that optional operation, returns `external_queue_unavailable=true`, and still commits the announcement and in-app notifications. The Admin receives an explicit warning. This branch design was syntax/acceptance-tested under rollback; it has not yet been exercised with an actual forced external queue failure against a migrated Development database.
 - The repair migration and `database/tests/announcement_notification_acceptance.sql` were also run together in an explicit rollback transaction against `Statistics Lover Dev`; all assertions passed. A follow-up read confirmed the Dev database is unchanged: zero new announcements/in-app/outbox rows, no cron job, no `locked_at` column, and the old live dispatcher definition is still present.
 - External delivery is at-least-once: the outbox prevents duplicate queue rows, but if a provider accepts a message immediately before a worker crash, a later retry can duplicate that external delivery unless the provider supports idempotency. Do not describe external delivery as exactly-once.
-- Required next steps before merge/release: keep this branch isolated until the owner asks to merge; after merge, apply the migration, deploy the updated `notification-dispatch` Edge Function, configure Resend/WhatsApp provider secrets first, then add the two Vault scheduler secrets, and run the global/batch/subject, role-scope, scheduling, expiry, read-state and retry acceptance scenarios.
+- Latest branch commit includes the channel-isolation change; the preceding implementation Quality run was green on `fc16fa8...`. A documentation-only refresh follows and does not change application code.
+- Required next steps before merge/release: keep this branch isolated until the owner asks to merge; after merge, apply the migration, deploy the updated `notification-dispatch` Edge Function, configure Resend/WhatsApp provider secrets first, then add the two Vault scheduler secrets, and run the global/batch/subject, role-scope, scheduling, expiry, read-state, optional-channel failure-isolation and retry acceptance scenarios.
 
 
 ### Notification delivery-channel guarantee clarification (2027-01-01)
@@ -3007,3 +3009,12 @@ The owner-approved next task from the earlier release milestone remains the high
 - Student email/WhatsApp preferences remain respected. External provider failures in the scheduled worker remain independent of the in-app inbox.
 - Acceptance SQL checks that primary in-app dispatch happens before optional external queueing and that external queue exceptions are isolated.
 - Still not merged or applied to Development; continue using the dedicated feature branch.
+
+
+### Latest notification primary-channel reliability verification (2027-01-01)
+
+- Owner approved making in-app notifications the guaranteed primary channel and Email/WhatsApp optional additional channels.
+- Implementation commit: `fc16fa8bca014f480ca84cf7b80c38f61f4d76bb` on `fix/announcement-notification-pipeline`.
+- GitHub Quality run `53138166862` completed successfully: migration version validation, TypeScript, 33 unit tests, lint and production build all passed.
+- Migration plus security/primary-channel acceptance assertions passed in an explicit rollback transaction against Development. A subsequent state check confirmed the migration was not applied: no scheduler job, no new `locked_at` column, no announcement/in-app/outbox rows, and the old live dispatcher definition remains untouched.
+- The branch has not been merged to `develop` and has not been deployed.

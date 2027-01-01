@@ -56,19 +56,20 @@ Email remains enabled by default for students; WhatsApp remains opt-in and requi
 1. Apply the timestamped migration with the normal Supabase migration release process.
 2. Deploy the updated `supabase/functions/notification-dispatch` Edge Function from the merged repository revision.
 3. Configure the Resend and WhatsApp provider secrets in the Edge Function first. Only after providers are ready, add/verify the two Vault scheduler secrets above; otherwise the worker can exhaust its five retries while credentials are missing.
-3. Confirm the cron job exists:
+4. Confirm the cron job exists:
    ```sql
    select jobname, schedule, active
    from cron.job
    where jobname = 'statistics-lover-notification-dispatch';
    ```
-4. Publish a test global announcement, then a batch announcement and a subject announcement.
-5. Verify an eligible active student sees one in-app notification, the unread badge increments, and mark-read/mark-all-read update the badge.
-6. Verify an unrelated student receives no notification.
-7. Verify a teacher cannot create or edit an announcement outside assigned scope.
-8. Verify a future announcement is hidden until its scheduled time, and an expired announcement is hidden.
-9. Test email and WhatsApp with opted-in and opted-out profiles. Confirm sent jobs are not duplicated; simulate a provider failure and verify retry delay and eventual terminal failure after five attempts.
-10. Verify archived/draft announcements do not leave future notifications or pending external deliveries waiting to send.
+5. Publish a test global announcement, then a batch announcement and a subject announcement.
+6. Verify an eligible active student sees one in-app notification, the unread badge increments, and mark-read/mark-all-read update the badge.
+7. Verify an unrelated student receives no notification.
+8. Verify a teacher cannot create or edit an announcement outside assigned scope.
+9. Verify a future announcement is hidden until its scheduled time, and an expired announcement is hidden.
+10. Simulate an external outbox enqueue failure and verify the announcement plus in-app notifications still commit while the Admin sees an optional-channel warning.
+11. Test email and WhatsApp with opted-in and opted-out profiles. Confirm sent jobs are not duplicated; simulate a provider failure and verify retry delay and eventual terminal failure after five attempts.
+12. Verify archived/draft announcements do not leave future notifications or pending external deliveries waiting to send.
 
 ## Subject audience note
 

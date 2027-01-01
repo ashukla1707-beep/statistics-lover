@@ -391,6 +391,20 @@ async function streamDriveResource(
   const contentType = detectedMime;
   const safeName = safeDriveFilename(resource.fileName || upstreamName, contentType);
 
+  // Persist detected metadata after the first authorized byte-range response.
+  // PDF.js may request later ranges separately; keeping the MIME type on the
+  // source record ensures every range response continues to be application/pdf.
+  const metadataUpdate: Record<string, string> = {};
+  if (!resource.mimeType && sniffedMime) metadataUpdate.mime_type = sniffedMime;
+  if (!resource.fileName && upstreamName) metadataUpdate.file_name = safeName;
+  if (Object.keys(metadataUpdate).length > 0) {
+    const { error: metadataError } = await admin
+      .from("learning_resource_sources")
+      .update(metadataUpdate)
+      .eq("resource_id", resourceId);
+    if (metadataError) throw metadataError;
+  }
+
   const responseHeaders = new Headers(driveCorsHeaders(origin));
   responseHeaders.set("content-type", contentType);
   if (!downloadRequested && !isSafeInlineDriveMime(contentType) && !downloadable) {

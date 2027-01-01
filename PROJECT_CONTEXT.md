@@ -24,6 +24,7 @@
   - Classroom status and delivery sources refresh every 15 seconds while the learning page is open.
 - Added subtle styles for ended/processing labels in `src/styles/delivery.css`.
 - `src/features/courses/RecordingPlayerPage.tsx` now accepts either the existing HLS playlist response or a JSON MP4 response. MP4 is played from an authenticated, short-lived signed R2 URL in the existing player.
+- `src/features/courses/LearningPage.tsx` now suppresses the separate private-upload action when a saved Watch source exists. `src/features/courses/LecturePlayerPage.tsx` resolves saved Google Drive (or other configured Watch sources) before any internal uploaded-video asset, ensuring Drive wins for Recorded/Hybrid when configured.
 - The signed MP4 URL is not exposed in the learning RPC; it is issued by the authenticated playback function only when the student opens the player.
 
 ### Database and private playback implementation
@@ -44,8 +45,9 @@
 - Existing Development `livekit-recording` remains v16 ACTIVE; its protected `deleteTemporary` action still verifies the stored Drive URL before removing R2.
 - No Production function deployments, schema changes, or data changes.
 
-- Vercel status checked after the code changes: the latest READY Preview returned is `https://statistics-lover-ibsd31ody-statistics-lover.vercel.app`, deployment commit `174b0ce51d19fe144da054f4dcb82a01024ff79c`. This is an early intermediate commit and does **not** contain the completed LearningPage, staff-page, MP4 player, or reconciler changes; do not use it for acceptance testing. The current completed application code is `a0d01b6af40231a0c84f1d24aec49e2bb62f7137` (plus the context-only docs commit). Vercel has not created a Preview for the completed app changes due the daily deployment limit; Cloudflare rebuild is not verified.
+- Vercel status checked after the code changes: the latest READY Preview returned is `https://statistics-lover-ibsd31ody-statistics-lover.vercel.app`, deployment commit `174b0ce51d19fe144da054f4dcb82a01024ff79c`. This is an early intermediate commit and does **not** contain the completed LearningPage, staff-page, MP4 player, or reconciler changes; do not use it for acceptance testing. The current completed application code is `135fea06fb1861b385c51c0badf4bb2062877736` (plus the context-only docs commit). Vercel has not created a Preview for the completed app changes due the daily deployment limit; Cloudflare rebuild is not verified.
 ### Verification and rollout status
+- GitHub Quality run #1257 (run ID `53126257633`) PASSED after the final Drive-source precedence adjustment. It covers migration validation, TypeScript, 33 unit tests, ESLint and production build. Quality #1252 also passed for the earlier Hybrid access implementation.
 - GitHub Quality run #1252 (run ID `53125851106`) PASSED:
   - Supabase migration version check
   - TypeScript
@@ -53,7 +55,7 @@
   - ESLint
   - Production build
 - The preceding Quality run #1250 caught two unused TypeScript declarations left after removing the Live Adapter card; those were removed and the subsequent full run passed.
-- Latest application branch head: `a0d01b6af40231a0c84f1d24aec49e2bb62f7137`. PR #99 is still OPEN / DRAFT / UNMERGED.
+- Latest application branch head: `135fea06fb1861b385c51c0badf4bb2062877736`. PR #99 is still OPEN / DRAFT / UNMERGED.
 - Current Development function versions: `lecture-recording-playback` v3 ACTIVE, `livekit-recording-reconciler` v5 ACTIVE, `livekit-recording` v16 ACTIVE. Cron reconciler is active.
 - Vercel daily deployment quota was previously exceeded (>100 deployments / 24h). No new Preview for this latest branch head was created in this task; the most recent previously READY Preview is older and must not be represented as containing these changes. Cloudflare frontend rebuild is also not available/verified in this session.
 - Acceptance test after a current frontend Preview/Cloudflare build is available:

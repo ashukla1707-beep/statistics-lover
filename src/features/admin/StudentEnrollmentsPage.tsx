@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useAuth } from '../auth'
+import { AdminSubnav } from './AdminSubnav'
 import { CollectionPager,CollectionToolbar,useCollectionPagination } from './CollectionControls'
 import {
   createStudentEnrollment,
@@ -177,10 +177,7 @@ export function StudentEnrollmentsPage() {
   return (
     <section className="admin-page enrollment-admin-page">
       <div className="container admin-shell">
-        <nav className="admin-subnav" aria-label="Admin sections">
-          <Link to="/admin/academics">Courses & Batches</Link>
-          <Link className="is-active" to="/admin/enrollments">Students & Enrollments</Link>
-        </nav>
+        <AdminSubnav active="enrollments" />
 
         <header className="admin-page-heading">
           <div>

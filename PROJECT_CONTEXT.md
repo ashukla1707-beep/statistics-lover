@@ -1,3 +1,82 @@
+## LATEST PROJECT UPDATE — Supabase egress and log-query optimization plan (2027-01-02)
+
+### Why this investigation was opened
+- Owner reviewed the Supabase usage meters and asked for the cause of elevated Functions egress and Log Query usage, followed by a phased optimization plan.
+- Main Development Supabase project: `wjsudutyvsssfhrdqvbr` (Statistics Lover Dev, Seoul / `ap-northeast-2`, Free plan). Separate test project: `blzfvnhmcxknukonpzzk`.
+- The owner intends to work through the proposed phases one by one. This entry is the plan and diagnostic handoff only; it does not mean any implementation has started.
+
+### Usage evidence — keep the reporting windows distinct
+- A Supabase usage screenshot showed approximately **6.013 GB total egress** against a 5 GB allowance and **94.777 GB Log Query** against 100 GB. The exact aggregation/billing window for those meter values was not established in the investigation; do not label them as a single-day total.
+- A separate Jan 1 service breakdown screenshot showed approximately **5.435 GB Functions egress**, **55.046 MB PostgREST**, and **14.029 MB Auth** (about 5.504 GB across those displayed service totals). Functions are therefore the dominant egress source in that breakdown.
+- Full-day Jan 1 UTC Edge Function log analysis identified the `lecture-recording-playback` function (ID `3a494dd4-d6f4-4e54-b989-fdbd417a1ec3`) as the major declared-response-size contributor:
+  - 183 HTTP 206 `video/mp4` responses.
+  - Summed response `Content-Length` headers: **5,976,430,118 bytes** (about 5.976 GB decimal / 5.566 GiB).
+  - 119 responses were at least 48 MB; median declared length was about 48.82 MB; maximum about 49.24 MB.
+  - These requests used the Google Drive lecture playback route identified by `driveLectureId=`. The observed logs contained one distinct query value, two authenticated users, six auth sessions, three client IPs, India country and DEL Cloudflare colo.
+  - **Important measurement caveat:** this is the sum of response `Content-Length` headers, not a byte counter of successfully transferred network data. HTTP 206 and the declared response sizes make this a strong lead, but do not claim that all 5.976 GB was actually delivered or billed. The Supabase service chart separately showed about 5.435 GB Functions egress, and the figures must not be treated as identical.
+- Other Jan 1 response categories in the same function-log analysis were much smaller: PDF responses about 5.45 MB (HTTP 200) plus 0.33 MB (HTTP 206), octet-stream about 4.77 MB, and small JSON/other responses.
+- A separate short diagnostic window on Jan 2, 2027, 00:00–01:19 IST showed repeated classroom/content API activity: 8,909 API Gateway requests, 1,629 Auth events, 1,234 Edge Function requests and 542 Postgres events. Among the frequently called endpoints were `get_batch_delivery_actions`, `get_batch_live_classroom_access`, `live_classroom_recordings`, `lecture_delivery_sources`, `subjects` and `lectures`. These are request counts, not egress byte totals.
+- In that short window, `livekit-token` had 985 successful calls, with about 129 KB of response-header bytes in the available function log summary. `lecture-recording-playback` also served five MP4 responses totalling about 148 MB by declared response length in that window. This indicates that repeated calls and large media responses are separate optimization opportunities.
+- Log Query is a separate meter from Functions egress. The displayed 94.777 GB / 100 GB is log-query scan usage; it is not the same as log ingestion, application response traffic, or the 6.013 GB egress meter. Use narrow time windows and service/function filters in future diagnosis to avoid unnecessary log scans.
+
+### Code-path findings recorded for the next implementation session
+- `supabase/functions/lecture-recording-playback/index.ts` currently proxies Google Drive lecture video bytes through the Edge Function in `streamDrivePlayback(...)`. It forwards client Range/If-Range headers upstream, supports 200/206/416, and streams the upstream body back to the browser. This makes the Drive video proxy the first egress optimization target.
+- The same function has separate private classroom-recording delivery paths. Temporary MP4 classroom recordings already use short-lived signed R2 URLs, while HLS manifests are rewritten with signed Supabase Storage segment URLs. Preserve this existing authorization and delivery behavior; do not confuse it with the Google Drive lecture proxy path.
+- `src/features/courses/LecturePlayerPage.tsx` and `learningService.ts` load Drive lecture playback through the same-origin Service Worker route, which ultimately reaches `lecture-recording-playback?driveLectureId=...`.
+- `src/features/courses/LearningPage.tsx` performs initial reads for delivery actions and live-classroom access and also polls both on a 15-second interval. This should be made conditional/adaptive rather than continuously polling every open Learning page.
+- `src/features/courses/LiveClassroomPage.tsx` refreshes classroom state every 3 seconds while a room exists and every 15 seconds otherwise. `src/features/courses/liveClassroomService.ts` currently calls `supabase.auth.refreshSession()` before invoking `livekit-token`; review this to avoid unnecessary refresh calls without weakening token validation, session revocation or authorization.
+- `supabase/functions/livekit-token/index.ts` performs multiple session, lecture, course and authorization reads even for status-oriented calls. Separate lightweight read-only classroom-state retrieval from token issuance, while preserving enrollment, staff role, assignment and session checks.
+- `src/features/admin/DeliveryManagementPage.tsx` polls managed classroom recordings every 15 seconds for a selected live/hybrid lecture and refreshes R2 storage statistics every 60 seconds while the relevant admin view is active. Poll only while state is expected to change; pause hidden tabs and stop when terminal states are reached.
+- Cumulative `pg_stat_statements` since its reset on Dec 16 showed frequent calls to `live_classroom_sessions`, `live_classroom_recordings`, `lecture_delivery_sources`, `get_batch_delivery_actions`, `get_batch_live_classroom_access` and `private.refresh_live_classroom_sessions()`. These are cumulative counters, not daily counts; do not infer current daily volume from them.
+
+### Agreed phased optimization plan
+Work through one phase at a time on a separate fix branch, with a baseline, focused implementation, regression tests and measured before/after comparison at each stage.
+
+#### Phase 1 — Move large Google Drive lecture-video delivery off Supabase Functions
+- Preferred direction: keep the current server-side authorization lookup, then deliver the video from a private R2 object using a short-lived signed URL. Reuse the signed-R2 approach already present for temporary MP4 classroom recordings where technically appropriate.
+- Keep the original Google Drive URL/file reference server-side. Do not expose raw Drive links, make media public, or bypass `loadAuthorizedDriveSource` and its enrollment/content-release/batch checks.
+- Plan a controlled migration from Google Drive to R2 (Cloudflare Stream can be separately evaluated for adaptive streaming). Include migration status, retry/resume, large-file multipart support where needed, object metadata mapping, integrity verification and a legacy-proxy fallback during migration.
+- Preserve HTTP Range/seek behavior, playback authorization, signed-link expiry/renewal and access revocation. Do not remove the legacy path until migrated files and rollback behavior have passed acceptance.
+- Leave PDFs and small learning resources on the existing path initially; current evidence identifies lecture MP4s as the priority, not resource PDFs.
+- Target for measurement: substantial reduction in Functions egress for the migrated playback test case; do not promise a fixed percentage before a representative before/after test. Track any R2/Stream traffic and cost separately because this moves bytes to another service.
+
+#### Phase 2 — Reduce Learning page polling
+- Avoid continuous polling when no upcoming/active classroom state can change.
+- Use adaptive intervals by state (slow before class, faster only near/while active), pause while the page is hidden, refresh on visibility/focus/online return, deduplicate in-flight requests and use bounded backoff on errors.
+- Evaluate combining delivery-actions and live-classroom-access reads into one authorized backend call only if it measurably reduces requests without making the response unnecessarily large.
+- Consider Realtime only with proper filtering/authorization and a polling fallback; do not introduce a broad subscription that increases load.
+
+#### Phase 3 — Separate LiveKit state checks from token issuance
+- Add a minimal, securely authorized read-only classroom-state path; issue LiveKit tokens only on join/rejoin/reconnect when required.
+- Review the forced `refreshSession()` call before every token invocation. Prefer the current valid session and refresh only when expiry requires it or after a controlled single 401 retry.
+- Keep all existing user, enrollment, teacher/admin assignment, lecture and session authorization checks. Never bypass Supabase auth, shorten security checks merely to reduce requests, or allow a stale/revoked session to continue.
+
+#### Phase 4 — Make Admin polling state-aware
+- Poll recording rows only while recording is starting, active or processing; stop when ready/failed/deleted and refresh manually when appropriate.
+- Make R2 inventory refresh initial/manual or much less frequent unless a specific active workflow requires it.
+- Pause hidden views and deduplicate concurrent refreshes. Preserve Admin/Owner/content-manager permissions and teacher-mode restrictions.
+
+#### Phase 5 — Review PostgREST, database and Auth request efficiency
+- Treat PostgREST and Auth as lower priorities for egress because their displayed egress share was small compared with Functions.
+- Reduce duplicate reads, select only required columns, use pagination and combine calls only where justified by call traces and payload size.
+- Inspect query plans and add indexes only when query evidence demonstrates a need. Do not make speculative schema/index changes.
+- Keep authorization and session semantics unchanged; validate changes against students, teachers, Admin and Owner roles.
+
+#### Phase 6 — Logging, usage guardrails and verification
+- Instrument media delivery with one bounded completion/cancellation record per request: route category, status, requested Range, response Content-Range, bytes observed by the server-side stream counter, duration and completion/cancellation state. Do not log tokens, signed URLs, Drive IDs, personal data or per-chunk events.
+- Treat server-observed streamed bytes as a better measure than `Content-Length`, while noting that server-side bytes enqueued still cannot prove every byte reached the user's device.
+- Keep Log Explorer investigations narrow (time range + function/service + status); avoid repeatedly scanning broad historical windows.
+- Monitor Functions egress, PostgREST/Auth egress, log ingestion, Log Query, function request counts, video startup/seek reliability and errors in equivalent test windows. Internal alert bands such as 50/70/85/95% are proposed operational warnings, not Supabase billing thresholds.
+- Compare equivalent workloads and time windows before/after each phase. Test browser and Android playback, seek/range requests, pause/resume, signed-link expiry, authorization denial, batch release/access, revoked sessions, class join/reconnect, recording lifecycle, admin workflows and multiple/hidden tabs. Run migration validation, TypeScript, unit tests, lint and production build for each code change.
+
+### Branching, scope and current state
+- Proposed implementation branch: `fix/supabase-egress-optimization`, created from the latest `develop` head at the time Phase 1 begins. **The branch has not been created yet.**
+- No application code, database migration, Supabase Edge Function, storage object, R2 object, deployment or Production configuration was changed as part of this diagnostic/planning work.
+- No phase is complete. Start with Phase 1 only, verify it, then proceed sequentially. Record each phase's implementation, tests, measurements, deployment status and remaining risks in this file before moving to the next phase.
+- Production remains untouched; any Production release requires separate explicit owner approval.
+
+---
+
 ## Viewer refinement handoff — January 1, 2027: continuous PDF scrolling, no watermark, 100% default zoom
 
 - User tested Ad test 9 -> Paper in the Cloudflare Worker preview and provided a mobile screenshot. The in-app route/PDF canvas viewer was working, but the viewer had a diagonal watermark and only showed one page at a time with Previous/Next controls.

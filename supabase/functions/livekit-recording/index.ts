@@ -202,7 +202,7 @@ Deno.serve(async (req: Request) => {
       recordingId?: unknown;
       templateBaseUrl?: unknown;
     } | null;
-    if (!body || !["start", "stop", "publish", "unpublish", "download", "deleteTemporary", "setStudentMicrophone", "setStudentMedia", "endSession", "setAllStudentMicrophones"].includes(String(body.action))) {
+    if (!body || !["start", "stop", "publish", "unpublish", "download", "deleteTemporary", "forceDeleteTemporary", "setStudentMicrophone", "setStudentMedia", "endSession", "setAllStudentMicrophones"].includes(String(body.action))) {
       return json({ error: "A valid recording action is required." }, 400);
     }
 
@@ -968,31 +968,43 @@ Deno.serve(async (req: Request) => {
       return json({ downloadUrl, expiresInSeconds: 900 });
     }
 
-    if (body.action === "deleteTemporary") {
+    if (body.action === "deleteTemporary" || body.action === "forceDeleteTemporary") {
       if (recording.status !== "ready" || !recording.file_path) {
         return json({ error: "Only a completed MP4 can be deleted from temporary storage." }, 409);
-      }
-      const { data: savedWatchSource, error: watchSourceError } = await admin
-        .from("lecture_delivery_sources")
-        .select("provider,provider_reference")
-        .eq("lecture_id", recording.lecture_id)
-        .eq("action_kind", "watch")
-        .maybeSingle();
-      if (watchSourceError) throw watchSourceError;
-      if (savedWatchSource?.provider !== "google_drive"
-        || !savedWatchSource.provider_reference.startsWith("https://drive.google.com/file/d/")) {
-        return json({ error: "Save the Google Drive recording link for this lecture before deleting its temporary MP4." }, 409);
       }
       if (recording.temporary_deleted_at) {
         return json({ state: "deleted", recordingId: recording.id });
       }
+
+      if (body.action === "deleteTemporary") {
+        const { data: savedWatchSource, error: watchSourceError } = await admin
+          .from("lecture_delivery_sources")
+          .select("provider,provider_reference")
+          .eq("lecture_id", recording.lecture_id)
+          .eq("action_kind", "watch")
+          .maybeSingle();
+        if (watchSourceError) throw watchSourceError;
+        if (savedWatchSource?.provider !== "google_drive"
+          || !savedWatchSource.provider_reference.startsWith("https://drive.google.com/file/d/")) {
+          return json({
+            error: "Save a valid Google Drive Watch recording link first. Use Force delete only when you are sure you no longer need the temporary MP4.",
+            requiresForceConfirmation: true,
+          }, 409);
+        }
+      }
+
+      // Both regular deletion (after Drive link save) and explicit force deletion
+      // use this same authorized path. Force deletion only bypasses the Drive-link
+      // prerequisite; it never bypasses authentication, lecture assignment,
+      // recording readiness, or the completed-recording requirement above.
       const { bucket, client } = getR2Config();
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: recording.file_path }));
       const { error: deleteUpdateError } = await admin.from("live_classroom_recordings")
         .update({ temporary_deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-        .eq("id", recording.id);
+        .eq("id", recording.id)
+        .is("temporary_deleted_at", null);
       if (deleteUpdateError) throw deleteUpdateError;
-      return json({ state: "deleted", recordingId: recording.id });
+      return json({ state: "deleted", recordingId: recording.id, forced: body.action === "forceDeleteTemporary" });
     }
 
     if (body.action === "publish") {

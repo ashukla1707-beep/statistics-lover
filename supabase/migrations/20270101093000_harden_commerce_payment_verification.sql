@@ -508,12 +508,12 @@ create policy app_settings_update_admin on public.app_settings for update to aut
 using (
   (select private.is_active_user())
   and (select private.has_any_role(array['admin','owner']::public.app_role[]))
-  and (key not like 'commerce_%' or (select private.has_role('owner'::public.app_role)))
+  and (left(key,9) <> 'commerce_' or (select private.has_role('owner'::public.app_role)))
 )
 with check (
   (select private.is_active_user())
   and (select private.has_any_role(array['admin','owner']::public.app_role[]))
-  and (key not like 'commerce_%' or (select private.has_role('owner'::public.app_role)))
+  and (left(key,9) <> 'commerce_' or (select private.has_role('owner'::public.app_role)))
 );
 
 create or replace function public.save_app_setting(target_key text,target_value jsonb)
@@ -527,7 +527,7 @@ begin
     raise exception 'Active account required';
   end if;
 
-  if coalesce(target_key,'') like 'commerce\_%' escape '\\' then
+  if left(coalesce(target_key,''),9) = 'commerce_' then
     if not private.has_role('owner'::public.app_role) then
       raise exception 'Owner required to change Commerce settings';
     end if;

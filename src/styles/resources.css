@@ -132,53 +132,72 @@
   opacity:.38;
   cursor:not-allowed;
 }
+.protected-resource-scroll-hint{
+  color:var(--muted);
+  font-size:.82rem;
+  font-weight:700;
+}
 .protected-resource-document{
   position:relative;
   display:flex;
   flex:1 0 auto;
   flex-direction:column;
-  align-items:center;
-  gap:10px;
-  padding:24px 16px 34px;
-  overflow:auto;
+  align-items:stretch;
+  gap:18px;
+  padding:20px clamp(8px,2vw,24px) 34px;
+  overflow:visible;
 }
 .protected-resource-page{
   position:relative;
-  width:max-content;
-  max-width:100%;
+  width:min(100%, 816px);
+  min-height:360px;
+  margin:0 auto;
   overflow:hidden;
   border:1px solid rgba(10,37,79,.12);
+  border-radius:3px;
   background:#fff;
   box-shadow:0 12px 42px rgba(18,32,56,.12);
 }
 .protected-resource-page canvas{
   display:block;
+  width:100%;
   max-width:100%;
   height:auto;
   background:#fff;
   user-select:none;
   -webkit-user-select:none;
 }
-.protected-resource-watermark{
+.protected-resource-page-number{
+  position:absolute;
+  top:9px;
+  right:10px;
+  z-index:1;
+  padding:4px 8px;
+  border:1px solid rgba(10,37,79,.1);
+  border-radius:999px;
+  background:rgba(255,255,255,.88);
+  color:var(--muted);
+  font-size:.68rem;
+  font-weight:800;
+  pointer-events:none;
+}
+.protected-resource-page-placeholder{
   position:absolute;
   inset:0;
   display:grid;
   place-items:center;
-  overflow:hidden;
-  padding:20%;
-  color:rgba(18,43,76,.13);
-  font-size:clamp(1.2rem,3vw,2.1rem);
-  font-weight:900;
-  letter-spacing:.11em;
-  line-height:2.4;
-  text-align:center;
-  transform:rotate(-31deg);
-  pointer-events:none;
-  user-select:none;
-  -webkit-user-select:none;
-}
-.protected-resource-rendering{
+  background:#fff;
   color:var(--muted);
+  font-size:.82rem;
+}
+.protected-resource-page-error{
+  position:absolute;
+  inset:auto 12px 12px;
+  margin:0;
+  padding:9px 12px;
+  border-radius:8px;
+  background:#fff1f1;
+  color:#9f1239;
   font-size:.78rem;
 }
 .protected-resource-footer{
@@ -252,6 +271,7 @@
   .protected-resource-zoom-controls{gap:6px;font-size:.76rem}
   .protected-resource-page-controls button,
   .protected-resource-zoom-controls button{min-width:34px;min-height:32px}
-  .protected-resource-document{padding:12px 5px 24px}
+  .protected-resource-document{gap:12px;padding:12px 5px 24px}
+  .protected-resource-page{min-height:240px}
   .protected-resource-footer{align-items:flex-start;font-size:.68rem}
 }

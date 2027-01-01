@@ -311,6 +311,11 @@ export async function loadStudentDriveRecordingPlayback(lectureId: string): Prom
         resolve()
       }
       navigator.serviceWorker.addEventListener('controllerchange', onControllerChange, { once: true })
+      if (navigator.serviceWorker.controller) {
+        navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
+        window.clearTimeout(timeout)
+        resolve()
+      }
     })
   }
 

@@ -234,12 +234,17 @@ export function RecordingPlayerPage() {
     }
     const onPlay = () => {
       setPlaying(true)
+      setControlsVisible(true)
       setAutoplayBlocked(false)
     }
-    const onPause = () => setPlaying(false)
+    const onPause = () => {
+      setPlaying(false)
+      setControlsVisible(true)
+    }
     const onVolumeChange = () => setMuted(video.muted)
     const onEnded = () => {
       setPlaying(false)
+      setControlsVisible(true)
       setAutoplayBlocked(false)
       if (resumeKey) {
         try { localStorage.removeItem(resumeKey) } catch { /* Storage may be unavailable. */ }
@@ -267,10 +272,8 @@ export function RecordingPlayerPage() {
   useEffect(() => {
     if (!playing || loading || error) {
       clearControlsTimer()
-      setControlsVisible(true)
       return
     }
-    setControlsVisible(true)
     scheduleControlsHide()
     return clearControlsTimer
   }, [clearControlsTimer, error, loading, playing, scheduleControlsHide])

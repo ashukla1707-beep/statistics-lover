@@ -135,7 +135,7 @@ export function LecturePlayerPage() {
 
   useEffect(() => {
     const { data: { subscription } } = requireSupabase().auth.onAuthStateChange((_event, session) => {
-      void syncStudentDrivePlaybackSession(session?.access_token ?? null, session?.expires_at)
+      void syncStudentDrivePlaybackSession(session?.access_token ?? null, session?.expires_at).catch(() => undefined)
     })
     return () => subscription.unsubscribe()
   }, [])

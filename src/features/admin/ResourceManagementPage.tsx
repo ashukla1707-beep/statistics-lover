@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { AdminDialog } from '../../components/ui/AdminDialog'
 import { BackLink } from '../../components/ui/BackLink'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
@@ -83,7 +84,7 @@ export function ResourceManagementPage({ teacherMode = false }: { teacherMode?: 
       <CollectionPager page={resourcePager.page} totalPages={resourcePager.totalPages} pageSize={resourcePager.pageSize} totalItems={visible.length} onPageChange={resourcePager.setPage} onPageSizeChange={resourcePager.setPageSize}/>
     </section>
 
-    {form&&<section className="admin-panel resource-editor-card"><form className="admin-form" onSubmit={save}><div className="admin-form-subheading"><strong>{form.id?'Edit resource':'New resource'}</strong><button className="admin-text-button" type="button" onClick={()=>setForm(null)}>Close</button></div><div className="admin-form-grid">
+    {form&&<AdminDialog title={form.id?'Edit resource':'New resource'} onClose={()=>setForm(null)} error={error}><form className="admin-form" onSubmit={save}><div className="admin-form-subheading"><strong>{form.id?'Edit resource':'New resource'}</strong><button className="admin-text-button" type="button" onClick={()=>setForm(null)}>Close</button></div><div className="admin-form-grid">
       <label className="form-field admin-field-wide"><span>Title</span><input required minLength={2} maxLength={180} value={form.title} onChange={(e)=>setForm((c)=>c&&({...c,title:e.target.value}))}/></label>
       <label className="form-field"><span>Type</span><select value={form.kind} onChange={(e)=>{const kind=e.target.value as LearningResourceKind;setForm((c)=>c&&({...c,kind,actionLabel:c.actionLabel||defaultLabel(kind)}))}}>{kinds.map((k)=><option key={k} value={k}>{humanize(k)}</option>)}</select></label>
       <label className="form-field"><span>Status</span><select value={form.status} onChange={(e)=>setForm((c)=>c&&({...c,status:e.target.value as LearningResourceStatus}))}>{statuses.map((s)=><option key={s} value={s}>{humanize(s)}</option>)}</select></label>
@@ -96,6 +97,6 @@ export function ResourceManagementPage({ teacherMode = false }: { teacherMode?: 
       <label className="form-field"><span>File name</span><input maxLength={255} value={form.fileName} onChange={(e)=>setForm((c)=>c&&({...c,fileName:e.target.value}))}/></label>
       <label className="form-field"><span>MIME type</span><input maxLength={160} placeholder="application/pdf" value={form.mimeType} onChange={(e)=>setForm((c)=>c&&({...c,mimeType:e.target.value}))}/></label>
       <label className="form-field"><span>Size in bytes</span><input type="number" min={0} value={form.sizeBytes} onChange={(e)=>setForm((c)=>c&&({...c,sizeBytes:e.target.value}))}/></label>
-    </div><div className="admin-form-actions"><button className="button button-small" type="submit" disabled={saving}>{saving?'Saving…':'Save resource'}</button><button className="admin-text-button" type="button" disabled={saving} onClick={()=>setForm(null)}>Cancel</button></div></form></section>}
+    </div><div className="admin-form-actions"><button className="button button-small" type="submit" disabled={saving}>{saving?'Saving…':'Save resource'}</button><button className="admin-text-button" type="button" disabled={saving} onClick={()=>setForm(null)}>Cancel</button></div></form></AdminDialog>}
   </div></section>
 }

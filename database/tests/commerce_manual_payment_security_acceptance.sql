@@ -160,7 +160,7 @@ begin
   end if;
 end $;
 
-do $$
+do $
 declare
   v_manual_order uuid:=current_setting('commerce_security.manual_order')::uuid;
   v_gateway_order uuid:=current_setting('commerce_security.gateway_order')::uuid;
@@ -268,6 +268,60 @@ begin
     raise exception 'anonymous role can manually verify payments';
   end if;
 end $$;
+
+-- A genuine delayed Razorpay capture can still settle an expired/cancelled
+-- local order, but only for the exact bound gateway order and exact amount.
+reset role;
+select set_config(
+  'request.jwt.claims',
+  json_build_object('role','service_role')::text,
+  true
+);
+set local role service_role;
+update public.commerce_orders
+   set status='cancelled'::public.commerce_order_status,
+       cancelled_at=now()
+ where id=current_setting('commerce_security.gateway_order')::uuid;
+
+do $
+declare
+  v_order uuid:=current_setting('commerce_security.gateway_order')::uuid;
+  v_blocked boolean;
+begin
+  v_blocked:=false;
+  begin
+    perform public.record_verified_commerce_payment(
+      v_order,
+      'razorpay'::public.commerce_payment_provider,
+      'payment:pay-commerce-security-1:captured',
+      'pay-commerce-security-1',
+      40000,
+      'INR',
+      jsonb_build_object(
+        'source','commerce_security_acceptance',
+        'razorpay_order_id','order_commerce_security_acceptance',
+        'razorpay_payment_id','pay-commerce-security-1',
+        'captured',true,
+        'status','captured'
+      )
+    );
+  exception when others then
+    v_blocked:=true;
+  end;
+  if v_blocked then
+    raise exception 'verified delayed Razorpay capture was rejected';
+  end if;
+  if not exists(select 1 from public.commerce_orders where id=v_order and status='paid') then
+    raise exception 'delayed Razorpay capture did not settle the order';
+  end if;
+  if not exists(select 1 from public.commerce_payments where order_id=v_order and provider='razorpay' and status='verified') then
+    raise exception 'delayed Razorpay capture did not create a verified payment record';
+  end if;
+  if not exists(select 1 from public.enrollments where student_id=auth.uid() and batch_id=current_setting('commerce_security.gateway_batch')::uuid and status='active') then
+    raise exception 'delayed Razorpay capture did not provision enrollment';
+  end if;
+end $;
+reset role;
 
 -- Admin is a legitimate reviewer but may not verify payments, change price or
 -- coupons, or manually grant an enrollment.

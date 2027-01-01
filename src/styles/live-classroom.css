@@ -176,7 +176,173 @@
 .live-classroom-permission-notice{margin:0;color:#80e2c2;font-size:.74rem;line-height:1.45}
 @media(max-width:760px){.live-classroom-audio-approvals-heading{align-items:stretch}.live-classroom-grant-all{width:100%}}
 
-.live-classroom-enable-audio{border:1px solid rgba(82,211,181,.55)!important;background:rgba(43,157,143,.22)!important;color:#b2f3e7!important;box-shadow:0 0 0 1px rgba(82,211,181,.12) inset}
-.live-classroom-enable-audio:hover{background:rgba(43,157,143,.34)!important}
 .live-classroom-remote-audio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .live-classroom-audio-sinks{position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;pointer-events:none;opacity:0}
+
+
+/* Teacher permissions are opened from the same compact row as classroom view controls. */
+.live-classroom-heading-mark{
+  display:grid;
+  place-items:center;
+  flex:0 0 68px;
+  width:68px;
+  height:68px;
+  border:0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+  transform:none;
+}
+.live-classroom-heading-mark img{
+  display:block;
+  width:64px;
+  height:64px;
+  object-fit:contain;
+}
+.live-classroom-permissions-toggle{
+  display:inline-flex;
+  align-items:center;
+  gap:.55rem;
+}
+.live-classroom-permissions-toggle>span:last-child{
+  color:#9eacc4;
+  font-size:1rem;
+  line-height:1;
+}
+.live-classroom-permission-count{
+  display:inline-grid;
+  place-items:center;
+  min-width:20px;
+  height:20px;
+  padding:0 .35rem;
+  border-radius:999px;
+  background:rgba(222,78,99,.2);
+  color:#ffb3c0;
+  font-size:.68rem;
+  font-weight:850;
+}
+.live-classroom-permission-actions{
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  flex-wrap:wrap;
+  gap:.5rem;
+}
+.live-classroom-mute-all{
+  min-height:36px;
+  padding:.48rem .8rem!important;
+  border:1px solid rgba(248,113,113,.32)!important;
+  border-radius:10px!important;
+  background:rgba(190,55,65,.16)!important;
+  color:#ffb4b4!important;
+  font-size:.72rem!important;
+  font-weight:800!important;
+  white-space:nowrap;
+}
+.live-classroom-mute-all:hover{
+  border-color:rgba(248,113,113,.58)!important;
+  background:rgba(190,55,65,.26)!important;
+}
+.live-classroom-mute-all:disabled{
+  opacity:.55;
+  cursor:not-allowed;
+}
+.live-classroom-hand-raise-notifications{
+  position:relative;
+  z-index:4;
+  display:grid;
+  justify-items:end;
+  gap:.5rem;
+  margin:0 0 .8rem;
+  pointer-events:none;
+}
+.live-classroom-hand-raise-toast{
+  display:flex;
+  align-items:center;
+  gap:.75rem;
+  width:min(100%,420px);
+  padding:.72rem .85rem;
+  border:1px solid rgba(244,198,110,.38);
+  border-radius:13px;
+  background:rgba(29,39,58,.97);
+  box-shadow:0 12px 30px rgba(0,0,0,.25);
+  color:#eef4ff;
+  pointer-events:auto;
+  animation:live-classroom-hand-raise-in .2s ease-out;
+}
+.live-classroom-hand-raise-icon{
+  display:grid;
+  place-items:center;
+  flex:0 0 34px;
+  width:34px;
+  height:34px;
+  border-radius:10px;
+  background:rgba(244,198,110,.14);
+  font-size:1.1rem;
+}
+.live-classroom-hand-raise-toast>div{
+  display:grid;
+  gap:.15rem;
+  flex:1;
+  min-width:0;
+}
+.live-classroom-hand-raise-toast strong{
+  color:#fff;
+  font-size:.78rem;
+  font-weight:850;
+}
+.live-classroom-hand-raise-toast span{
+  color:#c4cfe1;
+  font-size:.68rem;
+}
+.live-classroom-hand-raise-toast button{
+  display:grid;
+  place-items:center;
+  width:28px;
+  height:28px;
+  border:1px solid rgba(174,192,221,.18);
+  border-radius:8px;
+  background:rgba(255,255,255,.06);
+  color:#e7eefb;
+  cursor:pointer;
+}
+@keyframes live-classroom-hand-raise-in{
+  from{opacity:0;transform:translateY(-5px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@media(max-width:760px){
+  .live-classroom-heading-mark{
+    flex-basis:56px;
+    width:56px;
+    height:56px;
+  }
+  .live-classroom-heading-mark img{
+    width:54px;
+    height:54px;
+  }
+  .live-classroom-permission-actions{
+    justify-content:flex-start;
+  }
+  .live-classroom-permission-actions .live-classroom-grant-all,
+  .live-classroom-permission-actions .live-classroom-mute-all{
+    flex:1;
+  }
+}
+@media(max-width:520px){
+  .live-classroom-heading-mark{
+    display:grid;
+    flex-basis:46px;
+    width:46px;
+    height:46px;
+  }
+  .live-classroom-heading-mark img{
+    width:46px;
+    height:46px;
+  }
+  .live-classroom-hand-raise-notifications{
+    justify-items:stretch;
+  }
+  .live-classroom-hand-raise-toast{
+    width:100%;
+  }
+}

@@ -65,61 +65,38 @@ async function sendWhatsApp(item: OutboxItem) {
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!serviceRoleKey || (req.headers.get("authorization") ?? "") !== `Bearer ${serviceRoleKey}`) {
     return json({ error: "Service role required" }, 403);
   }
-
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   if (!supabaseUrl) return json({ error: "Supabase URL unavailable" }, 500);
 
-  const client = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-
+  const client = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const body = await req.json().catch(() => ({}));
-  const requested = typeof body?.batch_size === "number" && Number.isFinite(body.batch_size)
-    ? Math.trunc(body.batch_size)
-    : 50;
-  const batchSize = Math.max(1, Math.min(200, requested));
+  const requested = typeof body?.batch_size === "number" ? body.batch_size : 50;
+  const batchSize = Math.max(1, Math.min(200, Math.trunc(requested)));
 
   const { data, error } = await client.rpc("claim_notification_outbox", { batch_size: batchSize });
   if (error) return json({ error: error.message }, 500);
 
   const items = (data ?? []) as OutboxItem[];
-  let sent = 0;
-  let failed = 0;
-
+  let sent = 0, failed = 0;
   for (const item of items) {
     try {
-      const providerMessageId = item.channel === "email"
-        ? await sendEmail(item)
-        : await sendWhatsApp(item);
-
+      const providerMessageId = item.channel === "email" ? await sendEmail(item) : await sendWhatsApp(item);
       const { error: completeError } = await client.rpc("complete_notification_outbox", {
-        target_id: item.id,
-        target_success: true,
-        target_provider_message_id: providerMessageId || null,
-        target_error: null,
+        target_id: item.id,target_success: true,target_provider_message_id: providerMessageId || null,target_error: null,
       });
       if (completeError) throw completeError;
       sent += 1;
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Delivery failed";
-      const { error: failureError } = await client.rpc("complete_notification_outbox", {
-        target_id: item.id,
-        target_success: false,
-        target_provider_message_id: null,
-        target_error: message.slice(0, 1000),
+      await client.rpc("complete_notification_outbox", {
+        target_id: item.id,target_success: false,target_provider_message_id: null,target_error: message,
       });
       failed += 1;
-      if (failureError) {
-        // The SQL worker lease will recover this row after its timeout.
-      }
     }
   }
-
   return json({ claimed: items.length, sent, failed });
 });
-

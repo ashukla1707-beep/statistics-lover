@@ -3018,3 +3018,12 @@ The owner-approved next task from the earlier release milestone remains the high
 - GitHub Quality run `53138166862` completed successfully: migration version validation, TypeScript, 33 unit tests, lint and production build all passed.
 - Migration plus security/primary-channel acceptance assertions passed in an explicit rollback transaction against Development. A subsequent state check confirmed the migration was not applied: no scheduler job, no new `locked_at` column, no announcement/in-app/outbox rows, and the old live dispatcher definition remains untouched.
 - The branch has not been merged to `develop` and has not been deployed.
+
+
+### Owner decision — in-app notifications only for now (2027-01-01)
+
+- Owner deferred Email API and WhatsApp delivery to a later phase. The current announcement workflow is in-app only.
+- The repair branch removes Admin Email/WhatsApp announcement toggles and student Email/WhatsApp preference controls, stops setting external-channel request flags, removes the external dispatcher and channel-settings RPC, and does not install an external worker schedule or require provider/Vault credentials.
+- Legacy pending/failed external outbox jobs are marked skipped by the migration so an independently invoked legacy worker cannot send old messages. Previously sent rows remain historical.
+- In-app notification creation remains part of the required announcement-save transaction. Global/batch/subject audiences, role checks, schedule/expiry, read state and unread badge remain in scope.
+- Email and WhatsApp may be introduced later as a separate feature phase; in-app delivery remains primary.

@@ -9,6 +9,7 @@ declare
   required_functions text[];
   fn_name text;
   live_session_notify_definition text;
+  enqueue_definition text;
 begin
   if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='in_app_notifications' and column_name='push_priority') then
     raise exception 'in_app_notifications.push_priority is missing';
@@ -75,6 +76,14 @@ begin
     'public.save_announcement_with_notifications(uuid,public.announcement_scope,uuid,uuid,text,text,public.announcement_status,timestamp with time zone,timestamp with time zone,boolean)',
     'EXECUTE'
   ) then raise exception 'Authenticated staff cannot save push-priority announcements'; end if;
+
+  enqueue_definition := pg_get_functiondef('private.enqueue_mobile_push_for_notification()'::regprocedure);
+  if position('do update set' in lower(enqueue_definition))=0
+     or position('available_at=excluded.available_at' in lower(enqueue_definition))=0
+     or position('available_at is distinct from excluded.available_at' in lower(enqueue_definition))=0
+     or position('attempts=0' in lower(enqueue_definition))=0 then
+    raise exception 'Push outbox must follow a rescheduled notification availability time and reset delivery state';
+  end if;
 
   live_session_notify_definition := pg_get_functiondef('private.notify_live_classroom_session()'::regprocedure);
   if position('available_at=least(available_at' in live_session_notify_definition)=0

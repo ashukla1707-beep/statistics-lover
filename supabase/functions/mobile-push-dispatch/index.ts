@@ -29,33 +29,61 @@ function isAuthorized(req: Request) {
   return difference === 0;
 }
 
+function escapeJsonControlCharacters(input: string): string {
+  let inString = false;
+  let escaped = false;
+  let output = "";
+
+  for (const character of input) {
+    if (!inString) {
+      output += character;
+      if (character === '"') inString = true;
+      continue;
+    }
+    if (escaped) {
+      output += character;
+      escaped = false;
+      continue;
+    }
+    if (character === "\\") {
+      output += character;
+      escaped = true;
+      continue;
+    }
+    if (character === '"') {
+      output += character;
+      inString = false;
+      continue;
+    }
+
+    const code = character.charCodeAt(0);
+    if (code <= 0x1f) {
+      if (character === "\n") output += "\\n";
+      else if (character === "\r") output += "\\r";
+      else if (character === "\t") output += "\\t";
+      else output += "\\u" + code.toString(16).padStart(4, "0");
+    } else {
+      output += character;
+    }
+  }
+  return output;
+}
+
 function readServiceAccount(): ServiceAccount {
   if (!SERVICE_ACCOUNT_JSON) throw new Error("FCM_SERVICE_ACCOUNT_JSON is not configured.");
 
-  let parsed: unknown;
+  let account: ServiceAccount;
   try {
-    parsed = JSON.parse(SERVICE_ACCOUNT_JSON);
+    account = JSON.parse(escapeJsonControlCharacters(SERVICE_ACCOUNT_JSON)) as ServiceAccount;
   } catch {
-    // Repair only literal line breaks inside private_key. This supports a PEM
-    // value pasted through a secrets editor without weakening other JSON checks.
-    const normalized = SERVICE_ACCOUNT_JSON.replace(
-      /("private_key"\s*:\s*")([\s\S]*?)("(?=\s*[,}]))/m,
-      (_match, prefix: string, key: string, suffix: string) =>
-        prefix + key.replace(/\r\n|\r|\n/g, "\\n") + suffix,
-    );
-    try {
-      parsed = JSON.parse(normalized);
-    } catch {
-      throw new Error("FCM_SERVICE_ACCOUNT_JSON is invalid JSON. Ensure the private_key PEM is stored as a JSON string.");
-    }
+    throw new Error("FCM_SERVICE_ACCOUNT_JSON is invalid JSON. Re-save the complete Firebase Admin service-account JSON.");
   }
 
-  const account = parsed as ServiceAccount;
   if (!account.project_id || !account.client_email || !account.private_key) {
     throw new Error("FCM service-account JSON is missing project_id, client_email or private_key.");
   }
 
-  // Also accept a double-escaped PEM value copied through a secrets editor.
+  // Normalize newline encodings commonly introduced when pasting PEM keys into secrets.
   return {
     ...account,
     private_key: account.private_key.replace(/\\n/g, "\n").replace(/\r\n/g, "\n"),

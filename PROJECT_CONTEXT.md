@@ -1,3 +1,31 @@
+## Viewer refinement handoff — January 1, 2027: continuous PDF scrolling, no watermark, 100% default zoom
+
+- User tested Ad test 9 -> Paper in the Cloudflare Worker preview and provided a mobile screenshot. The in-app route/PDF canvas viewer was working, but the viewer had a diagonal watermark and only showed one page at a time with Previous/Next controls.
+- Updated `src/features/courses/ResourceViewerPage.tsx`:
+  - Removed the diagonal Statistics Lover watermark overlay entirely.
+  - Kept initial scale at `1` (100%).
+  - Replaced Previous/Next one-page navigation with a single continuous vertical document containing every page in order.
+  - Added per-page canvas components, using `IntersectionObserver` with a 1000px root margin to render pages near the viewport as the student scrolls. Far-away canvases are cleared and re-rendered when they approach the viewport again to control memory use on longer PDFs.
+  - Retained the existing zoom +/- controls, protected same-origin PDF.js request, server-side download permission check, and optional Download button only when instructor permission is true.
+  - Removed the custom context-menu blocker; it did not prevent OS screenshots and could interfere with browser usage.
+- Updated `src/styles/resources.css`:
+  - Removed watermark styling.
+  - Changed the document area to a vertical page stack with natural document/body scrolling (not an internal single-page viewport).
+  - Added responsive page placeholders, page labels and error styling.
+- Screenshot boundary: ordinary mobile/desktop websites cannot reliably prevent operating-system screenshots or screen recording. The user explicitly asked to remove the watermark, so it has been removed. Do not claim screenshot capture is prevented.
+- GitHub Quality #1453 (run ID `53178080295`) PASSED: migration validation, TypeScript, 33 tests, ESLint and production build.
+- Latest branch commit: `0feb90ad173af12853454049aea37260a4161c6e`.
+- PR #99 remains OPEN / DRAFT / UNMERGED.
+- No database or Edge Function change was required for this viewer-only refinement. Development backend stays at `lecture-recording-playback` v13 and `livekit-recording` v21.
+- Frontend changes are committed on the feature branch. Cloudflare Worker deployment was not verified from this session; after the branch build updates, reload the Cloudflare preview and test Paper on mobile.
+
+### Acceptance checks
+1. Open Ad test 9 -> Paper: viewer remains inside Statistics Lover; no diagonal watermark.
+2. Zoom label starts at 100%.
+3. Scroll down past page 1 and verify pages 2-4 appear continuously without tapping Next.
+4. Scroll back up and confirm earlier pages remain readable.
+5. Zoom in/out and confirm every page rerenders at the chosen scale.
+6. With Paper download permission false, no Download action is visible and server rejects download=1. If enabled by an instructor, the explicit Download button is available.
 ## Latest handoff update — January 1, 2027: protected in-app Drive resource viewer, opt-in downloads, and live R2 usage
 
 ### User request

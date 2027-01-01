@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { loadBatchLearningResources, type StudentLearningResource } from './learningService'
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
 type PdfDocument = Awaited<ReturnType<typeof getDocument>['promise']>
-type RouteState = { returnTo?: string }
+type RouteState = { returnTo?: string; resource?: StudentLearningResource }
 
 export function ResourceViewerPage() {
   const { batchId = '', resourceId = '' } = useParams()
@@ -15,13 +15,30 @@ export function ResourceViewerPage() {
   const navigate = useNavigate()
   const routeState = location.state as RouteState | null
   const returnTo = routeState?.returnTo || `/learn/${batchId}`
+  const navigationResource = routeState?.resource
+  const safeNavigationResource = (() => {
+    if (
+      !navigationResource
+      || navigationResource.id !== resourceId
+      || navigationResource.provider !== 'google_drive'
+    ) return null
+    try {
+      const url = new URL(navigationResource.actionUrl, window.location.origin)
+      return url.origin === window.location.origin
+        && url.pathname === `/__sl-drive-playback/resource/${resourceId}`
+        ? navigationResource
+        : null
+    } catch {
+      return null
+    }
+  })()
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const renderTaskRef = useRef<{ cancel: () => void } | null>(null)
-  const [resource, setResource] = useState<StudentLearningResource | null>(null)
+  const [resource, setResource] = useState<StudentLearningResource | null>(safeNavigationResource)
   const [documentProxy, setDocumentProxy] = useState<PdfDocument | null>(null)
   const [pageNumber, setPageNumber] = useState(1)
   const [scale, setScale] = useState(1)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!safeNavigationResource)
   const [rendering, setRendering] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -32,6 +49,14 @@ export function ResourceViewerPage() {
   }, [navigate, returnTo])
 
   useEffect(() => {
+    if (safeNavigationResource) {
+      setResource(safeNavigationResource)
+      setDocumentProxy(null)
+      setPageNumber(1)
+      setError(null)
+      setLoading(false)
+      return
+    }
     if (!batchId || !resourceId) {
       setError('This learning resource could not be identified.')
       setLoading(false)
@@ -60,7 +85,7 @@ export function ResourceViewerPage() {
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [batchId, resourceId])
+  }, [batchId, resourceId, safeNavigationResource?.id, safeNavigationResource?.actionUrl])
 
   useEffect(() => {
     if (!resource) return

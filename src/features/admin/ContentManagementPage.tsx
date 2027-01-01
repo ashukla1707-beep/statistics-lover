@@ -514,7 +514,7 @@ export function ContentManagementPage() {
             </div>
             {selectedModule && (
               <div className="content-column-actions">
-                <button className="admin-text-button" type="button" onClick={() => setModuleForm(moduleFormFrom(selectedModule))}>Edit selected</button>
+                <button className="admin-text-button" type="button" onClick={() => setModuleForm(moduleFormFrom(selectedModule))}>Edit</button>
                 {canDelete && <button className="admin-danger-button" type="button" onClick={() => void removeModule()}>Delete</button>}
               </div>
             )}

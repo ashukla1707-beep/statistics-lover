@@ -113,7 +113,24 @@ select set_config(
 reset role;
 update public.commerce_orders
    set expires_at=now()-interval '1 minute'
- where id=current_setting('commerce_security.expired_order')::uuid;
+ where id in (
+   current_setting('commerce_security.expired_order')::uuid,
+   current_setting('commerce_security.gateway_order')::uuid
+ );
+
+-- Bind the Razorpay gateway order using the trusted service role.
+select set_config(
+  'request.jwt.claims',
+  json_build_object('role','service_role')::text,
+  true
+);
+set local role service_role;
+select public.bind_commerce_provider_order(
+  current_setting('commerce_security.gateway_order')::uuid,
+  'razorpay'::public.commerce_payment_provider,
+  'order_commerce_security_acceptance'
+);
+reset role;
 
 select set_config(
   'request.jwt.claims',
@@ -121,6 +138,27 @@ select set_config(
   true
 );
 set local role authenticated;
+
+do $
+declare
+  v_existing uuid:=current_setting('commerce_security.gateway_order')::uuid;
+  v_reused uuid;
+begin
+  v_reused:=public.create_commerce_order(
+    current_setting('commerce_security.gateway_batch')::uuid,
+    null,
+    'razorpay'::public.commerce_payment_provider
+  );
+  if v_reused<>v_existing then
+    raise exception 'expired Razorpay order was not reused';
+  end if;
+  if (select count(*) from public.commerce_orders
+       where student_id=auth.uid()
+         and batch_id=current_setting('commerce_security.gateway_batch')::uuid
+         and status='pending'::public.commerce_order_status)<>1 then
+    raise exception 'multiple pending Razorpay orders were created for one student/batch';
+  end if;
+end $;
 
 do $$
 declare

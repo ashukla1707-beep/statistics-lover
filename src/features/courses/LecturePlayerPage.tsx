@@ -6,6 +6,7 @@ import {
   loadBatchDeliveryActions,
   loadBatchLearningContent,
   loadStudentLectureVideoPlayback,
+  loadStudentDriveRecordingPlayback,
   type LectureDeliveryAction,
   type StudentLecture,
   type StudentSubject,
@@ -33,23 +34,6 @@ type FullscreenStage = HTMLDivElement & {
 function getFullscreenElement() {
   const fullscreenDocument = document as FullscreenDocument
   return document.fullscreenElement ?? fullscreenDocument.webkitFullscreenElement ?? null
-}
-
-function getLectureEmbedUrl(action: LectureDeliveryAction) {
-  if (action.provider !== 'google_drive') return action.actionUrl
-  try {
-    const url = new URL(action.actionUrl)
-    if (url.hostname.toLowerCase() !== 'drive.google.com') return action.actionUrl
-    const pathMatch = url.pathname.match(/^\/file\/d\/([^/?#]+)/)
-    const fileId = pathMatch?.[1]
-      ?? ((url.pathname === '/open' || url.pathname === '/uc') ? url.searchParams.get('id') : null)
-    if (!fileId) return action.actionUrl
-    const preview = new URL(`https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`)
-    preview.searchParams.set('autoplay', '1')
-    return preview.toString()
-  } catch {
-    return action.actionUrl
-  }
 }
 
 function canUseFullscreen(stage: FullscreenStage | null) {
@@ -202,9 +186,14 @@ export function LecturePlayerPage() {
         const externalWatchAction = actions.find(
           (item) => item.lectureId === lectureId && item.actionKind === 'watch' && item.provider !== 'google_drive',
         ) ?? null
-        const action: LectureDeliveryAction | null = driveAction ?? externalWatchAction ?? (privateVideoUrl
-          ? { lectureId, actionKind: 'watch', provider: 'supabase_storage', actionUrl: privateVideoUrl, label: 'Watch private video' }
-          : null)
+        const drivePlaybackUrl = driveAction
+          ? await loadStudentDriveRecordingPlayback(lectureId)
+          : null
+        const action: LectureDeliveryAction | null = driveAction && drivePlaybackUrl
+          ? { ...driveAction, actionUrl: drivePlaybackUrl }
+          : externalWatchAction ?? (privateVideoUrl
+            ? { lectureId, actionKind: 'watch', provider: 'supabase_storage', actionUrl: privateVideoUrl, label: 'Watch private video' }
+            : null)
 
         if (!lecture || !action) {
           if (active) {
@@ -385,14 +374,17 @@ export function LecturePlayerPage() {
           aria-label={`${state.lecture.title} recording`}
         >
           <div className="lecture-player-media">
-            {state.action.provider === 'supabase_storage' ? (
+            {state.action.provider === 'supabase_storage' || state.action.provider === 'google_drive' ? (
               <video
-                src={getLectureEmbedUrl(state.action)}
+                src={state.action.actionUrl}
                 title={`${state.lecture.title} recording`}
                 controls
+                autoPlay
                 playsInline
                 preload="metadata"
                 controlsList="nodownload"
+                crossOrigin="anonymous"
+                referrerPolicy="no-referrer"
               />
             ) : (
               <iframe
@@ -405,7 +397,7 @@ export function LecturePlayerPage() {
             )}
           </div>
 
-          {state.action.provider !== 'supabase_storage' && <div className="lecture-player-overlay">
+          {state.action.provider !== 'supabase_storage' && state.action.provider !== 'google_drive' && <div className="lecture-player-overlay">
             <div className="lecture-player-corner-controls">
               {showCustomFullscreen && (
                 <button
@@ -438,7 +430,7 @@ export function LecturePlayerPage() {
             <strong>{state.enrollment.course.title}</strong>
             <span>{state.enrollment.batch.title}</span>
           </div>
-          <small>Access verified for your enrollment · {state.action.provider === 'supabase_storage' ? 'Private video · signed link expires in 60 minutes' : 'Google Drive'}</small>
+          <small>Access verified for your enrollment · {state.action.provider === 'supabase_storage' ? 'Private video · signed link expires in 60 minutes' : state.action.provider === 'google_drive' ? 'Protected Google Drive relay · source link hidden' : state.action.provider}</small>
         </div>
       </div>
     </main>

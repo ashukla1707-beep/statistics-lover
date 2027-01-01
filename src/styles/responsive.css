@@ -194,7 +194,7 @@
     flex-direction:column;
   }
 
-  .app-shell :where(.teacher-mode-nav,.content-column-actions){
+  .app-shell :where(.teacher-mode-nav){
     width:100%;
     flex-wrap:wrap;
   }

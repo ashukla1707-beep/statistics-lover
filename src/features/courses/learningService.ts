@@ -244,7 +244,7 @@ export async function loadBatchLiveClassroomAccess(batchId: string): Promise<Stu
 }
 
 type DrivePlaybackSessionMessage = {
-  type: 'SET_DRIVE_SESSION' | 'CLEAR_DRIVE_SESSION'
+  type: 'SET_DRIVE_SESSION' | 'CLEAR_DRIVE_SESSION' | 'PING_DRIVE_SESSION_WORKER'
   accessToken?: string
   publishableKey?: string
   supabaseUrl?: string
@@ -298,14 +298,15 @@ export async function loadStudentDriveRecordingPlayback(lectureId: string): Prom
   const { data, error } = await client.auth.getSession()
   if (error || !data.session?.access_token) throw new Error('Sign in again to watch this recording.')
 
-  const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+  let registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
   await navigator.serviceWorker.ready
-  if (!navigator.serviceWorker.controller) {
+
+  const waitForControllerChange = async () => {
     await new Promise<void>((resolve, reject) => {
       const timeout = window.setTimeout(() => {
         navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
-        reject(new Error('The secure video player is starting. Refresh the page and try again.'))
-      }, 6000)
+        reject(new Error('The secure video player is updating. Refresh the page and try again.'))
+      }, 10_000)
       const onControllerChange = () => {
         window.clearTimeout(timeout)
         resolve()
@@ -319,8 +320,22 @@ export async function loadStudentDriveRecordingPlayback(lectureId: string): Prom
     })
   }
 
-  const worker = navigator.serviceWorker.controller
-  if (!worker) throw new Error('The secure video player could not take control of this page. Refresh and try again.')
+  let worker = navigator.serviceWorker.controller
+  if (worker) {
+    try {
+      await postDrivePlaybackSession(worker, { type: 'PING_DRIVE_SESSION_WORKER' })
+    } catch {
+      worker = null
+    }
+  }
+  if (!worker) {
+    await registration.update()
+    await navigator.serviceWorker.ready
+    if (!navigator.serviceWorker.controller) await waitForControllerChange()
+    worker = navigator.serviceWorker.controller
+    if (!worker) throw new Error('The secure video player could not take control of this page. Refresh and try again.')
+    await postDrivePlaybackSession(worker, { type: 'PING_DRIVE_SESSION_WORKER' })
+  }
   await postDrivePlaybackSession(worker, {
     type: 'SET_DRIVE_SESSION',
     accessToken: data.session.access_token,

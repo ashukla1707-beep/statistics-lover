@@ -2978,19 +2978,22 @@ The owner-approved next task from the earlier release milestone remains the high
 ### Announcement & notification repair — dedicated branch (2027-01-01)
 
 - Dedicated repair branch: `fix/announcement-notification-pipeline`, created from the then-current `develop` head `0bb4d856e52ccd539138c86ff530069dfcae5989`.
-- Current branch head at handoff update: `6462bf4769a9664096b79af4b88664ef3d5cbc7c`.
+- Latest verified implementation commit before this documentation-only refresh: `993e83f9f3038e28105c1f787d8e09813d04198e`.
 - This work is **not merged into develop**. Do not merge automatically; wait for the user's later merge instruction.
 - Repair scope:
   - Replace the invalid `profiles.status` reference with `profiles.account_status` in the in-app notification dispatcher.
   - Keep internal dispatch functions private and grant authenticated users only the guarded public announcement RPCs.
   - Save announcement content and email/WhatsApp channel selections through one transactional RPC.
   - Validate both existing and target teacher scope during edits.
-  - Recheck account state and delivery preferences at outbox claim time, refresh destination details, apply retry backoff, and reclaim stale processing jobs.
-  - Add the scheduled `pg_cron`/Vault-backed outbox invocation and a student navigation unread badge.
+  - Reconcile old in-app notifications and pending outbox rows when an announcement audience is edited, so removed recipients do not retain pending messages.
+  - Recheck active account state, student role, batch enrollment window and delivery preferences at outbox claim time; refresh destination details, apply retry backoff, and reclaim stale processing jobs.
+  - Add the scheduled `pg_cron`/Vault-backed outbox invocation, a student navigation unread badge, and an explicit per-notification `Mark as read` control.
 - New schema migration: `supabase/migrations/20270101180000_announcement_notification_pipeline_repair.sql`.
 - SQL syntax was exercised against `Statistics Lover Dev` inside an explicit `BEGIN ... ROLLBACK` transaction. A follow-up read confirmed no schema, cron job, or notification data changes persisted. The migration has **not** been applied to Development.
 - Live Dev had no `notification_dispatch_url` or `notification_dispatch_service_role_key` Vault secrets at review time. After merge/migration, add those two secrets in Supabase Vault as described in `docs/ANNOUNCEMENT_NOTIFICATION_RELEASE_CHECKLIST.md`; never commit service-role credentials.
 - Provider setup remains external: Resend credentials/from address and approved WhatsApp Cloud API credentials/template.
 - Subject announcements use active student enrollments in the selected batch because the current schema has no per-student subject-enrollment relation. The selected subject is stored and validated, but a narrower subject-only student roster requires a separate data-model feature.
-- Initial Quality run passed migration checks, TypeScript and all 33 unit tests, then failed lint on a synchronous header state reset. That issue was removed in the latest commit; a fresh Quality result for the latest branch head must be checked before merge.
-- Required next steps before merge: confirm Quality passes on the latest head, apply the migration only after merge, add Vault/provider secrets, run the end-to-end global/batch/subject and role-permission acceptance scenarios, and update this checkpoint with the verified result.
+- GitHub Quality run **53137150132** passed on implementation commit `993e83f9f3038e28105c1f787d8e09813d04198e`: Supabase migration version check, TypeScript typecheck, all 33 unit tests (5 files), lint and production build.
+- The repair migration and `database/tests/announcement_notification_acceptance.sql` were also run together in an explicit rollback transaction against `Statistics Lover Dev`; all assertions passed. A follow-up read confirmed the Dev database is unchanged: zero new announcements/in-app/outbox rows, no cron job, no `locked_at` column, and the old live dispatcher definition is still present.
+- External delivery is at-least-once: the outbox prevents duplicate queue rows, but if a provider accepts a message immediately before a worker crash, a later retry can duplicate that external delivery unless the provider supports idempotency. Do not describe external delivery as exactly-once.
+- Required next steps before merge/release: keep this branch isolated until the owner asks to merge; after merge, apply the migration, deploy the updated `notification-dispatch` Edge Function, configure Resend/WhatsApp provider secrets first, then add the two Vault scheduler secrets, and run the global/batch/subject, role-scope, scheduling, expiry, read-state and retry acceptance scenarios.

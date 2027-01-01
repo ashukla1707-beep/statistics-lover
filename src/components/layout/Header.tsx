@@ -22,10 +22,7 @@ export function Header() {
   }
 
   useEffect(() => {
-    if (status !== 'authenticated') {
-      setUnreadCount(0)
-      return
-    }
+    if (status !== 'authenticated') return
 
     let active = true
     let loadingSummary = false
@@ -129,6 +126,7 @@ export function Header() {
 
   const canManageAcademics = status === 'authenticated' && hasAnyRole(['content_manager', 'admin', 'owner'])
   const canManageEnrollments = status === 'authenticated' && hasAnyRole(['admin', 'owner'])
+  const visibleUnreadCount = status === 'authenticated' ? unreadCount : 0
   const accountTarget = status === 'authenticated'
     ? '/dashboard'
     : status === 'suspended'
@@ -199,10 +197,10 @@ export function Header() {
                 className="notification-nav-link"
                 to="/notifications"
                 onClick={closeMenu}
-                aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+                aria-label={visibleUnreadCount > 0 ? `Notifications, ${visibleUnreadCount} unread` : 'Notifications'}
               >
                 Notifications
-                {unreadCount > 0 && <span className="notification-nav-badge" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>}
+                {visibleUnreadCount > 0 && <span className="notification-nav-badge" aria-hidden="true">{visibleUnreadCount > 99 ? '99+' : visibleUnreadCount}</span>}
               </Link>
               <Link to="/" onClick={closeMenu}>Home</Link>
             </>

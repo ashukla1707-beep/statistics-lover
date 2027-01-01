@@ -169,6 +169,13 @@ declare
   v_result uuid;
   v_blocked boolean;
 begin
+  -- Owner retains control over Commerce runtime configuration.
+  perform public.save_app_setting(
+    'commerce_payment_instructions',
+    to_jsonb('owner-managed-payment-instructions'::text)
+  );
+  perform public.save_app_setting('commerce_razorpay_enabled','false'::jsonb);
+
   -- A blank/missing payment reference must never authorize enrollment.
   v_blocked:=false;
   begin

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { consumeNativeVideoFullscreenGesture } from './playerFullscreen'
 import {
   loadStudentLecturePlayerContext,
   loadStudentLectureVideoPlayback,
@@ -62,8 +61,10 @@ export function LecturePlayerPage() {
   const { batchId = '', lectureId = '' } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
-  const routeState = location.state as { returnTo?: string } | null
+  const routeState = location.state as { returnTo?: string; enterNativeFullscreen?: boolean } | null
   const returnTo = routeState?.returnTo || `/learn/${batchId}`
+  const shouldEnterFullscreen = routeState?.enterNativeFullscreen === true
+  const [fullscreenLaunchPending, setFullscreenLaunchPending] = useState(shouldEnterFullscreen)
 
   const navigateBackToCourse = useCallback(() => {
     const historyIndex = (window.history.state as { idx?: number } | null)?.idx
@@ -78,31 +79,40 @@ export function LecturePlayerPage() {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const nativeFullscreenEnteredRef = useRef(false)
   const nativeFullscreenExitHandledRef = useRef(false)
+  const playbackStartedRef = useRef(false)
+  const webkitFullscreenFallbackTimerRef = useRef<number | null>(null)
 
   const attachVideoElement = useCallback((element: HTMLVideoElement | null) => {
     videoRef.current = element
-    if (!element || !consumeNativeVideoFullscreenGesture()) return
+    if (!element || !shouldEnterFullscreen) return
 
     const video = element as NativeFullscreenVideo
     nativeFullscreenExitHandledRef.current = false
     video.controls = true
 
+    const releaseLaunchSurface = () => setFullscreenLaunchPending(false)
     try {
       if (typeof video.requestFullscreen === 'function') {
         void video.requestFullscreen().then(() => {
           nativeFullscreenEnteredRef.current = true
           nativeFullscreenExitHandledRef.current = false
+          releaseLaunchSurface()
         }).catch(() => {
-          // Keep native controls enabled; inline playback remains the fallback.
+          nativeFullscreenEnteredRef.current = false
+          releaseLaunchSurface()
         })
       } else if (typeof video.webkitEnterFullscreen === 'function') {
+        webkitFullscreenFallbackTimerRef.current = window.setTimeout(() => {
+          if (!nativeFullscreenEnteredRef.current) releaseLaunchSurface()
+        }, 2200)
         video.webkitEnterFullscreen()
-        nativeFullscreenEnteredRef.current = true
+      } else {
+        releaseLaunchSurface()
       }
     } catch {
-      // Keep native controls enabled; inline playback remains the fallback.
+      releaseLaunchSurface()
     }
-  }, [])
+  }, [shouldEnterFullscreen])
   const [state, setState] = useState<PlayerContext>({
     courseTitle: '',
     batchTitle: '',
@@ -201,24 +211,36 @@ export function LecturePlayerPage() {
       if (active) {
         nativeFullscreenEnteredRef.current = true
         nativeFullscreenExitHandledRef.current = false
+        setFullscreenLaunchPending(false)
+        if (webkitFullscreenFallbackTimerRef.current !== null) {
+          window.clearTimeout(webkitFullscreenFallbackTimerRef.current)
+          webkitFullscreenFallbackTimerRef.current = null
+        }
         return
       }
 
       if (nativeFullscreenEnteredRef.current && !nativeFullscreenExitHandledRef.current) {
         nativeFullscreenEnteredRef.current = false
         nativeFullscreenExitHandledRef.current = true
-        navigateBackToCourse()
+        if (playbackStartedRef.current) navigateBackToCourse()
+        else setFullscreenLaunchPending(false)
       }
     }
     const handleWebkitBegin = () => {
       nativeFullscreenEnteredRef.current = true
       nativeFullscreenExitHandledRef.current = false
+      setFullscreenLaunchPending(false)
+      if (webkitFullscreenFallbackTimerRef.current !== null) {
+        window.clearTimeout(webkitFullscreenFallbackTimerRef.current)
+        webkitFullscreenFallbackTimerRef.current = null
+      }
     }
     const handleWebkitEnd = () => {
       if (!nativeFullscreenEnteredRef.current || nativeFullscreenExitHandledRef.current) return
       nativeFullscreenEnteredRef.current = false
       nativeFullscreenExitHandledRef.current = true
-      navigateBackToCourse()
+      if (playbackStartedRef.current) navigateBackToCourse()
+      else setFullscreenLaunchPending(false)
     }
 
     document.addEventListener('fullscreenchange', handleFullscreenChange)
@@ -232,6 +254,10 @@ export function LecturePlayerPage() {
       document.removeEventListener('webkitfullscreenchange', handleFullscreenChange)
       video.removeEventListener('webkitbeginfullscreen', handleWebkitBegin as EventListener)
       video.removeEventListener('webkitendfullscreen', handleWebkitEnd as EventListener)
+      if (webkitFullscreenFallbackTimerRef.current !== null) {
+        window.clearTimeout(webkitFullscreenFallbackTimerRef.current)
+        webkitFullscreenFallbackTimerRef.current = null
+      }
     }
   }, [navigateBackToCourse])
 
@@ -261,7 +287,7 @@ export function LecturePlayerPage() {
 
   if (state.loaded && (state.error || !state.lecture || !state.action)) {
     return (
-      <main className="lecture-player-page">
+      <main className={`lecture-player-page${fullscreenLaunchPending ? ' is-launching-native-fullscreen' : ''}`}>
         <div className="lecture-player-shell lecture-player-shell-error">
           <button type="button" className="lecture-player-back" onClick={navigateBackToCourse}>← Back to course</button>
           <div className="lecture-player-error">
@@ -274,7 +300,7 @@ export function LecturePlayerPage() {
   }
 
   return (
-    <main className="lecture-player-page">
+    <main className={`lecture-player-page${fullscreenLaunchPending ? ' is-launching-native-fullscreen' : ''}`}>
       <div className="lecture-player-shell">
         <div className="lecture-player-toolbar">
           <button type="button" className="lecture-player-back" onClick={navigateBackToCourse}>← Back to course</button>
@@ -318,6 +344,7 @@ export function LecturePlayerPage() {
                 preload={state.action?.provider === 'google_drive' ? 'auto' : 'metadata'}
                 controlsList="nodownload"
                 crossOrigin="anonymous"
+                onPlaying={() => { playbackStartedRef.current = true }}
               />
             )}
             {!state.loaded && <div className="lecture-player-loading" role="status">Loading your secure recording…</div>}

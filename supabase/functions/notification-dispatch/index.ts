@@ -111,7 +111,7 @@ Deno.serve(async (req: Request) => {
         target_id: item.id,
         target_success: false,
         target_provider_message_id: null,
-        target_error: failureErrorMessage(failureErrorSafe(message)),
+        target_error: message.slice(0, 1000),
       });
       failed += 1;
       if (failureError) {
@@ -123,10 +123,3 @@ Deno.serve(async (req: Request) => {
   return json({ claimed: items.length, sent, failed });
 });
 
-function failureErrorSafe(message: string) {
-  return message.slice(0, 1000);
-}
-
-function failureErrorMessage(message: string) {
-  return message;
-}

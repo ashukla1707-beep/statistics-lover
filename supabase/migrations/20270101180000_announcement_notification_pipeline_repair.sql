@@ -10,6 +10,12 @@ create extension if not exists supabase_vault;
 alter table public.notification_outbox
   add column if not exists locked_at timestamptz;
 
+-- Recover any legacy processing rows created before locked_at existed.
+update public.notification_outbox
+   set locked_at = coalesce(updated_at, created_at, now() - interval '15 minutes')
+ where status = 'processing'::public.notification_delivery_status
+   and locked_at is null;
+
 create index if not exists notification_outbox_processing_locked_idx
   on public.notification_outbox(locked_at)
   where status = 'processing'::public.notification_delivery_status;
@@ -491,10 +497,9 @@ begin
      set status = 'skipped'::public.notification_delivery_status,
          locked_at = null,
          last_error = 'Recipient is inactive, has opted out, or the announcement is no longer eligible.'
-    from public.profiles p
-    join public.announcements a on a.id = o.announcement_id
-    left join public.notification_preferences pref on pref.user_id = p.id
+    from public.profiles p, public.announcements a
    where o.user_id = p.id
+     and a.id = o.announcement_id
      and o.status in ('pending'::public.notification_delivery_status, 'failed'::public.notification_delivery_status)
      and o.available_at <= now()
      and (
@@ -505,7 +510,7 @@ begin
          o.channel = 'email'::public.notification_channel
          and (
            not a.email_requested
-           or not coalesce(pref.email_enabled, true)
+           or not coalesce((select pref.email_enabled from public.notification_preferences pref where pref.user_id = p.id), true)
            or nullif(trim(p.email), '') is null
          )
        )
@@ -513,7 +518,7 @@ begin
          o.channel = 'whatsapp'::public.notification_channel
          and (
            not a.whatsapp_requested
-           or not coalesce(pref.whatsapp_enabled, false)
+           or not coalesce((select pref.whatsapp_enabled from public.notification_preferences pref where pref.user_id = p.id), false)
            or nullif(trim(p.phone), '') is null
          )
        )

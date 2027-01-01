@@ -1,3 +1,32 @@
+## Latest handoff update — January 1, 2027: teacher permissions, mute-all, hand-raise notifications, playback CTA removal and logo
+
+- User requested three teacher/student classroom UI improvements:
+  1. Collapse Teacher **Student permissions** by default and place a **Student permissions** toggle in the top control row beside screen-view selection / **Show everyone**. Expand the full per-student camera/microphone permission list on click.
+  2. Add **Mute everyone** beside **Allow mic for everyone**. Mute must stop active student microphone tracks and revoke microphone publish permission, while preserving each student's camera permission. Students can raise hand again to request microphone access.
+  3. Remove the **Enable audio & video** button from both teacher and student views; keep normal automatic LiveKit track attachment/playback.
+  4. Replace the classroom header's text-only SL badge with the user's supplied circular-gradient SL logo, small at top-right.
+- Committed user's supplied logo as `public/brand/statistics-lover-live-logo.webp` (160x160 transparent WEBP, ~7.2KB). UI displays 64px desktop, 54px tablet, 46px mobile. Added via Git blob/tree commit `00b47459e5765314d1b51ce9ab1ebc2178fda420`.
+- UI implementation on `src/features/courses/LiveClassroomPage.tsx`:
+  - Student permissions section is collapsed by default and now appears only when teacher has connected students. Toggle is in the same view-selection row and shows a pending microphone request count. Expanded panel retains individual camera/microphone grants/revokes.
+  - Teacher sees a toast notification when a student raises hand/request microphone, with student name, explicit request detail, dismiss button and 8-second auto-dismiss. Duplicate notifications for one pending request are suppressed; cancel/approval resets suppression.
+  - Added **Mute everyone** action to teacher permissions. UI confirms before acting and reflects changed per-student permissions.
+  - Removed **Enable audio & video** CTA and its explicit manual playback-unlock handler from both roles. Remote audio/video continues to attach/play automatically; playback blocks are no longer surfaced by that obsolete button.
+  - Logo now appears at the header's top-right using the supplied image file.
+- Added `muteLiveClassroomMicrophonesForAll` to `src/features/courses/liveClassroomRecordingService.ts`.
+- Updated Development Edge Function `supabase/functions/livekit-recording/index.ts` (current ACTIVE v16 in Development project `wjsudutyvsssfhrdqvbr`):
+  - Existing `setAllStudentMicrophones` action supports `enabled:true` (existing allow-all behavior) and `enabled:false` (new mute-all behavior).
+  - Mute-all lists connected participants for this classroom, filters eligible enrolled students by the existing scheduled access window, retrieves each student's published tracks, mutes active MICROPHONE tracks with LiveKit `MutePublishedTrack`, sets `microphoneAllowed=false` and removes only microphone from allowed publish sources. If camera was allowed, camera publishing remains allowed.
+  - Only the assigned teacher/admin can invoke the action; it is scoped to the requested lecture room and active session.
+  - The frontend action updates local metadata-derived overrides and subscriptions immediately after a successful server response.
+- GitHub Quality run #1232 (the first run for UI implementation) initially failed TypeScript due incorrectly escaped JSX template literals. Corrected in commit `8119f76f9e9299017cdc2ab3545ca0b44e844340`.
+- Quality run #1231 on that correction passed migration validation, TypeScript, 33 SVG/unit tests but ESLint caught an impure `Date.now()` in the notification ID generator. Replaced with a component-local monotonically increasing ref sequence in commit `d4761ecdf3e47f2bc13539510b58d00165c28542`.
+- GitHub Quality run #1232 final result: PASSED migration validation, TypeScript, 33 unit tests, ESLint and production build.
+- Development backend deployment verified: `livekit-recording` v16 ACTIVE. Deployed source contains the mute-all action; source logic preserves camera permissions while disabling microphone. No production backend or database changes were made.
+- Latest branch code commit: `d4761ecdf3e47f2bc13539510b58d00165c28542` (the next docs commit changes context only). PR #99 remains open, draft and unmerged.
+- Vercel Preview build of commit `d4761ec...` was attempted and rejected HTTP 402 `api-deployments-free-per-day` (>100 deployments / 24h; retry after 24h). Last READY Preview is `https://statistics-lover-gdxwkdkrd-statistics-lover.vercel.app`, deployment commit `8119f76...`; it contains the UI changes but predates the one-line notification-ID ref-counter lint correction. Do not claim this Preview is built from the latest branch head. Cloudflare deployment is not connected/verified in this session.
+- Remaining acceptance after deployment quota clears / Cloudflare rebuild: (1) verify Teacher permissions collapsed and opens on click; (2) allow mic for everyone; (3) use Mute everyone and verify student microphones are muted/locked while camera grants remain; (4) have a student raise hand and verify immediate teacher toast; (5) confirm neither role sees Enable audio & video; (6) confirm supplied logo is small and top-right. Verify with two devices for request/mute behavior.
+- User has said all other classroom/recording functionality is working well and only wants UI improvements for the current phase. Keep recording lifecycle, attendance, media permission architecture and screen-share quality baseline unchanged unless explicitly asked.
+
 # CURRENT PROJECT HANDOFF — January 1, 2027, 3:08 PM IST
 
 ## Current working mode and user intent

@@ -36,7 +36,7 @@ export function RecordingPlayerPage() {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const playerCardRef = useRef<HTMLElement | null>(null)
   const hlsRef = useRef<Hls | null>(null)
-  const controlsTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null)
+  const controlsTimerRef = useRef<number | null>(null)
   const resumeKey = recordingId ? `sl-recording-position:${recordingId}` : ''
 
   const [loading, setLoading] = useState(true)

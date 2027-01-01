@@ -1,3 +1,37 @@
+## Latest handoff update — January 1, 2027: suppress old player layout flash during one-tap fullscreen handoff
+
+### Evidence from user screen recording
+- Reviewed uploaded `1000384527.mp4` (14.33 seconds, 1906x944). It showed the Learning page remaining visible during the first transition, a native fullscreen/loading attempt, a brief intermediate inline "Class recording" page with a black video/loading spinner, then a return to the Learning page. The visible issue is a flash of the normal inline player/page chrome while the browser is negotiating native fullscreen and the protected media source is still initializing.
+- This is not a stale CSS stylesheet alone: both the saved R2 route and protected Drive/local lecture route mounted their normal page layout immediately, while their video element attempted native fullscreen from a new route and waited for an asynchronous protected media URL.
+
+### Shared launch-state fix
+- Removed obsolete `src/features/courses/playerFullscreen.ts` global pending-gesture singleton. The fullscreen intent is now carried explicitly in router navigation state, avoiding shared module state that could be consumed by the wrong route or stale after an interrupted navigation.
+- `LearningPage.tsx` passes `enterNativeFullscreen: true` in route state for both:
+  - saved R2 recording navigation to `/recording/:recordingId`;
+  - Drive/private lecture video navigation to `/learn/:batchId/lecture/:lectureId`.
+- Both destination components read the route intent synchronously on initial render and set an explicit `fullscreenLaunchPending` state.
+- While native fullscreen is being requested, normal page chrome is hidden immediately:
+  - `RecordingPlayerPage`: header, ambient background, status/footer and custom overlay are hidden; the video stage fills the screen over a black launch surface with a centered loading message.
+  - `LecturePlayerPage`: toolbar, lecture heading and metadata are hidden; the protected video stage fills the viewport over a black launch surface.
+- The launch surface is released only when native fullscreen is confirmed (standard Fullscreen API or WebKit begin-fullscreen event) or the browser rejects/does not support the request. If fullscreen is rejected, the responsive inline player remains usable. WebKit gets a bounded 2.2-second fallback to avoid leaving the page hidden if no fullscreen event arrives.
+- This removes the flash of the old inline layout without using an arbitrary fixed-duration fade or exposing protected sources.
+
+### Avoid false navigation on source initialization
+- Added a playback-started guard to both players. If the browser exits fullscreen during initial source attachment before playback has begun, the app no longer mistakes this setup exit for the student pressing Back and immediately navigates to the course.
+- After playback has actually started, an intentional native fullscreen exit still returns to the previous Learning history entry and restores its saved scroll position.
+- Added an initial fullscreen-state synchronization after event listeners register for the R2 player, covering a WebKit begin-fullscreen event that may arrive before React's effect subscribes.
+
+### Quality and rollout
+- Latest application commit: `6cd3f2a72a310b71a6d80c8bfdf9151d2e64a8d2`.
+- GitHub Quality #1386 (run ID `53149352080`) PASSED: Supabase migration-version validation, TypeScript, 33 unit tests, ESLint and production build.
+- PR #99 remains OPEN / DRAFT / UNMERGED. No database, Edge Function, R2 or Production changes were made.
+- A fresh Cloudflare frontend build is required to confirm the transition on the user's Android phone. This session did not deploy Cloudflare; do not claim that the fix is already live.
+
+### Acceptance test after latest Cloudflare rebuild
+1. On the Learning page, tap a saved R2 `Watch recording` button once. The intermediate page header/player layout should not flash; only the fullscreen video launch surface should be visible until native fullscreen takes over.
+2. Repeat on a Google Drive watch link and a private uploaded lecture video. All use the same route-state transition.
+3. Confirm successful playback, then exit native fullscreen after playback has started. It should return to the same Learning page and scroll position.
+4. In a browser that denies programmatic fullscreen, the launch surface should give way to the redesigned inline player after the fullscreen request fails or the bounded WebKit fallback expires; playback must remain available.
 ## Latest handoff update — January 1, 2027: one-tap native fullscreen for protected Google Drive lecture videos
 
 ### Requested parity with saved R2 class recordings

@@ -1,3 +1,39 @@
+## Latest handoff update — January 1, 2027: Ad test 9 “Paper” Google Drive study material opens as a download
+
+### User report and evidence
+- User attached a mobile screen recording showing the published lecture resource `Paper` under `Ad test 9`. Tapping `Open material` caused Android Chrome to show `Downloading file…`, briefly left a blank tab/page, then returned to the Learning page.
+- Development DB query found the exact resource:
+  - Lecture: `Ad test 9`
+  - Resource title: `Paper`
+  - Scope: `lecture`; kind: `study_material`; status: `published`
+  - Provider: `google_drive`
+  - A valid Drive file URL is stored in the protected source record.
+  - `file_name` and `mime_type` are blank; size is not supplied.
+- Supabase Development logs for this exact resource ID show repeated `GET 200` responses from `lecture-recording-playback?driveResourceId=…` on Android Chrome / desktop Chrome. Response `content-type` was `application/octet-stream`, not a viewable document MIME type. The protected route itself is reachable and returning bytes; generic binary content type caused Chrome to download instead of preview.
+
+### Fix
+- Updated `supabase/functions/lecture-recording-playback/index.ts`:
+  - Added Drive response filename parsing for `Content-Disposition` (including UTF-8 filename form).
+  - Added a bounded 1 KiB stream peek that preserves the original response stream and does not buffer the entire file.
+  - Added signature detection for PDF, PNG, JPEG, GIF, WebP, MP4, MP3, OGG, FLAC and WAV.
+  - When Drive returns `application/octet-stream`, the relay now assigns a detected safe MIME type and appropriate filename extension. A PDF is delivered as `application/pdf` with `Content-Disposition: inline`, allowing Android/desktop browser PDF preview instead of automatic download.
+  - Keeps inline rendering limited to safe browser-preview types (PDF, text/plain, image, audio, video). Unknown binaries and active-content formats remain attachments; HTML is still rejected as a preview page, avoiding serving untrusted HTML from the app's origin.
+  - Range handling, status codes, content length/range, no-store, authentication, and the `get_authorized_drive_source` resource permission check remain unchanged. The original Drive URL and file ID are still not exposed to the browser.
+- No source record, Drive URL, or sharing permissions were changed.
+
+### Development deployment and verification
+- Supabase Development project: `wjsudutyvsssfhrdqvbr`.
+- Deployed `lecture-recording-playback` from the feature branch as **v11 ACTIVE**. Re-fetched active function source and confirmed MIME sniffing, body peek, inline PDF handling and resource route implementation are present.
+- Production Edge Function was not changed.
+- No Cloudflare frontend deployment is required for this backend-only response header fix; existing protected Service Worker resource URL continues to work.
+- Latest Edge Function source commit: `ce2c3b8a3da4805fe30b4eb38c2d49400b7209f6`.
+
+### Acceptance test
+1. Refresh the Learning page (to make sure the current app session is active).
+2. Open Ad test 9 → Lecture resources → Paper → Open material.
+3. The file should open in the browser's PDF/document viewer rather than show a download notification.
+4. Check Supabase Development function logs for the exact `driveResourceId` route. A PDF should now report `content-type: application/pdf` and HTTP 200/206.
+5. If the detected upstream file is not a PDF (e.g. a native Google Docs/Sheets/Slides object or unsupported archive), the browser may still download it. The relay deliberately avoids rendering active HTML or unsafe Office content inside the Statistics Lover origin; native Google Workspace preview/export would require the appropriate Drive API integration.
 ## Latest handoff update — January 1, 2027: temporary R2 delete / force delete and lecture editor defaults
 
 ### Temporary class recordings UI

@@ -266,7 +266,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     setNotice(null)
     try {
       await deleteManagedDeliverySource(selectedLecture.id, actionKind)
-      await loadSources(selectedLecture.id, selectedLecture)
+      await loadSources(selectedLecture.id)
       setNotice('Delivery source removed.')
     } catch (cause) {
       setError(errorMessage(cause))

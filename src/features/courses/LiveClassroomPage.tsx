@@ -4,6 +4,7 @@ import {
   Participant,
   Room,
   RoomEvent,
+  ScreenSharePresets,
   Track,
 } from 'livekit-client'
 import { BackLink } from '../../components/ui/BackLink'
@@ -135,6 +136,15 @@ const TEACHER_CAMERA_CAPTURE_OPTIONS = {
 const STUDENT_CAMERA_CAPTURE_OPTIONS = {
   resolution: { width: 1280, height: 720 },
   frameRate: 30,
+}
+
+// Keep the full 1080p/30 primary layer for the recording compositor and
+// publish a 720p/15 fallback so constrained links do not fall back to tiny
+// low-resolution layers. Text clarity takes priority over frame rate.
+const TEACHER_SCREEN_SHARE_PUBLISH_OPTIONS = {
+  screenShareEncoding: ScreenSharePresets.h1080fps30.encoding,
+  screenShareSimulcastLayers: [ScreenSharePresets.h720fps15],
+  degradationPreference: 'maintain-resolution' as const,
 }
 
 function logLocalVideoDiagnostics(room: Room, source: Track.Source, reason: string) {
@@ -453,7 +463,8 @@ export function LiveClassroomPage() {
         },
         publishDefaults: {
           videoEncoding: { maxBitrate: 4_000_000, maxFramerate: 30 },
-          screenShareEncoding: { maxBitrate: 8_000_000, maxFramerate: 30 },
+          screenShareEncoding: ScreenSharePresets.h1080fps30.encoding,
+          screenShareSimulcastLayers: [ScreenSharePresets.h720fps15],
         },
       })
       roomRef.current = nextRoom
@@ -876,9 +887,7 @@ export function LiveClassroomPage() {
         resolution: { width: 1920, height: 1080, frameRate: 30 },
         contentHint: 'detail',
         audio: false,
-      } : undefined, next ? {
-        screenShareEncoding: { maxBitrate: 8_000_000, maxFramerate: 30 },
-      } : undefined)
+      } : undefined, next ? TEACHER_SCREEN_SHARE_PUBLISH_OPTIONS : undefined)
       setScreenShareEnabled(next)
       if (next) logLocalVideoDiagnostics(room, Track.Source.ScreenShare, 'screen-share-enabled')
       setError(null)

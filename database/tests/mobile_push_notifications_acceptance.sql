@@ -1,5 +1,5 @@
 -- Mobile push notification schema/security acceptance.
--- Run after 20270101190000_mobile_push_notifications.sql. All checks are read-only and rolled back.
+-- Run after 20270101132252_mobile_push_notifications.sql. All checks are read-only and rolled back.
 
 begin;
 

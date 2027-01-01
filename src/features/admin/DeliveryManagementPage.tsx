@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BackLink } from '../../components/ui/BackLink'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
@@ -284,7 +284,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     }
   }
 
-  async function refreshR2StorageStats() {
+  const refreshR2StorageStats = useCallback(async () => {
     setR2StorageStatsBusy(true)
     try {
       setR2StorageStats(await getLiveClassroomR2StorageStats())
@@ -293,7 +293,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     } finally {
       setR2StorageStatsBusy(false)
     }
-  }
+  }, [])
 
   async function refreshClassroomRecordings() {
     if (!selectedLecture) return
@@ -377,7 +377,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     void refreshR2StorageStats()
     const timer = window.setInterval(() => { void refreshR2StorageStats() }, 60_000)
     return () => window.clearInterval(timer)
-  }, [hasInternalLiveClassroom, teacherMode])
+  }, [hasInternalLiveClassroom, teacherMode, refreshR2StorageStats])
 
   const availabilityFields = (form: SourceForm, setForm: (value: SourceForm) => void) => (
     <div className="delivery-window-grid">

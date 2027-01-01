@@ -7,6 +7,7 @@ declare
   dispatcher_definition text;
   external_dispatcher_definition text;
   claim_definition text;
+  save_definition text;
   save_rpc regprocedure;
 begin
   if not exists (
@@ -98,6 +99,20 @@ begin
   end if;
   if not (select prosecdef from pg_proc where oid = save_rpc) then
     raise exception 'Atomic announcement save RPC must own the guarded privileged operation';
+  end if;
+
+  save_definition := pg_get_functiondef(save_rpc);
+  if position('private.dispatch_announcement_notifications' in save_definition) = 0
+     or position('private.dispatch_announcement_external' in save_definition) = 0 then
+    raise exception 'Announcement save RPC must dispatch both primary in-app and optional external channels';
+  end if;
+  if position('external_queue_unavailable' in save_definition) = 0
+     or position('exception when others' in save_definition) = 0 then
+    raise exception 'External queue failures must be isolated from primary in-app delivery';
+  end if;
+  if position('in_app_count := private.dispatch_announcement_notifications' in save_definition)
+     > position('external_count := private.dispatch_announcement_external' in save_definition) then
+    raise exception 'Primary in-app dispatch must run before optional external queueing';
   end if;
 
   if not has_function_privilege(

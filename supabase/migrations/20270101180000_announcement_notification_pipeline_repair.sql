@@ -332,6 +332,7 @@ declare
   elevated_staff boolean;
   in_app_count integer := 0;
   external_count integer := 0;
+  external_queue_unavailable boolean := false;
   normalized_batch uuid;
   normalized_subject uuid;
 begin
@@ -409,8 +410,19 @@ begin
   end if;
 
   if target_status = 'published'::public.announcement_status then
+    -- In-app delivery is the required primary channel. If creating external
+    -- outbox rows fails, roll back only that sub-operation and still commit the
+    -- announcement plus its in-app notifications.
     in_app_count := private.dispatch_announcement_notifications(result_id);
-    external_count := private.dispatch_announcement_external(result_id);
+
+    if target_email or target_whatsapp then
+      begin
+        external_count := private.dispatch_announcement_external(result_id);
+      exception when others then
+        external_queue_unavailable := true;
+        external_count := 0;
+      end;
+    end if;
   else
     -- A draft/archive transition must not leave future, not-yet-visible
     -- notifications or queued external messages waiting to be delivered.
@@ -430,7 +442,8 @@ begin
   return jsonb_build_object(
     'announcement_id', result_id,
     'in_app_recipients', in_app_count,
-    'external_queued', external_count
+    'external_queued', external_count,
+    'external_queue_unavailable', external_queue_unavailable
   );
 end;
 $$;

@@ -2988,6 +2988,7 @@ The owner-approved next task from the earlier release milestone remains the high
   - Reconcile old in-app notifications and pending outbox rows when an announcement audience is edited, so removed recipients do not retain pending messages.
   - Recheck active account state, student role, batch enrollment window and delivery preferences at outbox claim time; refresh destination details, apply retry backoff, and reclaim stale processing jobs.
   - Add the scheduled `pg_cron`/Vault-backed outbox invocation, a student navigation unread badge, and an explicit per-notification `Mark as read` control.
+  - Make in-app delivery the required primary channel: announcement + in-app notifications commit together, while external outbox enqueueing is best-effort and cannot roll back a successful in-app publication. Admin receives a warning if optional queueing fails.
 - New schema migration: `supabase/migrations/20270101180000_announcement_notification_pipeline_repair.sql`.
 - SQL syntax was exercised against `Statistics Lover Dev` inside an explicit `BEGIN ... ROLLBACK` transaction. A follow-up read confirmed no schema, cron job, or notification data changes persisted. The migration has **not** been applied to Development.
 - Live Dev had no `notification_dispatch_url` or `notification_dispatch_service_role_key` Vault secrets at review time. After merge/migration, add those two secrets in Supabase Vault as described in `docs/ANNOUNCEMENT_NOTIFICATION_RELEASE_CHECKLIST.md`; never commit service-role credentials.
@@ -2997,3 +2998,12 @@ The owner-approved next task from the earlier release milestone remains the high
 - The repair migration and `database/tests/announcement_notification_acceptance.sql` were also run together in an explicit rollback transaction against `Statistics Lover Dev`; all assertions passed. A follow-up read confirmed the Dev database is unchanged: zero new announcements/in-app/outbox rows, no cron job, no `locked_at` column, and the old live dispatcher definition is still present.
 - External delivery is at-least-once: the outbox prevents duplicate queue rows, but if a provider accepts a message immediately before a worker crash, a later retry can duplicate that external delivery unless the provider supports idempotency. Do not describe external delivery as exactly-once.
 - Required next steps before merge/release: keep this branch isolated until the owner asks to merge; after merge, apply the migration, deploy the updated `notification-dispatch` Edge Function, configure Resend/WhatsApp provider secrets first, then add the two Vault scheduler secrets, and run the global/batch/subject, role-scope, scheduling, expiry, read-state and retry acceptance scenarios.
+
+
+### Notification delivery-channel guarantee clarification (2027-01-01)
+
+- Owner approved the design that in-app notifications are the primary channel and Email/WhatsApp are optional additions.
+- The repair migration now isolates external outbox enqueueing in a nested exception block after required in-app notification creation. If external queue insertion fails, only that sub-operation rolls back; the announcement and in-app notifications still commit, and the Admin response indicates that optional queueing needs attention.
+- Student email/WhatsApp preferences remain respected. External provider failures in the scheduled worker remain independent of the in-app inbox.
+- Acceptance SQL checks that primary in-app dispatch happens before optional external queueing and that external queue exceptions are isolated.
+- Still not merged or applied to Development; continue using the dedicated feature branch.

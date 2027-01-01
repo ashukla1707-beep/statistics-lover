@@ -6,13 +6,20 @@ Branch: `fix/announcement-notification-pipeline`
 
 - Fixes the in-app dispatcher to use `profiles.account_status`, the column present in the Development schema.
 - Keeps internal dispatchers private. Authenticated users receive access only to the guarded public RPCs; they do not receive direct EXECUTE on the private dispatch functions.
-- Adds `save_announcement_with_channels`, which saves the announcement, channel selections, in-app notifications and external outbox rows in one database transaction.
+- Adds `save_announcement_with_channels`, which saves the announcement and required in-app notifications in one transaction. Email/WhatsApp outbox creation is a best-effort nested operation: a queueing exception rolls back only the optional external operation, returns an Admin warning, and never cancels successful in-app delivery.
 - Checks both the existing and requested announcement scope when a teacher edits an announcement.
 - Keeps the old save/channel RPCs as guarded compatibility wrappers.
 - Rechecks active account state and email/WhatsApp preferences when a job is claimed, refreshes destination details, and skips no-longer-eligible jobs.
 - Adds retry backoff and stale-worker recovery so failures are not retried every minute and crashed jobs do not remain stuck in `processing`.
 - Schedules the outbox worker every minute through `pg_cron` and `pg_net`.
 - Adds the student navigation unread badge with refresh on route changes, app focus, local notification updates and a 60-second visible-tab refresh.
+
+## Delivery channel guarantee
+
+- In-app notifications are the primary channel. Publishing is successful only when the announcement and its eligible in-app notifications can be committed together.
+- Email and WhatsApp are optional additional channels. A failure while creating external outbox rows is isolated and reported to the Admin; it does not roll back the announcement or in-app notifications.
+- Provider delivery failures happen later in the worker and likewise do not affect the already-created in-app notifications.
+- Do not describe external provider delivery as exactly-once. Outbox deduplication prevents duplicate queue rows, but a worker crash after provider acceptance can still result in a repeated external delivery unless the provider supports an idempotency key.
 
 ## Provider and Vault setup still required after migration
 

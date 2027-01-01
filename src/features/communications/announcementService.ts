@@ -35,7 +35,7 @@ export interface InAppNotification{
 type AnnouncementRow={id:string;scope:AnnouncementScope;batch_id:string|null;subject_id:string|null;title:string;body:string;status:AnnouncementStatus;publish_at:string|null;expires_at:string|null;created_at:string;updated_at:string;email_requested:boolean;whatsapp_requested:boolean}
 type NotificationRow={id:string;kind:string;source_type:string|null;source_id:string|null;title:string;body:string;action_url:string|null;available_at:string;expires_at:string|null;read_at:string|null;created_at:string}
 type SummaryRow={unread_count:number;total_count:number}
-type AnnouncementSaveRow={announcement_id:string;in_app_recipients:number;external_queued:number}
+type AnnouncementSaveRow={announcement_id:string;in_app_recipients:number;external_queued:number;external_queue_unavailable:boolean}
 
 const NOTIFICATION_UPDATE_EVENT='statistics-lover:notifications-updated'
 function emitNotificationUpdate(){
@@ -63,6 +63,7 @@ export async function saveAnnouncement(input:{id:string|null;scope:AnnouncementS
     announcementId:row.announcement_id,
     inAppRecipients:Number(row.in_app_recipients??0),
     externalQueued:Number(row.external_queued??0),
+    externalQueueUnavailable:Boolean(row.external_queue_unavailable),
   }
 }
 

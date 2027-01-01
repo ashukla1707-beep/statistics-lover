@@ -205,7 +205,9 @@ export function LearningPage() {
                           const isLiveOnly = lecture.deliveryMode === 'live'
                           const isHybrid = lecture.deliveryMode === 'hybrid'
                           const recordingProcessing = ['starting', 'recording', 'processing'].includes(classroomAccess?.recordingStatus ?? '')
-                          const showPrivateUpload = lecture.deliveryMode === 'recorded' && state.videoLectureIds.includes(lecture.id)
+                          const showPrivateUpload = lecture.deliveryMode === 'recorded'
+                            && state.videoLectureIds.includes(lecture.id)
+                            && !watchAction
                           const showDeliveryActions = Boolean(
                             showPrivateUpload
                             || (hasInternalLiveClassroom && (isLiveOnly || isHybrid))

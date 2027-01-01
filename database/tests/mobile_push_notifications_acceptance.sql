@@ -78,7 +78,7 @@ begin
   ) then raise exception 'Authenticated staff cannot save push-priority announcements'; end if;
 
   enqueue_definition := pg_get_functiondef('private.enqueue_mobile_push_for_notification()'::regprocedure);
-  if position('do update set' in lower(enqueue_definition))=0
+  if position('do update' in lower(enqueue_definition))=0
      or position('available_at=excluded.available_at' in lower(enqueue_definition))=0
      or position('available_at is distinct from excluded.available_at' in lower(enqueue_definition))=0
      or position('attempts=0' in lower(enqueue_definition))=0 then

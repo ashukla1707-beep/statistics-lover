@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { BackLink } from '../../components/ui/BackLink'
 import { RichContent } from '../../components/ui/RichContent'
 import { useAuth } from '../auth'
+import { requestPlaybackFullscreenFromGesture } from './playerFullscreen'
 import { loadMyBatchAttendance, type StudentAttendanceRecord } from '../admin/attendanceService'
 import { loadStudentCourseEnrollments, type StudentCourseEnrollment } from './courseService'
 import {
@@ -222,7 +223,7 @@ export function LearningPage() {
                               {lecture.scheduledAt && <small>{new Date(lecture.scheduledAt).toLocaleString()}</small>}
                               {lecture.description && <div className="learning-lecture-rich-description"><RichContent content={lecture.description}/></div>}
                               {showDeliveryActions && <div className="learning-delivery-actions">
-                                {showPrivateUpload && <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`}>Watch private video</Link>}
+                                {showPrivateUpload && <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} onClick={requestPlaybackFullscreenFromGesture}>Watch private video</Link>}
                                 {hasInternalLiveClassroom && isLiveOnly && !liveEnded && (
                                   <Link className="button button-small" to={`/learn/${batchId}/live/${lecture.id}`}>Join live classroom</Link>
                                 )}
@@ -234,13 +235,13 @@ export function LearningPage() {
                                 )}
                                 {hasInternalLiveClassroom && isHybrid && liveEnded && watchAction && (
                                   watchAction.provider === 'google_drive' ? (
-                                    <Link className="button button-small button-secondary" to={`/learn/${batchId}/lecture/${lecture.id}`}>{watchAction.label}</Link>
+                                    <Link className="button button-small button-secondary" to={`/learn/${batchId}/lecture/${lecture.id}`} onClick={requestPlaybackFullscreenFromGesture}>{watchAction.label}</Link>
                                   ) : (
                                     <a className="button button-small button-secondary" href={watchAction.actionUrl} target="_blank" rel="noreferrer">{watchAction.label}</a>
                                   )
                                 )}
                                 {hasInternalLiveClassroom && isHybrid && liveEnded && !watchAction && classroomAccess?.recordingId && (
-                                  <Link className="button button-small button-secondary" to={`/recording/${classroomAccess.recordingId}`}>Watch recording</Link>
+                                  <Link className="button button-small button-secondary" to={`/recording/${classroomAccess.recordingId}`} onClick={requestPlaybackFullscreenFromGesture}>Watch recording</Link>
                                 )}
                                 {hasInternalLiveClassroom && isHybrid && liveEnded && !watchAction && !classroomAccess?.recordingId && recordingProcessing && (
                                   <span className="learning-delivery-pending" role="status">Recording is processing…</span>
@@ -253,7 +254,7 @@ export function LearningPage() {
                                 )}
                                 {!hasInternalLiveClassroom && watchAction && (
                                   watchAction.provider === 'google_drive' ? (
-                                    <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`}>{watchAction.label}</Link>
+                                    <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} onClick={requestPlaybackFullscreenFromGesture}>{watchAction.label}</Link>
                                   ) : (
                                     <a className="button button-small" href={watchAction.actionUrl} target="_blank" rel="noreferrer">{watchAction.label}</a>
                                   )

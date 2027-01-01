@@ -53,8 +53,8 @@
   .student-course-actions,
   .student-assignment-actions,
   .learning-delivery-actions,
-  .lecture-admin-actions,
-  .content-column-actions,
+  
+  
   .student-assignment-summary,
   .student-test-meta,
   .student-assignment-meta,
@@ -194,7 +194,7 @@
     flex-direction:column;
   }
 
-  .app-shell :where(.teacher-mode-nav,.lecture-admin-actions,.content-column-actions){
+  .app-shell :where(.teacher-mode-nav,.content-column-actions){
     width:100%;
     flex-wrap:wrap;
   }
@@ -409,8 +409,8 @@ html{color-scheme:light}
     .admin-panel,
     .admin-batch-card,
     .admin-metrics article,
-    .content-context-bar,
-    .content-item,
+    
+    
     .learning-hero,
     .learning-subject-card,
     .learning-module,
@@ -455,7 +455,7 @@ html{color-scheme:light}
     .portal-course-list strong,
     .admin-course-row strong,
     .admin-batch-card h4,
-    .content-item strong,
+    
     .learning-module summary strong,
     .learning-lecture-title-row strong,
     .commerce-list strong,

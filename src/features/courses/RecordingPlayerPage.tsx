@@ -389,6 +389,7 @@ export function RecordingPlayerPage() {
     document.addEventListener('webkitfullscreenchange', onFullscreen)
     video?.addEventListener('webkitbeginfullscreen', onWebkitBeginFullscreen as EventListener)
     video?.addEventListener('webkitendfullscreen', onWebkitEndFullscreen as EventListener)
+    onFullscreen()
 
     return () => {
       document.removeEventListener('fullscreenchange', onFullscreen)

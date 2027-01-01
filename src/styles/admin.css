@@ -71,8 +71,8 @@
 }
 .admin-dialog-scroll>.admin-alert{margin:0 0 18px}
 .admin-dialog-scroll>.admin-form{gap:20px}
-.admin-dialog-scroll .admin-panel-heading,
-.admin-dialog-scroll .admin-form-subheading{display:none}
+.admin-dialog-scroll > form > .admin-panel-heading,
+.admin-dialog-scroll > form > .admin-form-subheading{display:none}
 .admin-dialog-scroll form>.admin-form-actions:last-child{
   position:sticky;
   z-index:2;

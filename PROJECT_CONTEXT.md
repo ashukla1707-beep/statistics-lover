@@ -1,3 +1,56 @@
+## Latest handoff update — January 1, 2027: temporary R2 delete / force delete and lecture editor defaults
+
+### Temporary class recordings UI
+- In `src/features/admin/DeliveryManagementPage.tsx`, the Temporary class recordings card now shows the existing `Download MP4` action plus one `Delete` action for each ready, non-deleted MP4.
+- Removed the long LiveKit/R2/Drive explanatory paragraph from this card.
+- If a valid saved Google Drive Watch link exists for the selected lecture, Delete directly invokes the normal guarded delete action. The backend independently verifies the saved provider and Drive file URL before deleting the R2 object.
+- If no saved valid Google Drive link exists, Delete does not delete immediately. It shows an inline confirmation panel with two explicit choices:
+  1. `Provide Drive link` scrolls/focuses the Watch recording source input so staff can paste and save the link.
+  2. `Force delete` asks for a second destructive confirmation and invokes the separate `forceDeleteTemporary` backend action.
+- Cancel closes the inline panel.
+- Existing behavior is retained: saving a valid Google Drive Watch source automatically iterates through all ready temporary R2 copies for that lecture and deletes them. Any deletion failures remain visible in the success notice so staff can retry.
+- The source input remains in its protected source editor; no Drive URLs are exposed to students by this change.
+
+### Force-delete backend guard
+- `supabase/functions/livekit-recording/index.ts` now accepts `forceDeleteTemporary` in addition to the existing `deleteTemporary`.
+- Both operations pass the same authentication, lecture scope, `canManageLecture` assignment/admin authorization, ready-status, and file-path checks.
+- Normal `deleteTemporary` still requires an existing saved `google_drive` Watch source with a `https://drive.google.com/file/d/` reference.
+- `forceDeleteTemporary` bypasses only that Drive-link prerequisite; it does not bypass authentication, lecture assignment, or ready-recording checks.
+- Both actions are idempotent for an already-deleted row. The R2 object is removed and `temporary_deleted_at` is set.
+- Development Supabase project `wjsudutyvsssfhrdqvbr`: `livekit-recording` deployed as v20 ACTIVE. Re-fetched deployed source and verified force action listed, normal Drive prerequisite retained, lecture authorization retained, and ready-file gate retained.
+- Production Edge Function was not changed.
+
+### Delivery workspace cleanup
+- Removed the selected-lecture note: “Links stay in the protected source table…”
+- Removed the entire `Private video storage / Upload lecture video` card from `DeliveryManagementPage.tsx`.
+- Also removed that page's upload/remove handlers, upload state, and unnecessary private-video-asset lookup when selecting a lecture. The shared byte-formatting helper remains imported for temporary R2 file size display.
+- This is a UI/workspace removal only; existing private Storage objects and their database asset records were not deleted.
+
+### New lecture defaults
+- In `src/features/admin/ContentManagementPage.tsx`, the `newLecture()` form defaults are now:
+  - Delivery mode: `hybrid`
+  - Duration: `60` minutes
+- Existing lectures and edit forms retain their saved values; only newly created lectures get the defaults.
+
+### Verification and rollout
+- GitHub Quality #1421 (run ID `53169243663`) PASSED:
+  - Supabase migration-version validation
+  - TypeScript
+  - 33 unit tests
+  - ESLint
+  - Production build
+- Application changes are on `feature/integrated-live-classroom-attendance`; PR #99 remains OPEN / DRAFT / UNMERGED.
+- Latest app commit before this documentation update: `b5e0b3d772ff63b88972c79f711965ee9684170d`.
+- Development Edge Function is v20 ACTIVE. No database schema migration was needed.
+- No Production deployment, Production function change, or R2 asset deletion was performed as part of this implementation.
+- A new Cloudflare frontend build is needed to verify the admin UI on the user's device. The Development Edge Function action is already deployed.
+
+### Acceptance checks after Cloudflare rebuild
+1. Select a Hybrid/Live lecture with a ready temporary MP4 and no saved Drive link. Tap Delete; confirm the inline prompt offers Provide Drive link and Force delete.
+2. Choose Provide Drive link, paste the Google Drive file URL in Watch recording, save. Verify the existing automatic cleanup marks the temporary MP4 as deleted from R2 and the card displays the deleted state.
+3. On another test recording without a Drive link, choose Force delete and confirm. Verify R2 object deletion and `temporary_deleted_at` update; confirm the action is rejected for a non-ready recording or unauthorized user.
+4. Verify the long LiveKit explanation and Selected lecture security note are gone and the Private video storage card is absent.
+5. Create a new lecture and verify Hybrid / 60 minutes are preselected. Open an existing lecture and verify its delivery mode/duration remain unchanged.
 ## Latest handoff update — January 1, 2027: Drive fullscreen exit before playback + keyboard parity
 
 ### User-reported problems and evidence

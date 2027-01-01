@@ -44,6 +44,7 @@
 - Existing Development `livekit-recording` remains v16 ACTIVE; its protected `deleteTemporary` action still verifies the stored Drive URL before removing R2.
 - No Production function deployments, schema changes, or data changes.
 
+- Vercel status checked after the code changes: the latest READY Preview returned is `https://statistics-lover-ibsd31ody-statistics-lover.vercel.app`, deployment commit `174b0ce51d19fe144da054f4dcb82a01024ff79c`. This is an early intermediate commit and does **not** contain the completed LearningPage, staff-page, MP4 player, or reconciler changes; do not use it for acceptance testing. The current completed application code is `a0d01b6af40231a0c84f1d24aec49e2bb62f7137` (plus the context-only docs commit). Vercel has not created a Preview for the completed app changes due the daily deployment limit; Cloudflare rebuild is not verified.
 ### Verification and rollout status
 - GitHub Quality run #1252 (run ID `53125851106`) PASSED:
   - Supabase migration version check

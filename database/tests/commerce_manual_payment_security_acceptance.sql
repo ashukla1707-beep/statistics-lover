@@ -610,27 +610,27 @@ begin
   exception when others then v_blocked:=true; end;
   if not v_blocked then raise exception 'Student manually granted its own enrollment'; end if;
 
+  -- These statements should be silently filtered by the Student RLS policy.
   update public.enrollments
      set status='cancelled'::public.enrollment_status
    where student_id=current_setting('commerce_security.owner')::uuid
      and batch_id=current_setting('commerce_security.manual_batch')::uuid;
+
+  delete from public.enrollments
+   where student_id=current_setting('commerce_security.owner')::uuid
+     and batch_id=current_setting('commerce_security.manual_batch')::uuid;
+end $commerce_test$;
+reset role;
+
+do $commerce_test$
+begin
   if not exists(
     select 1 from public.enrollments
      where student_id=current_setting('commerce_security.owner')::uuid
        and batch_id=current_setting('commerce_security.manual_batch')::uuid
        and status='active'::public.enrollment_status
-  ) then raise exception 'Student changed another user''s enrollment'; end if;
-
-  delete from public.enrollments
-   where student_id=current_setting('commerce_security.owner')::uuid
-     and batch_id=current_setting('commerce_security.manual_batch')::uuid;
-  if not exists(
-    select 1 from public.enrollments
-     where student_id=current_setting('commerce_security.owner')::uuid
-       and batch_id=current_setting('commerce_security.manual_batch')::uuid
-  ) then raise exception 'Student deleted another user''s enrollment'; end if;
+  ) then raise exception 'Student changed or deleted another user''s enrollment'; end if;
 end $commerce_test$;
-reset role;
 
 rollback;
 

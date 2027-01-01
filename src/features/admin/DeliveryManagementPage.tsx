@@ -342,7 +342,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
 
   const hasInternalLiveClassroom = (selectedLecture?.deliveryMode === 'live' || selectedLecture?.deliveryMode === 'hybrid')
     && Boolean(selectedLecture?.scheduledAt && selectedLecture.durationMinutes && selectedLecture.durationMinutes >= 10)
-  const canWatch = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid' || (selectedLecture?.deliveryMode === 'live' && hasInternalLiveClassroom)
+  const canWatch = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid'
   const canUploadPrivateVideo = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid'
 
   const availabilityFields = (form: SourceForm, setForm: (value: SourceForm) => void) => (

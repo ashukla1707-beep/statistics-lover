@@ -1,4 +1,4 @@
--- Run after applying 20270102003000_harden_announcement_media_access.sql.
+-- Run after applying 20270101192126_harden_announcement_media_access.sql.
 do $$
 declare
   storage_policy text;

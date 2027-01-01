@@ -1,3 +1,70 @@
+## Latest handoff update — January 1, 2027: Hybrid live-to-recording access and automatic R2 cleanup
+
+### User requirements
+- Remove the **Live adapter / Join live class** card from the staff **Live & Recorded Access** page. The built-in LiveKit classroom is used for internally scheduled Live/Hybrid lectures; keep only the **Watch recording** configuration card.
+- For internal **Hybrid** lectures: students see **Join live classroom** until the meeting ends. After it ends, that action is replaced by:
+  - **Recording is processing…** until LiveKit Egress has fully finalized and the MP4 is verified in private R2.
+  - **Watch recording** to the existing private class-recording player while no valid Google Drive replacement is saved.
+  - Once a valid Google Drive watch link is saved, students switch to the existing protected Drive player/link. The temporary R2 MP4 is automatically deleted.
+- For internal **Live-only** lectures: students see **Join live classroom** while it is active/scheduled; after the meeting ends, show **Class ended** and never offer a recording player.
+- For **Recorded** lectures: staff continue to paste/save the Google Drive watch link; the existing enrolled/release/availability rules for Drive access remain in place.
+- No Production environment or Production data/config changes.
+
+### Frontend changes on the feature branch
+- Removed the entire **Live adapter / Join live class** source card from `src/features/admin/DeliveryManagementPage.tsx`, and removed its unused join form state/initialization. The existing Watch recording card remains for Recorded/Hybrid.
+- Restricted `canWatch` on staff configuration to Recorded or Hybrid; Live-only cannot be configured with a Drive recording link through this page.
+- When staff saves a Google Drive Watch recording source, the UI immediately enumerates every ready temporary R2 MP4 for that lecture and calls the existing protected `deleteTemporary` action for each one. It displays the count deleted and warns when any copy could not be deleted; saving the same link again retries failures.
+- Removed the manual **Delete temporary copy** action from the staff recording list. The MP4 remains downloadable so staff can upload it to Google Drive first.
+- Updated the R2 help text: students can watch the temporary R2 MP4 until the Drive link is saved; saving the link switches the student path and automatically deletes the completed R2 copies.
+- `src/features/courses/learningService.ts` adds `loadBatchLiveClassroomAccess(batchId)` and `StudentLiveClassroomAccess`.
+- `src/features/courses/LearningPage.tsx` now resolves controls by delivery mode and class state:
+  - Live-only: Join while active; **Class ended** when ended, no watch action.
+  - Hybrid: Join while active; after end, prefer saved Drive watch action, otherwise R2 recording ID, otherwise show processing or Class ended.
+  - Recorded: existing private upload and saved Drive watch behavior remains.
+  - Classroom status and delivery sources refresh every 15 seconds while the learning page is open.
+- Added subtle styles for ended/processing labels in `src/styles/delivery.css`.
+- `src/features/courses/RecordingPlayerPage.tsx` now accepts either the existing HLS playlist response or a JSON MP4 response. MP4 is played from an authenticated, short-lived signed R2 URL in the existing player.
+- The signed MP4 URL is not exposed in the learning RPC; it is issued by the authenticated playback function only when the student opens the player.
+
+### Database and private playback implementation
+- Development Supabase project: `wjsudutyvsssfhrdqvbr`.
+- Applied migration `20270101102139_hybrid_live_classroom_access` to Development and committed matching file `supabase/migrations/20270101102139_hybrid_live_classroom_access.sql`.
+- New RPC `public.get_batch_live_classroom_access(target_batch)` (security-invoker wrapper over a restricted private security-definer function) returns class-ended state and an R2 recording ID only for eligible enrolled users, published subject/module, nonarchived batch, release window passed, ended Hybrid class, ready MP4, and no saved valid Google Drive watch link.
+- Verified Development DB: RPC exists, private definition contains the `temporary_deleted_at` guard and Google Drive priority, and the `statistics-lover-livekit-recording-reconciler` pg_cron job is active.
+- Updated Development Edge Function `lecture-recording-playback` to v3 ACTIVE:
+  - For a ready R2 MP4, preserves authenticated user, enrollment, lecture release, subject/module/batch checks.
+  - Student temporary MP4 playback is Hybrid-only, only after the class has ended, and is denied once a valid Google Drive source exists or the MP4 has been deleted.
+  - Issues a signed inline R2 URL (7-hour expiry) and returns an MP4 response object; it does not make the R2 bucket public.
+  - Existing HLS/Supabase Storage playback path remains unchanged.
+- Updated Development Edge Function `livekit-recording-reconciler` to v5 ACTIVE:
+  - Sweeps already-ready temporary MP4 objects independently of active sessions; if a valid Google Drive Watch source exists, deletes the R2 object and marks `temporary_deleted_at`.
+  - Also performs the same cleanup immediately when a processing recording is finalized as ready.
+  - This covers both cases: Drive link saved before Egress finishes, or Drive link saved after the MP4 is already ready / admin page has been closed.
+  - This is idempotent: an already-marked temporary copy is skipped.
+- Existing Development `livekit-recording` remains v16 ACTIVE; its protected `deleteTemporary` action still verifies the stored Drive URL before removing R2.
+- No Production function deployments, schema changes, or data changes.
+
+### Verification and rollout status
+- GitHub Quality run #1252 (run ID `53125851106`) PASSED:
+  - Supabase migration version check
+  - TypeScript
+  - 33 unit tests
+  - ESLint
+  - Production build
+- The preceding Quality run #1250 caught two unused TypeScript declarations left after removing the Live Adapter card; those were removed and the subsequent full run passed.
+- Latest application branch head: `a0d01b6af40231a0c84f1d24aec49e2bb62f7137`. PR #99 is still OPEN / DRAFT / UNMERGED.
+- Current Development function versions: `lecture-recording-playback` v3 ACTIVE, `livekit-recording-reconciler` v5 ACTIVE, `livekit-recording` v16 ACTIVE. Cron reconciler is active.
+- Vercel daily deployment quota was previously exceeded (>100 deployments / 24h). No new Preview for this latest branch head was created in this task; the most recent previously READY Preview is older and must not be represented as containing these changes. Cloudflare frontend rebuild is also not available/verified in this session.
+- Acceptance test after a current frontend Preview/Cloudflare build is available:
+  1. Test Hybrid while live: only **Join live classroom** appears.
+  2. End class: live button disappears; until Egress completes the UI shows processing.
+  3. Once R2 MP4 is ready, student opens **Watch recording** and watches in the private recording player.
+  4. Save a Google Drive link; student learning page refresh switches immediately to Drive, R2 copy is deleted, and a stale R2 playback request is rejected.
+  5. Save Drive link before Egress finalizes; reconciler deletes the R2 object after the file becomes ready.
+  6. Live-only after ending shows **Class ended** with no recording link.
+  7. Recorded lecture continues to use the saved Drive link and existing release/enrollment checks.
+- Keep PR #99 draft/unmerged and Production untouched unless the user explicitly approves a separate rollout.
+
 ## Latest handoff update — January 1, 2027: teacher permissions, mute-all, hand-raise notifications, playback CTA removal and logo
 
 - User requested three teacher/student classroom UI improvements:

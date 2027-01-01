@@ -5,6 +5,8 @@ begin;
 do $$
 declare
   dispatcher_definition text;
+  external_dispatcher_definition text;
+  claim_definition text;
   save_rpc regprocedure;
 begin
   if not exists (
@@ -49,8 +51,37 @@ begin
     'authenticated',
     'private.dispatch_announcement_external(uuid)'::regprocedure,
     'EXECUTE'
+  ) or has_function_privilege(
+    'anon',
+    'private.dispatch_announcement_external(uuid)'::regprocedure,
+    'EXECUTE'
   ) then
-    raise exception 'Authenticated users must not execute the private external dispatcher directly';
+    raise exception 'Client roles must not execute the private external dispatcher directly';
+  end if;
+
+  if has_function_privilege(
+    'anon',
+    'private.dispatch_announcement_notifications(uuid)'::regprocedure,
+    'EXECUTE'
+  ) then
+    raise exception 'Anonymous users must not execute the private in-app dispatcher directly';
+  end if;
+
+  external_dispatcher_definition := pg_get_functiondef(
+    'private.dispatch_announcement_external(uuid)'::regprocedure
+  );
+  if position('p.account_status' in external_dispatcher_definition) = 0
+     or position('p.status' in external_dispatcher_definition) > 0 then
+    raise exception 'External dispatcher does not use profiles.account_status';
+  end if;
+
+  claim_definition := pg_get_functiondef(
+    'public.claim_notification_outbox(integer)'::regprocedure
+  );
+  if position('p.account_status' in claim_definition) = 0
+     or position('public.enrollments' in claim_definition) = 0
+     or position('public.user_roles' in claim_definition) = 0 then
+    raise exception 'Outbox claim does not revalidate active student audience membership';
   end if;
 
   save_rpc := to_regprocedure(
@@ -61,6 +92,9 @@ begin
   end if;
   if not has_function_privilege('authenticated', save_rpc, 'EXECUTE') then
     raise exception 'Authenticated users cannot execute the guarded announcement save RPC';
+  end if;
+  if has_function_privilege('anon', save_rpc, 'EXECUTE') then
+    raise exception 'Anonymous users must not execute the announcement save RPC';
   end if;
   if not (select prosecdef from pg_proc where oid = save_rpc) then
     raise exception 'Atomic announcement save RPC must own the guarded privileged operation';
@@ -104,8 +138,9 @@ begin
     from cron.job
     where jobname = 'statistics-lover-notification-dispatch'
       and active
+      and schedule = '* * * * *'
   ) then
-    raise exception 'Scheduled notification dispatch cron job is missing or inactive';
+    raise exception 'Scheduled notification dispatch cron job is missing, inactive, or not running every minute';
   end if;
 end;
 $$;

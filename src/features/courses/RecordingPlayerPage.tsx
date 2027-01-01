@@ -9,6 +9,7 @@ type QualityOption = { index: number; label: string }
 type FullscreenDocument = Document & { webkitFullscreenElement?: Element | null }
 type FullscreenVideo = HTMLVideoElement & {
   webkitEnterFullscreen?: () => void
+  webkitDisplayingFullscreen?: boolean
 }
 
 function getFullscreenElement() {
@@ -332,7 +333,8 @@ export function RecordingPlayerPage() {
 
   useEffect(() => {
     const onFullscreen = () => {
-      const active = getFullscreenElement() === videoRef.current
+      const video = videoRef.current as FullscreenVideo | null
+      const active = getFullscreenElement() === videoRef.current || Boolean(video?.webkitDisplayingFullscreen)
       if (active) {
         nativeFullscreenEnteredRef.current = true
         nativeFullscreenExitHandledRef.current = false

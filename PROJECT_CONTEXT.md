@@ -2975,55 +2975,42 @@ The owner-approved next task from the earlier release milestone remains the high
 2. After Vercel's daily deployment quota permits a new Preview, verify page scrolling with pointer/wheel and touchpad gestures over both ordinary page areas and nested lists, including reaching each list's top and bottom edges.
 3. Keep Production/main untouched unless the owner separately approves a release.
 
-### Announcement & notification repair — dedicated branch (2027-01-01)
+### Announcement & Notifications — in-app only (2027-01-01)
 
-- Dedicated repair branch: `fix/announcement-notification-pipeline`, created from the then-current `develop` head `0bb4d856e52ccd539138c86ff530069dfcae5989`.
-- Latest implementation commit for the primary-channel guarantee: `fc16fa8bca014f480ca84cf7b80c38f61f4d76bb`.
-- This work is **not merged into develop**. Do not merge automatically; wait for the user's later merge instruction.
-- Repair scope:
-  - Replace the invalid `profiles.status` reference with `profiles.account_status` in the in-app notification dispatcher.
-  - Keep internal dispatch functions private and grant authenticated users only the guarded public announcement RPCs.
-  - Save announcement content and email/WhatsApp channel selections through one transactional RPC.
-  - Validate both existing and target teacher scope during edits.
-  - Reconcile old in-app notifications and pending outbox rows when an announcement audience is edited, so removed recipients do not retain pending messages.
-  - Recheck active account state, student role, batch enrollment window and delivery preferences at outbox claim time; refresh destination details, apply retry backoff, and reclaim stale processing jobs.
-  - Add the scheduled `pg_cron`/Vault-backed outbox invocation, a student navigation unread badge, and an explicit per-notification `Mark as read` control.
-  - Make in-app delivery the required primary channel: announcement + in-app notifications commit together, while external outbox enqueueing is best-effort and cannot roll back a successful in-app publication. Admin receives a warning if optional queueing fails.
-- New schema migration: `supabase/migrations/20270101180000_announcement_notification_pipeline_repair.sql`.
-- SQL syntax was exercised against `Statistics Lover Dev` inside an explicit `BEGIN ... ROLLBACK` transaction. A follow-up read confirmed no schema, cron job, or notification data changes persisted. The migration has **not** been applied to Development.
-- Live Dev had no `notification_dispatch_url` or `notification_dispatch_service_role_key` Vault secrets at review time. After merge/migration, add those two secrets in Supabase Vault as described in `docs/ANNOUNCEMENT_NOTIFICATION_RELEASE_CHECKLIST.md`; never commit service-role credentials.
-- Provider setup remains external: Resend credentials/from address and approved WhatsApp Cloud API credentials/template.
-- Subject announcements use active student enrollments in the selected batch because the current schema has no per-student subject-enrollment relation. The selected subject is stored and validated, but a narrower subject-only student roster requires a separate data-model feature.
-- GitHub Quality run **53138166862** passed on implementation commit `fc16fa8bca014f480ca84cf7b80c38f61f4d76bb`: Supabase migration version check, TypeScript typecheck, all 33 unit tests (5 files), lint and production build.
-- Owner-approved channel reliability rule: in-app notifications are the required primary channel; external Email/WhatsApp queueing is optional/best-effort. The migration first creates in-app notifications, then attempts external outbox enqueue inside a nested exception block. An external queue error rolls back only that optional operation, returns `external_queue_unavailable=true`, and still commits the announcement and in-app notifications. The Admin receives an explicit warning. This branch design was syntax/acceptance-tested under rollback; it has not yet been exercised with an actual forced external queue failure against a migrated Development database.
-- The repair migration and `database/tests/announcement_notification_acceptance.sql` were also run together in an explicit rollback transaction against `Statistics Lover Dev`; all assertions passed. A follow-up read confirmed the Dev database is unchanged: zero new announcements/in-app/outbox rows, no cron job, no `locked_at` column, and the old live dispatcher definition is still present.
-- External delivery is at-least-once: the outbox prevents duplicate queue rows, but if a provider accepts a message immediately before a worker crash, a later retry can duplicate that external delivery unless the provider supports idempotency. Do not describe external delivery as exactly-once.
-- Latest branch commit includes the channel-isolation change; the preceding implementation Quality run was green on `fc16fa8...`. A documentation-only refresh follows and does not change application code.
-- Required next steps before merge/release: keep this branch isolated until the owner asks to merge; after merge, apply the migration, deploy the updated `notification-dispatch` Edge Function, configure Resend/WhatsApp provider secrets first, then add the two Vault scheduler secrets, and run the global/batch/subject, role-scope, scheduling, expiry, read-state, optional-channel failure-isolation and retry acceptance scenarios.
+- Dedicated branch: `fix/announcement-notification-pipeline`.
+- Created from the then-current `develop` head `0bb4d856e52ccd539138c86ff530069dfcae5989`.
+- Latest implementation commit: `b1852691d137f59e0a1a64b2d9e0e131a008bf4d`.
+- GitHub Quality run **53139251141** passed on that implementation commit: Supabase migration version check, TypeScript typecheck, 33 unit tests across 5 files, ESLint and production build.
+- The branch is **not merged into develop**. Keep it isolated until the owner gives a later merge instruction.
 
+#### Current phase scope
 
-### Notification delivery-channel guarantee clarification (2027-01-01)
+The owner decided to defer Email API and WhatsApp delivery. This phase is strictly in-app notifications:
 
-- Owner approved the design that in-app notifications are the primary channel and Email/WhatsApp are optional additions.
-- The repair migration now isolates external outbox enqueueing in a nested exception block after required in-app notification creation. If external queue insertion fails, only that sub-operation rolls back; the announcement and in-app notifications still commit, and the Admin response indicates that optional queueing needs attention.
-- Student email/WhatsApp preferences remain respected. External provider failures in the scheduled worker remain independent of the in-app inbox.
-- Acceptance SQL checks that primary in-app dispatch happens before optional external queueing and that external queue exceptions are isolated.
-- Still not merged or applied to Development; continue using the dedicated feature branch.
+- Fixes the in-app dispatcher to use `profiles.account_status`, which is the column present in the Development database.
+- Keeps the dispatcher private and exposes only the guarded authenticated announcement-save RPC.
+- Saves announcement content and its in-app notifications in one transaction.
+- Keeps new/edited announcements' `email_requested` and `whatsapp_requested` flags false.
+- Removes Email/WhatsApp toggles from the Admin announcement form and removes external delivery preferences from the student Notifications page.
+- Drops the external dispatcher and legacy channel-settings RPC in the repair migration. It does not install a `pg_cron` job, schedule an Edge Function, add Vault secrets, or require provider credentials.
+- Marks legacy pending/failed outbox rows as skipped when the migration is applied. Previously sent history remains.
+- Keeps global, batch and subject announcement scopes, teacher scope authorization, scheduled availability/expiry, student unread badge, individual Mark as read and Mark all read.
+- Reconciles prior in-app notifications when an announcement audience is edited.
 
+#### Audience limitation
 
-### Latest notification primary-channel reliability verification (2027-01-01)
+The current schema associates students with batches, not individual subject enrollments. A subject announcement therefore targets active eligible enrollments in the selected batch; it stores and validates the selected subject. A narrower subject-only audience requires a separate student-to-subject enrollment model.
 
-- Owner approved making in-app notifications the guaranteed primary channel and Email/WhatsApp optional additional channels.
-- Implementation commit: `fc16fa8bca014f480ca84cf7b80c38f61f4d76bb` on `fix/announcement-notification-pipeline`.
-- GitHub Quality run `53138166862` completed successfully: migration version validation, TypeScript, 33 unit tests, lint and production build all passed.
-- Migration plus security/primary-channel acceptance assertions passed in an explicit rollback transaction against Development. A subsequent state check confirmed the migration was not applied: no scheduler job, no new `locked_at` column, no announcement/in-app/outbox rows, and the old live dispatcher definition remains untouched.
-- The branch has not been merged to `develop` and has not been deployed.
+#### Verification
 
+- The in-app-only migration and `database/tests/announcement_notification_acceptance.sql` passed together in an explicit `BEGIN ... ROLLBACK` transaction against `Statistics Lover Dev`.
+- After rollback, the live database was rechecked: the migration was not applied; there is no notification-dispatch cron job, no `locked_at` migration column, no new announcement/in-app/outbox rows, and the old live dispatcher definition remains untouched.
+- No live database changes or deployments were made during this branch work.
+- The repository Quality run passed all checks on the implementation commit.
 
-### Owner decision — in-app notifications only for now (2027-01-01)
+#### Later release steps
 
-- Owner deferred Email API and WhatsApp delivery to a later phase. The current announcement workflow is in-app only.
-- The repair branch removes Admin Email/WhatsApp announcement toggles and student Email/WhatsApp preference controls, stops setting external-channel request flags, removes the external dispatcher and channel-settings RPC, and does not install an external worker schedule or require provider/Vault credentials.
-- Legacy pending/failed external outbox jobs are marked skipped by the migration so an independently invoked legacy worker cannot send old messages. Previously sent rows remain historical.
-- In-app notification creation remains part of the required announcement-save transaction. Global/batch/subject audiences, role checks, schedule/expiry, read state and unread badge remain in scope.
-- Email and WhatsApp may be introduced later as a separate feature phase; in-app delivery remains primary.
+1. Wait for the owner's explicit merge instruction; do not merge this branch automatically.
+2. After merge approval, apply the migration through the normal Supabase migration process.
+3. Test global, batch and subject announcements, teacher scope restrictions, scheduled visibility, expiry, audience edits, unread badge and read state in Development.
+4. Keep Email and WhatsApp out of this release. Reintroduce them only as a separate future phase, with in-app remaining the required primary channel.

@@ -40,6 +40,7 @@ const StudentTestsPage=lazy(()=>import('./features/courses/StudentTestsPage').th
 const StudentPerformancePage=lazy(()=>import('./features/courses/StudentPerformancePage').then((module)=>({default:module.StudentPerformancePage})))
 const StudentTestAttemptPage=lazy(()=>import('./features/courses/StudentTestAttemptPage').then((module)=>({default:module.StudentTestAttemptPage})))
 const LecturePlayerPage=lazy(()=>import('./features/courses/LecturePlayerPage').then((module)=>({default:module.LecturePlayerPage})))
+const ResourceViewerPage=lazy(()=>import('./features/courses/ResourceViewerPage').then((module)=>({default:module.ResourceViewerPage})))
 const LiveClassroomPage=lazy(()=>import('./features/courses/LiveClassroomPage').then((module)=>({default:module.LiveClassroomPage})))
 const RecordingPlayerPage=lazy(()=>import('./features/courses/RecordingPlayerPage').then((module)=>({default:module.RecordingPlayerPage})))
 const RecordingTemplatePage=lazy(()=>import('./features/courses/RecordingTemplatePage').then((module)=>({default:module.RecordingTemplatePage})))
@@ -332,6 +333,19 @@ export default function App() {
             suspendedFallback={<Navigate to="/account-suspended" replace />}
           >
             <StudentTestAttemptPage />
+          </RequireAuth>
+        }
+      />
+
+      <Route
+        path="learn/:batchId/resource/:resourceId"
+        element={
+          <RequireAuth
+            loadingFallback={<div className="lecture-player-loading">Loading protected study material…</div>}
+            anonymousFallback={<Navigate to="/login" replace />}
+            suspendedFallback={<Navigate to="/account-suspended" replace />}
+          >
+            <ResourceViewerPage />
           </RequireAuth>
         }
       />

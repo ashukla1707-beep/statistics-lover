@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { consumeNativeVideoFullscreenGesture } from './playerFullscreen'
 import {
   loadStudentLecturePlayerContext,
@@ -225,6 +225,7 @@ export function LecturePlayerPage() {
     document.addEventListener('webkitfullscreenchange', handleFullscreenChange)
     video.addEventListener('webkitbeginfullscreen', handleWebkitBegin as EventListener)
     video.addEventListener('webkitendfullscreen', handleWebkitEnd as EventListener)
+    handleFullscreenChange()
 
     return () => {
       document.removeEventListener('fullscreenchange', handleFullscreenChange)
@@ -258,13 +259,11 @@ export function LecturePlayerPage() {
     }
   }, [state.loaded])
 
-  const backPath = useMemo(() => `/learn/${batchId}`, [batchId])
-
   if (state.loaded && (state.error || !state.lecture || !state.action)) {
     return (
       <main className="lecture-player-page">
         <div className="lecture-player-shell lecture-player-shell-error">
-          <Link className="lecture-player-back" to={backPath}>← Back to course</Link>
+          <button type="button" className="lecture-player-back" onClick={navigateBackToCourse}>← Back to course</button>
           <div className="lecture-player-error">
             <h1>Recording unavailable</h1>
             <p>{state.error}</p>
@@ -278,7 +277,7 @@ export function LecturePlayerPage() {
     <main className="lecture-player-page">
       <div className="lecture-player-shell">
         <div className="lecture-player-toolbar">
-          <Link className="lecture-player-back" to={backPath}>← Back to course</Link>
+          <button type="button" className="lecture-player-back" onClick={navigateBackToCourse}>← Back to course</button>
           <span className="lecture-player-brand">Statistics Lover</span>
         </div>
 

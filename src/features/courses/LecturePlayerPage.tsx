@@ -133,9 +133,8 @@ export function LecturePlayerPage() {
 
   const stageRef = useRef<HTMLDivElement>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
-  const [canFullscreen, setCanFullscreen] = useState(false)
-  const showCustomFullscreen = isStatisticsLoverAndroidApp()
-    || (canFullscreen && shouldShowPhoneFullscreen())
+  const [isCssFullscreen, setIsCssFullscreen] = useState(false)
+  const showCustomFullscreen = isStatisticsLoverAndroidApp() || shouldShowPhoneFullscreen()
   const [state, setState] = useState<PlayerContext>({
     enrollment: null,
     lecture: null,
@@ -230,6 +229,7 @@ export function LecturePlayerPage() {
     const handleFullscreenChange = () => {
       const active = getFullscreenElement() === stage
       setIsFullscreen(active)
+      if (active) setIsCssFullscreen(false)
 
       if (!active) {
         unlockOrientation()
@@ -244,7 +244,6 @@ export function LecturePlayerPage() {
       ? null
       : new ResizeObserver(handleViewportChange)
 
-    setCanFullscreen(canUseFullscreen(stage))
     resizeObserver?.observe(stage)
     document.addEventListener('fullscreenchange', handleFullscreenChange)
     document.addEventListener('webkitfullscreenchange', handleFullscreenChange)
@@ -286,6 +285,28 @@ export function LecturePlayerPage() {
     return () => window.removeEventListener('statisticslover:exit-fullscreen', handleNativeExit)
   }, [isFullscreen])
 
+  useEffect(() => {
+    if (!isCssFullscreen) return
+    const previousHtmlOverflow = document.documentElement.style.overflow
+    const previousBodyOverflow = document.body.style.overflow
+    document.documentElement.style.overflow = 'hidden'
+    document.body.style.overflow = 'hidden'
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsCssFullscreen(false)
+        setIsFullscreen(false)
+        unlockOrientation()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.documentElement.style.overflow = previousHtmlOverflow
+      document.body.style.overflow = previousBodyOverflow
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [isCssFullscreen])
+
   const backPath = useMemo(() => `/learn/${batchId}`, [batchId])
 
   const toggleFullscreen = async () => {
@@ -297,6 +318,8 @@ export function LecturePlayerPage() {
 
       if (isFullscreen) {
         setIsFullscreen(false)
+        setIsCssFullscreen(false)
+        unlockOrientation()
         bridge?.exitFullscreen?.()
       } else {
         setIsFullscreen(true)
@@ -305,25 +328,31 @@ export function LecturePlayerPage() {
       return
     }
 
-    if (!canUseFullscreen(stage)) return
+    if (isCssFullscreen) {
+      setIsCssFullscreen(false)
+      setIsFullscreen(false)
+      unlockOrientation()
+      return
+    }
+
     const fullscreenDocument = document as FullscreenDocument
+    if (getFullscreenElement() === stage) {
+      unlockOrientation()
+      if (typeof document.exitFullscreen === 'function') {
+        await document.exitFullscreen()
+      } else {
+        await fullscreenDocument.webkitExitFullscreen?.()
+      }
+      return
+    }
 
     try {
-      if (getFullscreenElement() === stage) {
-        unlockOrientation()
-
-        if (typeof document.exitFullscreen === 'function') {
-          await document.exitFullscreen()
-        } else {
-          await fullscreenDocument.webkitExitFullscreen?.()
-        }
-        return
-      }
-
       if (typeof stage.requestFullscreen === 'function') {
         await stage.requestFullscreen({ navigationUI: 'hide' })
+      } else if (typeof stage.webkitRequestFullscreen === 'function') {
+        await stage.webkitRequestFullscreen()
       } else {
-        await stage.webkitRequestFullscreen?.()
+        throw new Error('Fullscreen API is unavailable for this element.')
       }
 
       await lockLandscapeOrientation()
@@ -331,7 +360,16 @@ export function LecturePlayerPage() {
       window.setTimeout(() => queuePlayerScaleSync(stage), 180)
       window.setTimeout(() => queuePlayerScaleSync(stage), 420)
     } catch {
-      // Keep inline playback available when the browser refuses fullscreen.
+      // Some mobile browsers expose fullscreen only for media elements, or
+      // block Element.requestFullscreen in installed/custom-tab contexts.
+      // The CSS fallback still fills the visual viewport and keeps the custom
+      // exit control available without weakening video access security.
+      if (isTouchDevice()) {
+        setIsCssFullscreen(true)
+        setIsFullscreen(true)
+        await lockLandscapeOrientation()
+        queuePlayerScaleSync(stage)
+      }
     }
   }
 
@@ -370,7 +408,7 @@ export function LecturePlayerPage() {
 
         <div
           ref={stageRef}
-          className={`lecture-player-stage${isStatisticsLoverAndroidApp() ? ' lecture-player-stage-android' : ''}${isStatisticsLoverAndroidApp() && isFullscreen ? ' lecture-player-stage-app-fullscreen' : ''}`}
+          className={`lecture-player-stage${isStatisticsLoverAndroidApp() ? ' lecture-player-stage-android' : ''}${isStatisticsLoverAndroidApp() && isFullscreen ? ' lecture-player-stage-app-fullscreen' : ''}${isCssFullscreen ? ' lecture-player-stage-mobile-fullscreen' : ''}${state.action.provider === 'supabase_storage' || state.action.provider === 'google_drive' ? ' lecture-player-stage-video' : ''}`}
           role="region"
           aria-label={`${state.lecture.title} recording`}
         >
@@ -397,7 +435,7 @@ export function LecturePlayerPage() {
             )}
           </div>
 
-          {state.action.provider !== 'supabase_storage' && state.action.provider !== 'google_drive' && <div className="lecture-player-overlay">
+          <div className="lecture-player-overlay">
             <div className="lecture-player-corner-controls">
               {showCustomFullscreen && (
                 <button
@@ -418,11 +456,13 @@ export function LecturePlayerPage() {
                   )}
                 </button>
               )}
-              <span className="lecture-player-drive-brand-blocker" aria-hidden="true">
-                <img src="/brand/statistics-lover-logo-clean.jpg?v=20261004-5" alt="" draggable={false}/>
-              </span>
+              {state.action.provider !== 'supabase_storage' && state.action.provider !== 'google_drive' && (
+                <span className="lecture-player-drive-brand-blocker" aria-hidden="true">
+                  <img src="/brand/statistics-lover-logo-clean.jpg?v=20261004-5" alt="" draggable={false}/>
+                </span>
+              )}
             </div>
-          </div>}
+          </div>
         </div>
 
         <div className="lecture-player-meta">

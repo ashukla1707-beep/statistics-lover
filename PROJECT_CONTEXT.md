@@ -1,3 +1,12 @@
+## Latest handoff update — January 1, 2027: approve exact Cloudflare Workers preview origin
+
+- User will test LiveKit recording from the Cloudflare Workers preview, not Vercel.
+- Updated `supabase/functions/livekit-recording/index.ts` origin validation to allow the exact preview hostname `feature-integrated-live-classroom-attendance-statistics-lover.hiddenlovewithstatistics.workers.dev`, while retaining `statistics-lover.vercel.app` and the existing Statistics Lover Vercel Preview hostname pattern.
+- Deliberately did not allow all `workers.dev` hosts. Template URL must still be HTTPS, use the exact same origin as the request, and have pathname `/recording-template` with no query or fragment.
+- Deployed to Development Supabase project `wjsudutyvsssfhrdqvbr`: `livekit-recording` v15 ACTIVE. Fetched the deployed function after rollout and confirmed the exact Cloudflare hostname is present in the active code.
+- Git commit: `654b2886ce6a07b37c24d6d44473893bc680bd01`. PR #99 remains open, draft and unmerged. Production unchanged.
+- Next acceptance: open the stated Cloudflare Workers preview, run a fresh short class, verify the recording start request passes origin validation, template connects and emits `START_RECORDING`, Egress becomes `EGRESS_ACTIVE`, then use End class / scheduled disconnect and verify `EGRESS_COMPLETE`, non-zero MP4 in R2, recording status `ready`, and playable download. This host allowlist change is deployed; no new end-to-end MP4 acceptance has been completed yet.
+
 ## Latest handoff update — January 1, 2027: LiveKit Egress start/stop ordering and recording-template readiness
 
 - Follow-up investigation of the new Vercel Preview "Ad test" confirmed the start endpoint returned HTTP 200 and LiveKit emitted `egress_started`, but the Egress then ended as `EGRESS_ABORTED` immediately after the teacher's End class action. The historical record's generic failure reason was `End reason: StopEgress API`; the previous webhook persisted `details` but omitted LiveKit's `error` and `error_code`, so it discarded the most useful abort diagnostics.

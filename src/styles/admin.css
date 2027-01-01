@@ -87,12 +87,17 @@
 .admin-dialog-scroll form>.button[type="submit"]:last-child{
   position:sticky;
   z-index:2;
-  bottom:-24px;
+  bottom:0;
   justify-self:start;
+  align-self:start;
+  width:auto;
   min-width:min(220px,100%);
-  margin:0 -24px -24px;
-  padding:14px 24px;
-  box-shadow:0 -10px 24px rgba(255,255,255,.9);
+  max-width:100%;
+  min-height:52px;
+  margin:12px 0 0;
+  padding:14px 28px;
+  border-radius:999px;
+  box-shadow:0 8px 20px rgba(8,29,62,.12);
 }
 .admin-dialog-scroll .admin-form-grid{min-width:0}
 .admin-dialog-scroll input,
@@ -124,11 +129,14 @@
   }
   .admin-dialog-scroll form>.admin-form-actions .button{flex:1 1 100%;width:100%}
   .admin-dialog-scroll form>.button[type="submit"]:last-child{
-    bottom:calc(-18px - env(safe-area-inset-bottom));
-    width:calc(100% + 32px);
-    max-width:none;
-    margin:0 -16px calc(-18px - env(safe-area-inset-bottom));
-    padding:14px 16px;
+    bottom:0;
+    width:auto;
+    min-width:min(200px,100%);
+    max-width:100%;
+    min-height:50px;
+    margin:12px 0 0;
+    padding:13px 24px;
+    box-shadow:0 6px 16px rgba(8,29,62,.12);
   }
   .admin-dialog-scroll .admin-form-grid{grid-template-columns:1fr}
   .admin-dialog-scroll .admin-field-wide{grid-column:auto}

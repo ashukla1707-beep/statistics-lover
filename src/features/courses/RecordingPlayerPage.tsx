@@ -58,6 +58,7 @@ export function RecordingPlayerPage() {
   const [qualityOptions, setQualityOptions] = useState<QualityOption[]>([])
   const [qualityIndex, setQualityIndex] = useState(-1)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [nativeControlsEnabled, setNativeControlsEnabled] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [autoplayBlocked, setAutoplayBlocked] = useState(false)
   const navigate = useNavigate()
@@ -80,6 +81,7 @@ export function RecordingPlayerPage() {
 
     const video = element as FullscreenVideo
     nativeFullscreenExitHandledRef.current = false
+    setNativeControlsEnabled(true)
     video.controls = true
 
     try {
@@ -90,6 +92,7 @@ export function RecordingPlayerPage() {
           setIsFullscreen(true)
         }).catch(() => {
           video.controls = false
+          setNativeControlsEnabled(false)
           nativeFullscreenEnteredRef.current = false
         })
       } else if (typeof video.webkitEnterFullscreen === 'function') {
@@ -98,9 +101,11 @@ export function RecordingPlayerPage() {
         setIsFullscreen(true)
       } else {
         video.controls = false
+        setNativeControlsEnabled(false)
       }
     } catch {
       video.controls = false
+      setNativeControlsEnabled(false)
       nativeFullscreenEnteredRef.current = false
     }
   }, [])
@@ -390,6 +395,7 @@ export function RecordingPlayerPage() {
     if (!video) return
     try {
       video.controls = true
+      setNativeControlsEnabled(true)
       if (typeof video.requestFullscreen === 'function') {
         void video.requestFullscreen().then(() => {
           nativeFullscreenEnteredRef.current = true
@@ -397,6 +403,7 @@ export function RecordingPlayerPage() {
           setIsFullscreen(true)
         }).catch(() => {
           video.controls = false
+          setNativeControlsEnabled(false)
         })
       } else if (typeof video.webkitEnterFullscreen === 'function') {
         video.webkitEnterFullscreen()
@@ -405,6 +412,7 @@ export function RecordingPlayerPage() {
       }
     } catch {
       video.controls = false
+      setNativeControlsEnabled(false)
       // Native video fullscreen is optional; playback remains available inline.
     }
   }, [])
@@ -516,7 +524,7 @@ export function RecordingPlayerPage() {
               playsInline
               preload="metadata"
               className="recording-player-video"
-              controls={false}
+              controls={nativeControlsEnabled}
               controlsList="nodownload"
               onDoubleClick={requestNativeFullscreen}
             />

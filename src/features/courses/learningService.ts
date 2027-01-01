@@ -258,11 +258,11 @@ function postDrivePlaybackSession(worker: ServiceWorker, message: DrivePlaybackS
       channel.port1.close()
       reject(new Error('Secure recording session setup timed out.'))
     }, 5000)
-    channel.port1.onmessage = (event: MessageEvent<{ ok?: boolean; error?: string }>) => {
+    channel.port1.onmessage = (event: MessageEvent<{ ok?: boolean; error?: string; version?: number }>) => {
       window.clearTimeout(timeout)
       channel.port1.close()
-      if (event.data?.ok) resolve()
-      else reject(new Error(event.data?.error || 'Secure recording session could not be stored.'))
+      if (event.data?.ok && (message.type !== 'PING_DRIVE_SESSION_WORKER' || event.data.version === 2)) resolve()
+      else reject(new Error(event.data?.error || 'This browser needs the latest secure playback worker.'))
     }
     worker.postMessage(message, [channel.port2])
   })
@@ -304,22 +304,26 @@ async function loadStudentDrivePlaybackRoute(
   const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
   await navigator.serviceWorker.ready
 
-  const waitForControllerChange = async () => {
+  const waitForControllerReplacement = async (previousWorker: ServiceWorker | null) => {
     await new Promise<void>((resolve, reject) => {
       const timeout = window.setTimeout(() => {
         navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
-        reject(new Error('The secure Drive player is updating. Refresh the page and try again.'))
-      }, 10_000)
-      const onControllerChange = () => {
+        reject(new Error('The secure Drive player could not update. Refresh the page and try again.'))
+      }, 15_000)
+      const finish = () => {
+        const current = navigator.serviceWorker.controller
+        if (!current || current === previousWorker) return
         window.clearTimeout(timeout)
-        resolve()
-      }
-      navigator.serviceWorker.addEventListener('controllerchange', onControllerChange, { once: true })
-      if (navigator.serviceWorker.controller) {
         navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
-        window.clearTimeout(timeout)
         resolve()
       }
+      const onControllerChange = () => finish()
+      navigator.serviceWorker.addEventListener('controllerchange', onControllerChange)
+      void registration.update().then(finish).catch((cause: unknown) => {
+        window.clearTimeout(timeout)
+        navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
+        reject(cause)
+      })
     })
   }
 
@@ -332,9 +336,7 @@ async function loadStudentDrivePlaybackRoute(
     }
   }
   if (!worker) {
-    await registration.update()
-    await navigator.serviceWorker.ready
-    if (!navigator.serviceWorker.controller) await waitForControllerChange()
+    await waitForControllerReplacement(navigator.serviceWorker.controller)
     worker = navigator.serviceWorker.controller
     if (!worker) throw new Error('The secure Drive player could not take control of this page. Refresh and try again.')
     await postDrivePlaybackSession(worker, { type: 'PING_DRIVE_SESSION_WORKER' })

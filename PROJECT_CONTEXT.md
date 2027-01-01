@@ -21,6 +21,7 @@
 
 ### Verification
 - Latest application commit: `bbe5f8ba5bd45af63ace0f41100fb32df4ffbd71`.
+- Vercel Preview deployment was attempted for the completed branch head `05d3ad81bea826eeca43005c341bd2b051a41120` (includes application commit `bbe5f8ba5bd45af63ace0f41100fb32df4ffbd71`) but returned HTTP 402 `api-deployments-free-per-day`: more than 100 deployments in 24 hours, retry after 24 hours. The latest pre-existing READY Preview is `https://statistics-lover-dmlnko7d6-statistics-lover.vercel.app` on earlier commit `ee62e7a7a834dff79868554b4dd211c119286b66`; it predates the final Drive embed/mobile gate removal and final fullscreen stylesheet, so do not use it for end-to-end acceptance. There is no local Vercel CLI or local repository checkout available for the CLI fallback. No billing/team settings were changed.
 - GitHub Quality run #1263 (run ID `53129139876`) PASSED:
   - Supabase migration version check
   - TypeScript

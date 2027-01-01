@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { AdminDialog } from '../../components/ui/AdminDialog'
 import { BackLink } from '../../components/ui/BackLink'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
@@ -46,9 +47,6 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
   const [independentLibrarySelected,setIndependentLibrarySelected]=useState(false)
   const [typeFilter,setTypeFilter]=useState<'all'|AssessmentQuestionType>('all'),[sourceFilter,setSourceFilter]=useState<'all'|AssessmentQuestionSource>('all'),[questionQuery,setQuestionQuery]=useState('')
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null)
-  const editorRef=useRef<HTMLElement>(null)
-  const isEditorOpen=Boolean(form)
-  useEffect(()=>{if(isEditorOpen)editorRef.current?.scrollIntoView({behavior:'smooth',block:'start'})},[isEditorOpen])
   const draftKey=identity?.userId?`statistics-lover:question-bank:v1:${identity.userId}:${teacherMode?'teacher':'admin'}`:null
 
   const visible=useMemo(()=>{const query=questionQuery.trim().toLowerCase();return questions.filter((q)=>(!moduleId||q.moduleId===moduleId||q.moduleId===null)&&(!lectureId||q.lectureId===lectureId||q.lectureId===null)&&(typeFilter==='all'||q.type===typeFilter)&&(sourceFilter==='all'||q.source===sourceFilter)&&(!query||[q.prompt,q.explanation??'',q.sourceLabel??'',q.sourceYear?.toString()??''].some((value)=>value.toLowerCase().includes(query))))},[questions,moduleId,lectureId,typeFilter,sourceFilter,questionQuery])
@@ -196,7 +194,7 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
       <label className="form-field"><span>Source</span><select value={sourceFilter} onChange={(e)=>setSourceFilter(e.target.value as 'all'|AssessmentQuestionSource)}><option value="all">All sources</option><option value="original">Original</option><option value="pyq">PYQ</option></select></label>
     </div>
     {identity?.userId&&identity.roles.some((role)=>['teacher','content_manager','admin','owner'].includes(role))&&<BulkLatexImport subjectId={subjectId||null} moduleId={subjectId?moduleId||null:null} lectureId={subjectId?lectureId||null:null} onSaved={()=>refresh(subjectId||undefined)}/>}
-    <section className="admin-panel question-list-panel"><div className="admin-panel-heading compact"><div><span>{visible.length} questions</span><h2>{subjectId?(subjects.find((x)=>x.id===subjectId)?.title??'Question Bank'):'Question Library'}</h2></div><button className="admin-icon-button" disabled={loading} aria-label="Create question" title="Create question" onClick={()=>{setError(null);setNotice('New question editor opened below.');setForm(blankForm(subjectId||null,subjectId?moduleId||null:null,subjectId?lectureId||null:null))}}>+</button></div>
+    <section className="admin-panel question-list-panel"><div className="admin-panel-heading compact"><div><span>{visible.length} questions</span><h2>{subjectId?(subjects.find((x)=>x.id===subjectId)?.title??'Question Bank'):'Question Library'}</h2></div><button className="admin-icon-button" disabled={loading} aria-label="Create question" title="Create question" onClick={()=>{setError(null);setNotice(null);setForm(blankForm(subjectId||null,subjectId?moduleId||null:null,subjectId?lectureId||null:null))}}>+</button></div>
       <CollectionToolbar query={questionQuery} onQueryChange={setQuestionQuery} placeholder="Search question, explanation or PYQ source" shown={visible.length} total={questions.length}/>
 
       {!visible.length&&<p className="admin-empty">No matching questions yet. Create a question here; it will remain available even if its original course or batch is removed.</p>}
@@ -206,10 +204,10 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
           {q.type==='numeric'&&q.numericAnswer!==null&&<small className="question-bank-answer"><strong>Correct answer:</strong> {q.numericAnswer}{q.numericTolerance>0?` (±${q.numericTolerance})`:''}</small>}
           {q.type==='short_text'&&q.answerText&&<div className="question-bank-answer"><strong>Expected answer:</strong> <MathContent content={q.answerText}/></div>}
           {q.explanation&&<div className="question-bank-explanation"><strong>Explanation:</strong> <MathContent content={q.explanation}/></div>}
-          <small>{humanize(q.status)}{q.negativeMarks>0?` · -${q.negativeMarks} negative`:''}</small><small className="question-origin">Source: {[q.originCourseTitle,q.originBatchTitle,q.originSubjectTitle,q.originModuleTitle,q.originLectureTitle].filter(Boolean).join(' · ')||'Independent question library'}</small></div><div className="lecture-admin-actions"><button className="admin-text-button" onClick={()=>{setError(null);setNotice(`Editing question ${q.id.slice(0,8)}. Editor opened below.`);setForm(fromQuestion(q))}}>Edit</button>{canDelete&&<button className="admin-danger-button" disabled={saving} onClick={()=>void remove(q)}>Delete</button>}</div></article>)}</div>
+          <small>{humanize(q.status)}{q.negativeMarks>0?` · -${q.negativeMarks} negative`:''}</small><small className="question-origin">Source: {[q.originCourseTitle,q.originBatchTitle,q.originSubjectTitle,q.originModuleTitle,q.originLectureTitle].filter(Boolean).join(' · ')||'Independent question library'}</small></div><div className="lecture-admin-actions"><button className="admin-text-button" onClick={()=>{setError(null);setNotice(null);setForm(fromQuestion(q))}}>Edit</button>{canDelete&&<button className="admin-danger-button" disabled={saving} onClick={()=>void remove(q)}>Delete</button>}</div></article>)}</div>
       <CollectionPager page={questionPager.page} totalPages={questionPager.totalPages} pageSize={questionPager.pageSize} totalItems={visible.length} onPageChange={questionPager.setPage} onPageSizeChange={questionPager.setPageSize}/>
     </section>
-    {form&&<section className="admin-panel question-editor" ref={editorRef}><form className="admin-form" onSubmit={save}>
+    {form&&<AdminDialog title={form.id?'Edit question':'New question'} onClose={()=>setForm(null)} error={error}><form className="admin-form" onSubmit={save}>
       <div className="admin-form-subheading"><strong>{form.id?'Edit question':'New question'}</strong><button type="button" className="admin-text-button" onClick={()=>setForm(null)}>Close</button></div>
       <div className="admin-form-grid">
         <label className="form-field"><span>Type</span><select value={form.type} onChange={(e)=>changeType(e.target.value as AssessmentQuestionType)}>{types.map((x)=><option key={x} value={x}>{humanize(x)}</option>)}</select></label>
@@ -234,6 +232,6 @@ export function QuestionBankPage({teacherMode=false}:{teacherMode?:boolean}){
       {form.type==='numeric'&&<div className="admin-form-grid"><label className="form-field"><span>Correct numeric answer</span><input required type="number" step="any" value={form.numericAnswer} onChange={(e)=>setForm((x)=>x&&({...x,numericAnswer:e.target.value}))}/></label><label className="form-field"><span>Allowed tolerance ±</span><input type="number" min="0" step="any" value={form.numericTolerance} onChange={(e)=>setForm((x)=>x&&({...x,numericTolerance:e.target.value}))}/></label></div>}
       {form.type==='short_text'&&<label className="form-field"><span>Expected answer</span><textarea required rows={3} maxLength={5000} value={form.answerText} onChange={(e)=>setForm((x)=>x&&({...x,answerText:e.target.value}))}/></label>}
       <div className="admin-form-actions"><button className="button button-small" disabled={saving}>{saving?'Saving…':'Save question'}</button></div>
-    </form></section>}
+    </form></AdminDialog>}
   </div></section>
 }

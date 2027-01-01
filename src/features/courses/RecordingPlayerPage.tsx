@@ -1,7 +1,6 @@
 import Hls, { type Level } from 'hls.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { consumeRecordingVideoFullscreenGesture } from './playerFullscreen'
 import { requireSupabase } from '../../services/supabase/client'
 import '../../styles/live-classroom.css'
 
@@ -41,6 +40,8 @@ export function RecordingPlayerPage() {
   const controlsTimerRef = useRef<number | null>(null)
   const nativeFullscreenEnteredRef = useRef(false)
   const nativeFullscreenExitHandledRef = useRef(false)
+  const playbackStartedRef = useRef(false)
+  const webkitFullscreenFallbackTimerRef = useRef<number | null>(null)
   const resumeKey = recordingId ? `sl-recording-position:${recordingId}` : ''
 
   const [loading, setLoading] = useState(true)
@@ -64,8 +65,10 @@ export function RecordingPlayerPage() {
   const [autoplayBlocked, setAutoplayBlocked] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
-  const routeState = location.state as { returnTo?: string } | null
+  const routeState = location.state as { returnTo?: string; enterNativeFullscreen?: boolean } | null
   const returnTo = routeState?.returnTo || '/dashboard'
+  const shouldEnterFullscreen = routeState?.enterNativeFullscreen === true
+  const [fullscreenLaunchPending, setFullscreenLaunchPending] = useState(shouldEnterFullscreen)
 
   const navigateBackToCourse = useCallback(() => {
     const historyIndex = (window.history.state as { idx?: number } | null)?.idx
@@ -78,12 +81,22 @@ export function RecordingPlayerPage() {
 
   const attachVideoElement = useCallback((element: HTMLVideoElement | null) => {
     videoRef.current = element
-    if (!element || !consumeRecordingVideoFullscreenGesture()) return
+    if (!element || !shouldEnterFullscreen) return
 
     const video = element as FullscreenVideo
     nativeFullscreenExitHandledRef.current = false
     setNativeControlsEnabled(true)
     video.controls = true
+
+    const releaseLaunchSurface = () => setFullscreenLaunchPending(false)
+    const requestFallbackTimer = () => {
+      if (webkitFullscreenFallbackTimerRef.current !== null) {
+        window.clearTimeout(webkitFullscreenFallbackTimerRef.current)
+      }
+      webkitFullscreenFallbackTimerRef.current = window.setTimeout(() => {
+        if (!nativeFullscreenEnteredRef.current) releaseLaunchSurface()
+      }, 2200)
+    }
 
     try {
       if (typeof video.requestFullscreen === 'function') {
@@ -91,25 +104,21 @@ export function RecordingPlayerPage() {
           nativeFullscreenEnteredRef.current = true
           nativeFullscreenExitHandledRef.current = false
           setIsFullscreen(true)
+          releaseLaunchSurface()
         }).catch(() => {
-          video.controls = false
-          setNativeControlsEnabled(false)
           nativeFullscreenEnteredRef.current = false
+          releaseLaunchSurface()
         })
       } else if (typeof video.webkitEnterFullscreen === 'function') {
+        requestFallbackTimer()
         video.webkitEnterFullscreen()
-        nativeFullscreenEnteredRef.current = true
-        setIsFullscreen(true)
       } else {
-        video.controls = false
-        setNativeControlsEnabled(false)
+        releaseLaunchSurface()
       }
     } catch {
-      video.controls = false
-      setNativeControlsEnabled(false)
-      nativeFullscreenEnteredRef.current = false
+      releaseLaunchSurface()
     }
-  }, [])
+  }, [shouldEnterFullscreen])
 
   const clearControlsTimer = useCallback(() => {
     if (controlsTimerRef.current !== null) {
@@ -286,6 +295,7 @@ export function RecordingPlayerPage() {
         .catch(() => setAutoplayBlocked(true))
     }
     const onPlay = () => {
+      playbackStartedRef.current = true
       setPlaying(true)
       setControlsVisible(true)
       setAutoplayBlocked(false)
@@ -339,27 +349,39 @@ export function RecordingPlayerPage() {
         nativeFullscreenEnteredRef.current = true
         nativeFullscreenExitHandledRef.current = false
         setIsFullscreen(true)
+        setFullscreenLaunchPending(false)
         setControlsVisible(true)
+        if (webkitFullscreenFallbackTimerRef.current !== null) {
+          window.clearTimeout(webkitFullscreenFallbackTimerRef.current)
+          webkitFullscreenFallbackTimerRef.current = null
+        }
         return
       }
       setIsFullscreen(false)
       if (nativeFullscreenEnteredRef.current && !nativeFullscreenExitHandledRef.current) {
         nativeFullscreenEnteredRef.current = false
         nativeFullscreenExitHandledRef.current = true
-        navigateBackToCourse()
+        if (playbackStartedRef.current) navigateBackToCourse()
+        else setFullscreenLaunchPending(false)
       }
     }
     const onWebkitBeginFullscreen = () => {
       nativeFullscreenEnteredRef.current = true
       nativeFullscreenExitHandledRef.current = false
       setIsFullscreen(true)
+      setFullscreenLaunchPending(false)
+      if (webkitFullscreenFallbackTimerRef.current !== null) {
+        window.clearTimeout(webkitFullscreenFallbackTimerRef.current)
+        webkitFullscreenFallbackTimerRef.current = null
+      }
     }
     const onWebkitEndFullscreen = () => {
       if (!nativeFullscreenEnteredRef.current || nativeFullscreenExitHandledRef.current) return
       nativeFullscreenEnteredRef.current = false
       nativeFullscreenExitHandledRef.current = true
       setIsFullscreen(false)
-      navigateBackToCourse()
+      if (playbackStartedRef.current) navigateBackToCourse()
+      else setFullscreenLaunchPending(false)
     }
 
     const video = videoRef.current as FullscreenVideo | null
@@ -371,6 +393,10 @@ export function RecordingPlayerPage() {
     return () => {
       document.removeEventListener('fullscreenchange', onFullscreen)
       document.removeEventListener('webkitfullscreenchange', onFullscreen)
+      if (webkitFullscreenFallbackTimerRef.current !== null) {
+        window.clearTimeout(webkitFullscreenFallbackTimerRef.current)
+        webkitFullscreenFallbackTimerRef.current = null
+      }
       video?.removeEventListener('webkitbeginfullscreen', onWebkitBeginFullscreen as EventListener)
       video?.removeEventListener('webkitendfullscreen', onWebkitEndFullscreen as EventListener)
     }
@@ -497,7 +523,7 @@ export function RecordingPlayerPage() {
   const hasAdaptiveQuality = qualityOptions.length > 0
 
   return (
-    <section className="live-classroom-page recording-page recording-player-page">
+    <section className={`live-classroom-page recording-page recording-player-page${fullscreenLaunchPending ? ' is-launching-native-fullscreen' : ''}`}>
       <div className="live-classroom-ambient" aria-hidden="true" />
       <div className="container live-classroom-shell recording-player-shell">
         <header className="recording-player-page-header">

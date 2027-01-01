@@ -691,3 +691,31 @@ html{color-scheme:light}
   .app-shell .menu-toggle,
   .app-shell:not(.android-app-mode) .primary-nav>a:not(.button){transition-duration:.01ms}
 }
+
+/* Consistent touch feedback across the entire site.
+   Remove the browser's default blue tap flash; use a brief, controlled press instead. */
+html,body,body *{-webkit-tap-highlight-color:transparent}
+.app-shell :where(a,button,[role="button"],input[type="button"],input[type="submit"]){
+  touch-action:manipulation;
+}
+.app-shell :where(a,button,[role="button"],input[type="button"],input[type="submit"]):active:not(:disabled){
+  transform:scale(.985);
+  transition-duration:100ms;
+}
+@media (hover:none),(pointer:coarse){
+  .app-shell .button:hover,
+  .app-shell .button:focus-visible{
+    transform:none;
+    box-shadow:none;
+    background:var(--navy-950);
+  }
+  .app-shell .button-secondary:hover,
+  .app-shell .button-secondary:focus-visible{
+    background:transparent;
+  }
+  .app-shell .button:active:not(:disabled){
+    background:var(--navy-950);
+    box-shadow:0 4px 12px rgba(6,27,63,.12);
+    transform:scale(.985);
+  }
+}

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { consumeNativeVideoFullscreenGesture } from './playerFullscreen'
 import {
   loadStudentLecturePlayerContext,
   loadStudentLectureVideoPlayback,
@@ -47,10 +48,61 @@ function queuePlayerScaleSync(stage: HTMLDivElement | null) {
   })
 }
 
+type NativeFullscreenVideo = HTMLVideoElement & {
+  webkitEnterFullscreen?: () => void
+  webkitDisplayingFullscreen?: boolean
+}
+
+function getNativeFullscreenElement() {
+  const fullscreenDocument = document as Document & { webkitFullscreenElement?: Element | null }
+  return document.fullscreenElement ?? fullscreenDocument.webkitFullscreenElement ?? null
+}
+
 export function LecturePlayerPage() {
   const { batchId = '', lectureId = '' } = useParams()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const routeState = location.state as { returnTo?: string } | null
+  const returnTo = routeState?.returnTo || `/learn/${batchId}`
+
+  const navigateBackToCourse = useCallback(() => {
+    const historyIndex = (window.history.state as { idx?: number } | null)?.idx
+    if (typeof historyIndex === 'number' && historyIndex > 0) {
+      navigate(-1)
+    } else {
+      navigate(returnTo, { replace: true })
+    }
+  }, [navigate, returnTo])
 
   const stageRef = useRef<HTMLDivElement>(null)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const nativeFullscreenEnteredRef = useRef(false)
+  const nativeFullscreenExitHandledRef = useRef(false)
+
+  const attachVideoElement = useCallback((element: HTMLVideoElement | null) => {
+    videoRef.current = element
+    if (!element || !consumeNativeVideoFullscreenGesture()) return
+
+    const video = element as NativeFullscreenVideo
+    nativeFullscreenExitHandledRef.current = false
+    video.controls = true
+
+    try {
+      if (typeof video.requestFullscreen === 'function') {
+        void video.requestFullscreen().then(() => {
+          nativeFullscreenEnteredRef.current = true
+          nativeFullscreenExitHandledRef.current = false
+        }).catch(() => {
+          // Keep native controls enabled; inline playback remains the fallback.
+        })
+      } else if (typeof video.webkitEnterFullscreen === 'function') {
+        video.webkitEnterFullscreen()
+        nativeFullscreenEnteredRef.current = true
+      }
+    } catch {
+      // Keep native controls enabled; inline playback remains the fallback.
+    }
+  }, [])
   const [state, setState] = useState<PlayerContext>({
     courseTitle: '',
     batchTitle: '',
@@ -141,6 +193,48 @@ export function LecturePlayerPage() {
   }, [batchId, lectureId])
 
   useEffect(() => {
+    const video = videoRef.current as NativeFullscreenVideo | null
+    if (!video) return
+
+    const handleFullscreenChange = () => {
+      const active = getNativeFullscreenElement() === video || Boolean(video.webkitDisplayingFullscreen)
+      if (active) {
+        nativeFullscreenEnteredRef.current = true
+        nativeFullscreenExitHandledRef.current = false
+        return
+      }
+
+      if (nativeFullscreenEnteredRef.current && !nativeFullscreenExitHandledRef.current) {
+        nativeFullscreenEnteredRef.current = false
+        nativeFullscreenExitHandledRef.current = true
+        navigateBackToCourse()
+      }
+    }
+    const handleWebkitBegin = () => {
+      nativeFullscreenEnteredRef.current = true
+      nativeFullscreenExitHandledRef.current = false
+    }
+    const handleWebkitEnd = () => {
+      if (!nativeFullscreenEnteredRef.current || nativeFullscreenExitHandledRef.current) return
+      nativeFullscreenEnteredRef.current = false
+      nativeFullscreenExitHandledRef.current = true
+      navigateBackToCourse()
+    }
+
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange)
+    video.addEventListener('webkitbeginfullscreen', handleWebkitBegin as EventListener)
+    video.addEventListener('webkitendfullscreen', handleWebkitEnd as EventListener)
+
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange)
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange)
+      video.removeEventListener('webkitbeginfullscreen', handleWebkitBegin as EventListener)
+      video.removeEventListener('webkitendfullscreen', handleWebkitEnd as EventListener)
+    }
+  }, [navigateBackToCourse])
+
+  useEffect(() => {
     const stage = stageRef.current
     if (!stage) return
 
@@ -166,9 +260,7 @@ export function LecturePlayerPage() {
 
   const backPath = useMemo(() => `/learn/${batchId}`, [batchId])
 
-  if (!state.loaded) return <div className="lecture-player-loading">Loading recording…</div>
-
-  if (state.error || !state.lecture || !state.action) {
+  if (state.loaded && (state.error || !state.lecture || !state.action)) {
     return (
       <main className="lecture-player-page">
         <div className="lecture-player-shell lecture-player-shell-error">
@@ -193,42 +285,46 @@ export function LecturePlayerPage() {
         <header className="lecture-player-heading">
           <div>
             <span className="lecture-player-kicker">Recorded lecture</span>
-            <h1>{state.lecture.title}</h1>
-            <p>{state.subjectTitle} · {state.moduleTitle}</p>
+            <h1>{state.lecture?.title ?? 'Loading recording…'}</h1>
+            <p>{state.subjectTitle || 'Course'} · {state.moduleTitle || 'Recording'}</p>
           </div>
-          {state.lecture.durationMinutes && <span className="lecture-player-duration">{state.lecture.durationMinutes} min</span>}
+          {state.lecture?.durationMinutes && <span className="lecture-player-duration">{state.lecture.durationMinutes} min</span>}
         </header>
 
         <div
           ref={stageRef}
           className="lecture-player-stage"
           role="region"
-          aria-label={`${state.lecture.title} recording`}
+          aria-label={`${state.lecture?.title ?? 'Recording'} recording`}
         >
           <div className="lecture-player-media">
-            {state.action.provider === 'supabase_storage' || state.action.provider === 'google_drive' ? (
-              <video
-                src={state.action.actionUrl}
-                title={`${state.lecture.title} recording`}
-                controls
-                autoPlay
-                playsInline
-                preload={state.action.provider === 'google_drive' ? 'auto' : 'metadata'}
-                controlsList="nodownload"
-                crossOrigin="anonymous"
-              />
-            ) : (
+            {state.action && state.action.provider !== 'supabase_storage' && state.action.provider !== 'google_drive' ? (
               <iframe
                 src={state.action.actionUrl}
-                title={`${state.lecture.title} recording`}
+                title={`${state.lecture?.title ?? 'Recording'} recording`}
                 allow="autoplay; fullscreen"
                 allowFullScreen
                 referrerPolicy="no-referrer"
               />
+            ) : (
+              <video
+                ref={attachVideoElement}
+                src={state.action?.provider === 'supabase_storage' || state.action?.provider === 'google_drive'
+                  ? state.action.actionUrl
+                  : undefined}
+                title={`${state.lecture?.title ?? 'Recording'} recording`}
+                controls
+                autoPlay
+                playsInline
+                preload={state.action?.provider === 'google_drive' ? 'auto' : 'metadata'}
+                controlsList="nodownload"
+                crossOrigin="anonymous"
+              />
             )}
+            {!state.loaded && <div className="lecture-player-loading" role="status">Loading your secure recording…</div>}
           </div>
 
-          {state.action.provider !== 'supabase_storage' && state.action.provider !== 'google_drive' && (
+          {state.action && state.action.provider !== 'supabase_storage' && state.action.provider !== 'google_drive' && (
             <div className="lecture-player-overlay">
               <div className="lecture-player-corner-controls">
                 <span className="lecture-player-drive-brand-blocker" aria-hidden="true">
@@ -241,10 +337,10 @@ export function LecturePlayerPage() {
 
         <div className="lecture-player-meta">
           <div>
-            <strong>{state.courseTitle}</strong>
-            <span>{state.batchTitle}</span>
+            <strong>{state.courseTitle || 'Statistics Lover'}</strong>
+            <span>{state.batchTitle || 'Loading course…'}</span>
           </div>
-          <small>Access verified for your enrollment · {state.action.provider === 'supabase_storage' ? 'Private video · signed link expires in 60 minutes' : state.action.provider === 'google_drive' ? 'Protected Google Drive relay · source link hidden' : state.action.provider}</small>
+          <small>Access verified for your enrollment · {state.action?.provider === 'supabase_storage' ? 'Private video · signed link expires in 60 minutes' : state.action?.provider === 'google_drive' ? 'Protected Google Drive relay · source link hidden' : state.action?.provider ?? 'Checking recording access…'}</small>
         </div>
       </div>
     </main>

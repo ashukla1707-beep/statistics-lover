@@ -123,7 +123,8 @@ self.addEventListener('fetch',(event)=>{
         const headers=new Headers({
           authorization:'Bearer '+session.accessToken,
           apikey:session.publishableKey,
-          accept:request.headers.get('accept')||'video/mp4, application/octet-stream;q=0.9, */*;q=0.5',
+          accept:request.headers.get('accept')||'*/*',
+          'x-statistics-lover-resource-viewer':'1',
         })
         for(const name of ['range','if-range']){
           const value=request.headers.get(name)
@@ -131,6 +132,9 @@ self.addEventListener('fetch',(event)=>{
         }
         const target=new URL(session.supabaseUrl+'/functions/v1/lecture-recording-playback')
         target.searchParams.set(driveMatch[1]==='lecture'?'driveLectureId':'driveResourceId',driveMatch[2])
+        if(driveMatch[1]==='resource'&&url.searchParams.get('download')==='1'){
+          target.searchParams.set('download','1')
+        }
         return await fetch(target.toString(),{
           method:request.method,
           headers,

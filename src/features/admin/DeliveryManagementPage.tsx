@@ -374,9 +374,12 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
 
   useEffect(() => {
     if (!hasInternalLiveClassroom || teacherMode) return
-    void refreshR2StorageStats()
+    const initialRefresh = window.setTimeout(() => { void refreshR2StorageStats() }, 0)
     const timer = window.setInterval(() => { void refreshR2StorageStats() }, 60_000)
-    return () => window.clearInterval(timer)
+    return () => {
+      window.clearTimeout(initialRefresh)
+      window.clearInterval(timer)
+    }
   }, [hasInternalLiveClassroom, teacherMode, refreshR2StorageStats])
 
   const availabilityFields = (form: SourceForm, setForm: (value: SourceForm) => void) => (

@@ -41,7 +41,7 @@ export function Header() {
 
     const focusableItems = () => Array.from(
       menuRef.current?.querySelectorAll<HTMLElement>(menuFocusableSelector) ?? [],
-    ).filter((item) => item.offsetParent !== null)
+    ).filter((item) => item.getClientRects().length > 0 && window.getComputedStyle(item).visibility !== 'hidden')
 
     const firstFrame = window.requestAnimationFrame(() => {
       focusableItems()[0]?.focus({ preventScroll: true })

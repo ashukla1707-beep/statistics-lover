@@ -388,7 +388,7 @@ select set_config(
 );
 set local role authenticated;
 
-do $
+do $commerce_test$
 declare
   v_blocked boolean;
 begin
@@ -450,12 +450,12 @@ begin
     );
   exception when others then v_blocked:=true; end;
   if not v_blocked then raise exception 'Admin role manually granted an enrollment'; end if;
-end $;
+end $commerce_test$;
 
 -- Verify the direct UPDATE was silently filtered by Admin RLS, using the
 -- database test owner after leaving the Admin JWT context.
 reset role;
-do $
+do $commerce_test$
 begin
   if not exists(
     select 1 from public.app_settings
@@ -463,7 +463,7 @@ begin
   ) then
     raise exception 'Admin role changed Commerce rollout settings through direct table access';
   end if;
-end $;
+end $commerce_test$;
 
 rollback;
 

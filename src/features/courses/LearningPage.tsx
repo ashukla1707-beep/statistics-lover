@@ -75,11 +75,19 @@ export function LearningPage() {
     event.preventDefault()
     flushSync(() => {
       navigate(`/recording/${recordingId}`, {
-        state: { returnTo: location.pathname + location.search, enterNativeFullscreen: true },
+        state: {
+          returnTo: location.pathname + location.search,
+          enterNativeFullscreen: true,
+          watchProvider,
+        },
       })
     })
   }
-  const openLectureVideo = (event: MouseEvent<HTMLAnchorElement>, lectureId: string) => {
+  const openLectureVideo = (
+    event: MouseEvent<HTMLAnchorElement>,
+    lectureId: string,
+    watchProvider: 'google_drive' | 'supabase_storage',
+  ) => {
     if (
       event.defaultPrevented
       || event.button !== 0
@@ -265,7 +273,7 @@ export function LearningPage() {
                               {lecture.scheduledAt && <small>{new Date(lecture.scheduledAt).toLocaleString()}</small>}
                               {lecture.description && <div className="learning-lecture-rich-description"><RichContent content={lecture.description}/></div>}
                               {showDeliveryActions && <div className="learning-delivery-actions">
-                                {showPrivateUpload && <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} onClick={(event) => openLectureVideo(event, lecture.id)}>Watch private video</Link>}
+                                {showPrivateUpload && <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} onClick={(event) => openLectureVideo(event, lecture.id, 'supabase_storage')}>Watch private video</Link>}
                                 {hasInternalLiveClassroom && isLiveOnly && !liveEnded && (
                                   <Link className="button button-small" to={`/learn/${batchId}/live/${lecture.id}`}>Join live classroom</Link>
                                 )}
@@ -277,7 +285,7 @@ export function LearningPage() {
                                 )}
                                 {hasInternalLiveClassroom && isHybrid && liveEnded && watchAction && (
                                   watchAction.provider === 'google_drive' ? (
-                                    <Link className="button button-small button-secondary" to={`/learn/${batchId}/lecture/${lecture.id}`} onClick={(event) => openLectureVideo(event, lecture.id)}>{watchAction.label}</Link>
+                                    <Link className="button button-small button-secondary" to={`/learn/${batchId}/lecture/${lecture.id}`} onClick={(event) => openLectureVideo(event, lecture.id, 'google_drive')}>{watchAction.label}</Link>
                                   ) : (
                                     <a className="button button-small button-secondary" href={watchAction.actionUrl} target="_blank" rel="noreferrer">{watchAction.label}</a>
                                   )
@@ -296,7 +304,7 @@ export function LearningPage() {
                                 )}
                                 {!hasInternalLiveClassroom && watchAction && (
                                   watchAction.provider === 'google_drive' ? (
-                                    <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} onClick={(event) => openLectureVideo(event, lecture.id)}>{watchAction.label}</Link>
+                                    <Link className="button button-small" to={`/learn/${batchId}/lecture/${lecture.id}`} onClick={(event) => openLectureVideo(event, lecture.id, 'google_drive')}>{watchAction.label}</Link>
                                   ) : (
                                     <a className="button button-small" href={watchAction.actionUrl} target="_blank" rel="noreferrer">{watchAction.label}</a>
                                   )

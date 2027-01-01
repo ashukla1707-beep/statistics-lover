@@ -105,7 +105,7 @@ self.addEventListener('fetch',(event)=>{
   if(request.method!=='GET'&&request.method!=='HEAD')return
   if(url.pathname==='/sw.js')return
 
-  const driveMatch=url.pathname.match(/^\/__sl-drive-playback\/([0-9a-f-]{36})$/i)
+  const driveMatch=url.pathname.match(/^\/__sl-drive-playback\/(lecture|resource)\/([0-9a-f-]{36})$/i)
   if(driveMatch){
     event.respondWith((async()=>{
       try{
@@ -130,7 +130,7 @@ self.addEventListener('fetch',(event)=>{
           if(value)headers.set(name,value)
         }
         const target=new URL(session.supabaseUrl+'/functions/v1/lecture-recording-playback')
-        target.searchParams.set('driveLectureId',driveMatch[1])
+        target.searchParams.set(driveMatch[1]==='lecture'?'driveLectureId':'driveResourceId',driveMatch[2])
         return await fetch(target.toString(),{
           method:request.method,
           headers,

@@ -1452,3 +1452,293 @@ html,body,body *{-webkit-tap-highlight-color:transparent}
   .app-shell .admin-course-summary{flex-direction:column}
   .app-shell .admin-course-summary .button{align-self:flex-start}
 }
+
+/* Premium treatment for the academic hierarchy panels. */
+.app-shell .content-column{
+  overflow:hidden;
+  border:1px solid rgba(16,38,75,.10);
+  border-radius:20px;
+  background:#fff;
+  box-shadow:0 10px 30px rgba(10,29,61,.055),0 2px 5px rgba(10,29,61,.025);
+  transition:box-shadow 180ms ease,border-color 180ms ease;
+}
+.app-shell .content-column>.admin-panel-heading.compact{
+  display:flex;
+  flex-direction:row;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  min-height:82px;
+  padding:17px 18px;
+  border-bottom:1px solid rgba(16,38,75,.075);
+  background:linear-gradient(135deg,#fff 0%,#fdf9fb 100%);
+}
+.app-shell .content-column>.admin-panel-heading.compact>div{
+  display:grid;
+  gap:4px;
+  min-width:0;
+}
+.app-shell .content-column>.admin-panel-heading.compact>div>span{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  color:var(--magenta-700);
+  font-size:.65rem;
+  font-weight:900;
+  letter-spacing:.14em;
+  line-height:1.2;
+}
+.app-shell .content-column>.admin-panel-heading.compact>div>span::before{
+  content:'';
+  display:inline-block;
+  width:14px;
+  height:2px;
+  border-radius:2px;
+  background:var(--magenta-600);
+}
+.app-shell .content-column>.admin-panel-heading.compact h2{
+  margin:0;
+  color:var(--navy-950);
+  font-family:Georgia,"Times New Roman",serif;
+  font-size:1.42rem;
+  font-weight:700;
+  letter-spacing:-.025em;
+  line-height:1.1;
+}
+.app-shell .content-column .admin-icon-button{
+  display:grid;
+  place-items:center;
+  flex:0 0 38px;
+  width:38px;
+  height:38px;
+  padding:0 0 2px;
+  border:1px solid rgba(212,8,95,.16);
+  border-radius:12px;
+  background:linear-gradient(145deg,#fff4f8,#fce7ef);
+  color:var(--magenta-700);
+  box-shadow:0 3px 9px rgba(173,18,82,.08);
+  font-size:1.25rem;
+  font-weight:800;
+  line-height:1;
+  transition:transform 160ms ease,box-shadow 160ms ease,background 160ms ease;
+}
+.app-shell .content-column .admin-icon-button:disabled{
+  cursor:not-allowed;
+  opacity:.42;
+  box-shadow:none;
+}
+.app-shell .content-item-list,
+.app-shell .lecture-admin-list{
+  background:#fff;
+}
+.app-shell .content-item{
+  position:relative;
+  display:grid;
+  gap:6px;
+  min-height:76px;
+  padding:13px 17px 14px;
+  border-top:1px solid rgba(16,38,75,.065);
+  background:#fff;
+  text-align:left;
+  transition:background 150ms ease,box-shadow 150ms ease;
+}
+.app-shell .content-item:first-child{border-top:0}
+.app-shell .content-item:hover{
+  background:#fdf9fb;
+}
+.app-shell .content-item.is-selected{
+  background:linear-gradient(100deg,#fff2f7 0%,#fff9fb 100%);
+  box-shadow:inset 3px 0 0 var(--magenta-600);
+}
+.app-shell .content-item .admin-status{
+  min-height:20px;
+  width:max-content;
+  padding:4px 8px;
+  border-radius:999px;
+  font-size:.59rem;
+  font-weight:900;
+  letter-spacing:.055em;
+  line-height:1.1;
+}
+.app-shell .content-item strong{
+  color:var(--navy-950);
+  font-size:.9rem;
+  font-weight:800;
+  letter-spacing:-.01em;
+  line-height:1.3;
+  overflow-wrap:anywhere;
+}
+.app-shell .content-item small{
+  color:#788396;
+  font-size:.72rem;
+  line-height:1.3;
+  overflow-wrap:anywhere;
+}
+.app-shell .content-column-actions{
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:8px;
+  min-height:56px;
+  padding:9px 14px;
+  border-top:1px solid rgba(16,38,75,.07);
+  background:linear-gradient(180deg,#fff 0%,#fcfbfd 100%);
+}
+.app-shell .content-column-actions .admin-text-button,
+.app-shell .content-column-actions .admin-danger-button{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex:0 0 auto;
+  width:auto;
+  min-width:0;
+  min-height:36px;
+  padding:7px 11px;
+  border:1px solid rgba(16,38,75,.09);
+  border-radius:10px;
+  background:#fff;
+  font-size:.74rem;
+  font-weight:850;
+  line-height:1.1;
+  text-align:center;
+  white-space:nowrap;
+  transition:background 150ms ease,border-color 150ms ease,transform 150ms ease;
+}
+.app-shell .content-column-actions .admin-text-button{
+  color:var(--navy-900);
+}
+.app-shell .content-column-actions .admin-danger-button{
+  border-color:rgba(161,29,59,.10);
+  background:#fff8fa;
+  color:#a11d3b;
+}
+.app-shell .content-column-actions .admin-text-button:hover{
+  border-color:rgba(212,8,95,.24);
+  background:#fff7fa;
+}
+.app-shell .content-column-actions .admin-danger-button:hover{
+  border-color:rgba(161,29,59,.24);
+  background:#fff0f3;
+}
+.app-shell .lecture-admin-row{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:8px;
+  min-height:76px;
+  padding:12px 15px;
+  border-top:1px solid rgba(16,38,75,.065);
+  background:#fff;
+}
+.app-shell .lecture-admin-row:first-child{border-top:0}
+.app-shell .lecture-admin-row>div:first-child{
+  display:grid;
+  gap:5px;
+  min-width:0;
+}
+.app-shell .lecture-admin-row .admin-status{
+  min-height:20px;
+  padding:4px 8px;
+  font-size:.59rem;
+  line-height:1.1;
+}
+.app-shell .lecture-admin-row strong{
+  color:var(--navy-950);
+  font-size:.86rem;
+  font-weight:800;
+  line-height:1.3;
+  overflow-wrap:anywhere;
+}
+.app-shell .lecture-admin-row small{
+  color:#788396;
+  font-size:.7rem;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+.app-shell .lecture-admin-actions{
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:3px;
+  width:auto;
+  min-width:0;
+  flex-wrap:nowrap;
+}
+.app-shell .lecture-admin-actions .admin-text-button,
+.app-shell .lecture-admin-actions .admin-danger-button{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:auto;
+  min-width:0;
+  min-height:34px;
+  padding:6px 7px;
+  border-radius:8px;
+  font-size:.7rem;
+  white-space:nowrap;
+}
+@media(hover:hover) and (pointer:fine){
+  .app-shell .content-column:hover{
+    border-color:rgba(16,38,75,.15);
+    box-shadow:0 14px 36px rgba(10,29,61,.075),0 3px 8px rgba(10,29,61,.03);
+  }
+  .app-shell .content-column .admin-icon-button:hover{
+    transform:translateY(-1px);
+    box-shadow:0 6px 14px rgba(173,18,82,.13);
+  }
+}
+@media(max-width:720px){
+  /* Override the global stacked admin heading rule for these card headers. */
+  .app-shell .content-column>.admin-panel-heading.compact{
+    flex-direction:row;
+    align-items:center;
+    justify-content:space-between;
+    min-height:76px;
+    padding:14px 15px;
+  }
+  .app-shell .content-column>.admin-panel-heading.compact h2{
+    font-size:1.32rem;
+  }
+  .app-shell .content-column .admin-icon-button{
+    flex-basis:36px;
+    width:36px;
+    height:36px;
+    border-radius:11px;
+  }
+  .app-shell .content-item{
+    min-height:76px;
+    padding:12px 14px 13px;
+  }
+  .app-shell .content-item strong{font-size:.88rem}
+  .app-shell .content-column-actions{
+    min-height:52px;
+    padding:8px 12px;
+    gap:7px;
+  }
+  .app-shell .content-column-actions .admin-text-button,
+  .app-shell .content-column-actions .admin-danger-button{
+    flex:0 0 auto;
+    min-height:36px;
+    padding:7px 10px;
+    font-size:.72rem;
+  }
+  .app-shell .lecture-admin-row{
+    grid-template-columns:minmax(0,1fr) auto;
+    gap:6px;
+    padding:11px 12px;
+  }
+  .app-shell .lecture-admin-actions{width:auto;flex-wrap:nowrap}
+}
+@media(max-width:380px){
+  .app-shell .content-column>.admin-panel-heading.compact{padding-inline:13px}
+  .app-shell .content-column>.admin-panel-heading.compact h2{font-size:1.22rem}
+  .app-shell .content-column-actions{gap:5px;padding-inline:10px}
+  .app-shell .content-column-actions .admin-text-button,
+  .app-shell .content-column-actions .admin-danger-button{padding-inline:8px;font-size:.68rem}
+}
+@media(prefers-reduced-motion:reduce){
+  .app-shell .content-column,
+  .app-shell .content-item,
+  .app-shell .content-column .admin-icon-button,
+  .app-shell .content-column-actions button{transition:none}
+}

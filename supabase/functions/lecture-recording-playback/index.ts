@@ -163,7 +163,10 @@ Deno.serve(async (req: Request) => {
       if (!isTemporaryMp4 && recording.visibility !== "published") {
         return json({ error: "This recording has not been published for students." }, 403);
       }
-      if (lecture.status !== "published" || !["live", "hybrid"].includes(lecture.delivery_mode)
+      const allowedLectureStatus = isTemporaryMp4
+        ? ["scheduled", "live", "published"].includes(lecture.status)
+        : lecture.status === "published";
+      if (!allowedLectureStatus || !["live", "hybrid"].includes(lecture.delivery_mode)
         || moduleRow.status !== "published" || subject.status !== "published" || batch.status === "archived") {
         return json({ error: "This lecture is not available for student playback." }, 403);
       }

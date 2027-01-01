@@ -6,6 +6,7 @@ import {
   Room,
   RoomEvent,
   Track,
+  VideoQuality,
   type RemoteParticipant,
 } from 'livekit-client'
 import '../../styles/recording-template.css'
@@ -94,10 +95,75 @@ export function RecordingTemplatePage() {
     const token = params.get('token')
     if (!serverUrl || !token) return
 
+    // Recording is a full-frame consumer, not a thumbnail. Disable adaptive
+    // element sizing and explicitly request the highest screen-share simulcast
+    // layer so a small hidden/initial layout cannot pin the recorder to a low layer.
     const room = new Room({ adaptiveStream: false, dynacast: false })
     let active = true
     let recordingSignalled = false
     let startSignalScheduled = false
+    const highQualityRequestedTrackSids = new Set<string>()
+    const screenShareDiagnosticsIntervals = new Map<string, number>()
+
+    const logReceivedScreenShareQuality = async (
+      track: RemoteTrack,
+      participantIdentity: string,
+      reason: string,
+    ) => {
+      try {
+        const report = await track.getRTCStatsReport()
+        const inbound = report
+          ? [...report.values()]
+            .filter((stat) => stat.type === 'inbound-rtp')
+            .map((stat) => stat as unknown as Record<string, unknown>)
+            .filter((stat) => stat.kind === 'video' || stat.mediaType === 'video' || 'frameWidth' in stat)
+            .map((stat) => ({
+              width: stat.frameWidth ?? null,
+              height: stat.frameHeight ?? null,
+              framesPerSecond: stat.framesPerSecond ?? null,
+              framesDecoded: stat.framesDecoded ?? null,
+              framesDropped: stat.framesDropped ?? null,
+              packetsLost: stat.packetsLost ?? null,
+              jitter: stat.jitter ?? null,
+              bytesReceived: stat.bytesReceived ?? null,
+            }))
+          : []
+
+        console.info('RECORDING_TEMPLATE_SCREEN_QUALITY', {
+          reason,
+          participantIdentity,
+          trackSid: track.sid ?? null,
+          currentBitrate: track.currentBitrate ?? null,
+          inbound,
+        })
+      } catch (cause) {
+        console.debug('RECORDING_TEMPLATE_SCREEN_STATS_UNAVAILABLE', {
+          reason,
+          participantIdentity,
+          message: cause instanceof Error ? cause.message : 'Receiver stats unavailable',
+        })
+      }
+    }
+
+    const startScreenShareDiagnostics = (track: RemoteTrack, participantIdentity: string) => {
+      const key = track.sid || participantIdentity
+      const existing = screenShareDiagnosticsIntervals.get(key)
+      if (existing !== undefined) window.clearInterval(existing)
+      void logReceivedScreenShareQuality(track, participantIdentity, 'subscribed')
+      const interval = window.setInterval(() => {
+        if (!active) return
+        void logReceivedScreenShareQuality(track, participantIdentity, 'periodic')
+      }, 15_000)
+      screenShareDiagnosticsIntervals.set(key, interval)
+    }
+
+    const stopScreenShareDiagnostics = (track: RemoteTrack) => {
+      const key = track.sid
+      if (!key) return
+      const interval = screenShareDiagnosticsIntervals.get(key)
+      if (interval !== undefined) window.clearInterval(interval)
+      screenShareDiagnosticsIntervals.delete(key)
+    }
 
     const signalRecordingReady = (reason: string) => {
       if (recordingSignalled || startSignalScheduled || !active || room.state !== 'connected') return
@@ -134,6 +200,15 @@ export function RecordingTemplatePage() {
           const shouldSubscribe = teacherTrack
             ? isRecordableSource(publication.source)
             : approvedStudentAudio && publication.source === Track.Source.Microphone
+          if (teacherTrack && publication.source === Track.Source.ScreenShare) {
+            // Ask for the original/highest simulcast layer before subscribing.
+            // The receiver may still fall back when network bandwidth requires it.
+            if (!highQualityRequestedTrackSids.has(publication.trackSid)) {
+              publication.setVideoQuality(VideoQuality.HIGH)
+              publication.setVideoFPS(30)
+              highQualityRequestedTrackSids.add(publication.trackSid)
+            }
+          }
           publication.setSubscribed(shouldSubscribe)
         }
       }
@@ -147,6 +222,16 @@ export function RecordingTemplatePage() {
     room.on(RoomEvent.TrackPublished, reconcileSubscriptions)
     room.on(RoomEvent.ParticipantMetadataChanged, reconcileSubscriptions)
     room.on(RoomEvent.TrackUnpublished, (publication, participant) => {
+      if (isTeacher(participant) && publication.source === Track.Source.ScreenShare) {
+        const intervalKey = [...screenShareDiagnosticsIntervals.keys()].find((key) =>
+          key === publication.trackSid
+        )
+        if (intervalKey) {
+          const interval = screenShareDiagnosticsIntervals.get(intervalKey)
+          if (interval !== undefined) window.clearInterval(interval)
+          screenShareDiagnosticsIntervals.delete(intervalKey)
+        }
+      }
       setTracks((current) => current.filter((item) =>
         !(item.identity === participant.identity && item.source === publication.source),
       ))
@@ -161,6 +246,11 @@ export function RecordingTemplatePage() {
         && publication.source === Track.Source.Microphone
       if (!teacherTrack && !approvedStudentAudio) return
       if (teacherTrack) setPresenterIdentity(participant.identity)
+      if (teacherTrack && publication.source === Track.Source.ScreenShare) {
+        publication.setVideoQuality(VideoQuality.HIGH)
+        publication.setVideoFPS(30)
+        startScreenShareDiagnostics(track, participant.identity)
+      }
       setTracks((current) => [
         ...current.filter((item) => !(item.identity === participant.identity && item.source === publication.source)),
         { identity: participant.identity, source: publication.source, track },
@@ -169,6 +259,9 @@ export function RecordingTemplatePage() {
     })
     room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
       track.detach()
+      if (isTeacher(participant) && publication.source === Track.Source.ScreenShare) {
+        stopScreenShareDiagnostics(track)
+      }
       setTracks((current) => current.filter((item) =>
         !(item.identity === participant.identity && item.source === publication.source),
       ))
@@ -195,6 +288,8 @@ export function RecordingTemplatePage() {
       ])
     })
     room.on(RoomEvent.Disconnected, () => {
+      for (const interval of screenShareDiagnosticsIntervals.values()) window.clearInterval(interval)
+      screenShareDiagnosticsIntervals.clear()
       if (active) console.log('END_RECORDING')
     })
 
@@ -214,6 +309,8 @@ export function RecordingTemplatePage() {
 
     return () => {
       active = false
+      for (const interval of screenShareDiagnosticsIntervals.values()) window.clearInterval(interval)
+      screenShareDiagnosticsIntervals.clear()
       room.removeAllListeners()
       void room.disconnect()
     }

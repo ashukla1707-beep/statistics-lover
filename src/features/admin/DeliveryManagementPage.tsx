@@ -75,7 +75,6 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
   const [moduleId, setModuleId] = useState('')
   const [lectureId, setLectureId] = useState('')
   const [watchForm, setWatchForm] = useState<SourceForm>(emptyWatch)
-  const [savedWatchSource, setSavedWatchSource] = useState<ManagedDeliverySource | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -92,9 +91,8 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     [lectures, lectureId],
   )
 
-  async function loadSources(targetLectureId: string, lecture: ManagedLecture | null = selectedLecture) {
+  async function loadSources(targetLectureId: string) {
     setWatchForm(emptyWatch)
-    setSavedWatchSource(null)
     setVideoAsset(null)
     setVideoFile(null)
     setVideoProgress(null)
@@ -108,7 +106,6 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     const watch = sources.find((source) => source.actionKind === 'watch')
     if (watch) {
       setWatchForm(sourceForm(watch, 'Watch recording'))
-      setSavedWatchSource(watch)
     }
     setVideoAsset(video)
     setClassroomRecordings(recordings)
@@ -118,8 +115,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     setLectures(knownLectures)
     setLectureId(targetLectureId)
     setError(null)
-    const lecture = knownLectures.find((item) => item.id === targetLectureId) ?? null
-    await loadSources(targetLectureId, lecture)
+    await loadSources(targetLectureId)
   }
 
   async function chooseModule(targetModuleId: string, knownModules = modules) {
@@ -248,7 +244,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
         }
       }
 
-      await loadSources(selectedLecture.id, selectedLecture)
+      await loadSources(selectedLecture.id)
       if (temporaryDeleteFailures > 0) {
         setNotice(`Recording access saved. ${deletedTemporaryCount} temporary R2 copy/copies deleted; ${temporaryDeleteFailures} could not be deleted yet. Save the same Drive link again to retry.`)
       } else if (deletedTemporaryCount > 0) {

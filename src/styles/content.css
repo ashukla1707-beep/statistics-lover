@@ -10,11 +10,11 @@
 .content-column>.admin-panel-heading.compact h2{margin:0;color:var(--ink);font-family:Georgia,"Times New Roman",serif;font-size:1.32rem;line-height:1.12;letter-spacing:-.02em}
 .content-column .admin-icon-button{display:grid;flex:0 0 38px;width:38px;height:38px;place-items:center;border:1px solid rgba(212,8,95,.16);border-radius:11px;background:linear-gradient(145deg,#fff4f8,#fce7ef);color:var(--magenta-700);box-shadow:0 3px 9px rgba(173,18,82,.07);font-size:1.2rem;line-height:1;transition:transform 160ms ease,box-shadow 160ms ease,background 160ms ease}
 .content-column .admin-icon-button:disabled{cursor:not-allowed;opacity:.42;box-shadow:none}
-.content-column .content-item-list{display:grid;flex:0 0 auto;width:100%;min-height:0;max-height:216px;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:rgba(16,38,75,.24) transparent;touch-action:pan-y;background:var(--paper)}
-.content-column .content-item{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title status" "meta status";align-content:center;align-items:center;column-gap:14px;row-gap:4px;min-width:0;min-height:72px;padding:10px 18px;border:0;border-top:1px solid var(--line);border-radius:0;background:var(--paper);text-align:left;cursor:pointer;transition:background 150ms ease,box-shadow 150ms ease}
+.content-column .content-item-list{display:grid;flex:0 0 auto;width:100%;min-height:0;max-height:228px;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:rgba(16,38,75,.24) transparent;touch-action:pan-y;background:var(--paper)}
+.content-column .content-item{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title status" "meta status";align-content:center;align-items:center;column-gap:14px;row-gap:4px;min-width:0;min-height:76px;padding:10px 18px;border:0;border-top:1px solid var(--line);border-radius:0;background:var(--paper);text-align:left;cursor:pointer;transition:background 150ms ease,box-shadow 150ms ease}
 .content-column .content-item:first-child{border-top:0}
-.content-column .content-item strong{grid-area:title;display:block;min-width:0;color:var(--ink);font-size:.9rem;font-weight:800;line-height:1.28;letter-spacing:-.01em;overflow-wrap:anywhere}
-.content-column .content-item small{grid-area:meta;display:block;min-width:0;color:var(--muted);font-size:.72rem;line-height:1.25;overflow-wrap:anywhere}
+.content-column .content-item strong{grid-area:title;display:-webkit-box;min-width:0;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;color:var(--ink);font-size:.9rem;font-weight:800;line-height:1.28;letter-spacing:-.01em;overflow-wrap:anywhere}
+.content-column .content-item small{grid-area:meta;display:block;min-width:0;overflow:hidden;color:var(--muted);font-size:.72rem;line-height:1.25;white-space:nowrap;text-overflow:ellipsis}
 .content-column .content-item .admin-status{grid-area:status;justify-self:end;width:max-content;min-height:22px;padding:5px 9px;border-radius:999px;font-size:.6rem;font-weight:900;letter-spacing:.04em;line-height:1}
 .content-column .content-item.is-selected{background:linear-gradient(90deg,var(--pink-50) 0%,var(--paper) 100%);box-shadow:inset 3px 0 0 var(--magenta-600)}
 .content-column-actions{display:flex;flex:0 0 auto;align-items:center;justify-content:flex-start;gap:8px;min-height:52px;padding:8px 14px;border-top:1px solid var(--line);background:var(--paper)}
@@ -38,8 +38,8 @@
  .content-column>.admin-panel-heading.compact{min-height:62px;padding:12px 14px}
  .content-column>.admin-panel-heading.compact h2{font-size:1.2rem}
  .content-column .admin-icon-button{flex-basis:35px;width:35px;height:35px}
- .content-column .content-item-list{max-height:216px}
- .content-column .content-item{min-height:72px;padding:9px 13px;column-gap:10px}
+ .content-column .content-item-list{max-height:228px}
+ .content-column .content-item{min-height:76px;padding:9px 13px;column-gap:10px}
  .content-column .content-item strong{font-size:.85rem}
  .content-column .content-item small{font-size:.69rem}
  .content-column .content-item .admin-status{min-height:21px;padding:5px 8px;font-size:.57rem}

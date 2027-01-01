@@ -30,7 +30,6 @@ type SourceForm = {
   availableUntil: string
 }
 
-const emptyJoin: SourceForm = { provider: 'google_meet', url: '', label: 'Join live class', availableFrom: '', availableUntil: '' }
 const emptyWatch: SourceForm = { provider: 'google_drive', url: '', label: 'Watch recording', availableFrom: '', availableUntil: '' }
 
 function humanize(value: string) {
@@ -60,14 +59,6 @@ function sourceForm(source: ManagedDeliverySource, fallbackLabel: string): Sourc
   }
 }
 
-function defaultLiveWindow(lecture: ManagedLecture | null): Pick<SourceForm, 'availableFrom' | 'availableUntil'> {
-  if (!lecture?.scheduledAt) return { availableFrom: '', availableUntil: '' }
-  const scheduled = new Date(lecture.scheduledAt)
-  const start = new Date(scheduled.getTime() - 15 * 60_000)
-  const duration = lecture.durationMinutes ?? 60
-  const end = new Date(scheduled.getTime() + (duration + 30) * 60_000)
-  return { availableFrom: toLocalDateTime(start.toISOString()), availableUntil: toLocalDateTime(end.toISOString()) }
-}
 
 export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: boolean }) {
   const { identity } = useAuth()
@@ -83,7 +74,6 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
   const [subjectId, setSubjectId] = useState('')
   const [moduleId, setModuleId] = useState('')
   const [lectureId, setLectureId] = useState('')
-  const [joinForm, setJoinForm] = useState<SourceForm>(emptyJoin)
   const [watchForm, setWatchForm] = useState<SourceForm>(emptyWatch)
   const [savedWatchSource, setSavedWatchSource] = useState<ManagedDeliverySource | null>(null)
   const [loading, setLoading] = useState(true)
@@ -103,8 +93,6 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
   )
 
   async function loadSources(targetLectureId: string, lecture: ManagedLecture | null = selectedLecture) {
-    const liveWindow = defaultLiveWindow(lecture)
-    setJoinForm({ ...emptyJoin, ...liveWindow })
     setWatchForm(emptyWatch)
     setSavedWatchSource(null)
     setVideoAsset(null)
@@ -117,9 +105,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
       getManagedLectureVideoAsset(targetLectureId),
       listManagedLiveClassroomRecordings(targetLectureId),
     ])
-    const join = sources.find((source) => source.actionKind === 'join')
     const watch = sources.find((source) => source.actionKind === 'watch')
-    if (join) setJoinForm(sourceForm(join, 'Join live class'))
     if (watch) {
       setWatchForm(sourceForm(watch, 'Watch recording'))
       setSavedWatchSource(watch)
@@ -140,7 +126,6 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     setModules(knownModules)
     setModuleId(targetModuleId)
     setLectureId('')
-    setJoinForm(emptyJoin)
     setWatchForm(emptyWatch)
     const rows = await listManagedLectures(targetModuleId)
     setLectures(rows)
@@ -239,8 +224,38 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
         availableFrom,
         availableUntil,
       })
+
+      let deletedTemporaryCount = 0
+      let temporaryDeleteFailures = 0
+      if (actionKind === 'watch' && form.provider === 'google_drive') {
+        try {
+          const completedRecordings = await listManagedLiveClassroomRecordings(selectedLecture.id)
+          const temporaryCopies = completedRecordings.filter((recording) =>
+            recording.status === 'ready'
+            && Boolean(recording.filePath)
+            && !recording.temporaryDeletedAt
+          )
+          for (const recording of temporaryCopies) {
+            try {
+              await deleteTemporaryLiveClassroomRecording(recording.id)
+              deletedTemporaryCount += 1
+            } catch {
+              temporaryDeleteFailures += 1
+            }
+          }
+        } catch {
+          temporaryDeleteFailures += 1
+        }
+      }
+
       await loadSources(selectedLecture.id, selectedLecture)
-      setNotice(actionKind === 'join' ? 'Live-class access saved.' : 'Recording access saved.')
+      if (temporaryDeleteFailures > 0) {
+        setNotice(`Recording access saved. ${deletedTemporaryCount} temporary R2 copy/copies deleted; ${temporaryDeleteFailures} could not be deleted yet. Save the same Drive link again to retry.`)
+      } else if (deletedTemporaryCount > 0) {
+        setNotice(`Recording access saved. ${deletedTemporaryCount} temporary R2 copy/copies deleted automatically. Students will now watch from Google Drive.`)
+      } else {
+        setNotice(actionKind === 'join' ? 'Live-class access saved.' : 'Recording access saved.')
+      }
     } catch (cause) {
       setError(errorMessage(cause))
     } finally {
@@ -288,24 +303,6 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     }
   }
 
-  async function removeTemporaryRecording(recording: ManagedLiveClassroomRecording) {
-    if (recording.temporaryDeletedAt || recordingBusyId) return
-    const confirmed = window.confirm('Have you uploaded this MP4 to Google Drive and saved the Drive link in Watch recording? This permanently deletes the temporary R2 copy.')
-    if (!confirmed) return
-    setRecordingBusyId(recording.id)
-    setError(null)
-    setNotice(null)
-    try {
-      await deleteTemporaryLiveClassroomRecording(recording.id)
-      await refreshClassroomRecordings()
-      setNotice('Temporary MP4 deleted from R2. The saved Google Drive delivery link is unchanged.')
-    } catch (cause) {
-      setError(errorMessage(cause))
-    } finally {
-      setRecordingBusyId(null)
-    }
-  }
-
   async function uploadPrivateVideo() {
     if (!selectedLecture || !videoFile) return
     setVideoBusy(true)
@@ -343,13 +340,10 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     }
   }
 
-  const canJoin = selectedLecture?.deliveryMode === 'live' || selectedLecture?.deliveryMode === 'hybrid'
-  const hasInternalLiveClassroom = canJoin && Boolean(selectedLecture?.scheduledAt && selectedLecture.durationMinutes && selectedLecture.durationMinutes >= 10)
+  const hasInternalLiveClassroom = (selectedLecture?.deliveryMode === 'live' || selectedLecture?.deliveryMode === 'hybrid')
+    && Boolean(selectedLecture?.scheduledAt && selectedLecture.durationMinutes && selectedLecture.durationMinutes >= 10)
   const canWatch = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid' || (selectedLecture?.deliveryMode === 'live' && hasInternalLiveClassroom)
   const canUploadPrivateVideo = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid'
-  const hasSavedGoogleDriveRecordingLink = savedWatchSource?.provider === 'google_drive'
-    && watchForm.provider === 'google_drive'
-    && watchForm.url.trim() === savedWatchSource.providerReference
 
   const availabilityFields = (form: SourceForm, setForm: (value: SourceForm) => void) => (
     <div className="delivery-window-grid">
@@ -409,28 +403,6 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
             </section>
 
             <div className="delivery-source-grid">
-              <section className={`admin-panel delivery-source-card ${canJoin ? '' : 'is-disabled'}`}>
-                <div className="admin-panel-heading compact"><div><span>Live adapter</span><h2>Join live class</h2></div></div>
-                {!canJoin && <p className="admin-empty">Change this lecture to Live or Hybrid before attaching a live-class source.</p>}
-                {hasInternalLiveClassroom && (
-                  <div className="delivery-security-note">
-                    <strong>Statistics Lover Live Classroom is enabled.</strong>
-                    <p>This lecture has a scheduled start time and duration, so students join the built-in LiveKit classroom. No Google Meet or external join link is required.</p>
-                    {canDelete && joinForm.url && <button className="admin-danger-button" type="button" disabled={saving} onClick={() => void removeSource('join')}>Remove old external join link</button>}
-                  </div>
-                )}
-                {canJoin && !hasInternalLiveClassroom && (
-                  <div className="admin-form delivery-source-form">
-                    <label className="form-field"><span>Provider</span><select value={joinForm.provider} onChange={(event) => setJoinForm((current) => ({ ...current, provider: event.target.value as DeliveryProvider }))}><option value="google_meet">Google Meet</option><option value="external">External provider</option></select></label>
-                    <label className="form-field"><span>Protected HTTPS link</span><input type="url" inputMode="url" placeholder="https://meet.google.com/..." value={joinForm.url} onChange={(event) => setJoinForm((current) => ({ ...current, url: event.target.value }))} /></label>
-                    <label className="form-field"><span>Student button label</span><input maxLength={120} value={joinForm.label} onChange={(event) => setJoinForm((current) => ({ ...current, label: event.target.value }))} /></label>
-                    {availabilityFields(joinForm, setJoinForm)}
-                    <p className="delivery-window-note">For scheduled classes the default window opens 15 minutes before class and closes 30 minutes after the planned duration. You can change it.</p>
-                    <div className="admin-form-actions"><button className="button button-small" type="button" disabled={saving || !joinForm.url.trim()} onClick={() => void saveSource('join', joinForm)}>{saving ? 'Saving…' : 'Save live access'}</button>{canDelete && joinForm.url && <button className="admin-danger-button" type="button" disabled={saving} onClick={() => void removeSource('join')}>Remove</button>}</div>
-                  </div>
-                )}
-              </section>
-
               <section className={`admin-panel delivery-source-card ${canWatch ? '' : 'is-disabled'}`}>
                 <div className="admin-panel-heading compact"><div><span>Recording adapter</span><h2>Watch recording</h2></div></div>
                 {!canWatch && <p className="admin-empty">Change this lecture to Recorded or Hybrid before attaching a recording source.</p>}
@@ -452,7 +424,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
                 <div><span>Temporary class recordings</span><h2>Download MP4</h2></div>
                 <button className="button button-small button-secondary" type="button" onClick={() => void refreshClassroomRecordings()}>Refresh</button>
               </div>
-              <p className="delivery-window-note">LiveKit saves each completed class as one private MP4 in temporary Cloudflare R2 storage. Download the file to your computer, upload it to Google Drive, paste the Drive link in the Watch recording section above, then save recording access. After confirming the Drive link works, delete the temporary R2 copy here. The saved student link uses the lecture's existing enrollment and release rules.</p>
+              <p className="delivery-window-note">LiveKit saves each completed class as a private MP4 in temporary Cloudflare R2 storage. Download the file, upload it to Google Drive, paste the Drive link in Watch recording above, and save recording access. Students can watch from R2 until you save the Drive link. Saving the Drive link switches student playback to Google Drive and automatically deletes all completed temporary R2 copies for this lecture. Enrollment and release rules remain enforced.</p>
               {classroomRecordings.length === 0 ? (
                 <p className="admin-empty">No classroom recordings have been created for this lecture yet.</p>
               ) : (
@@ -470,9 +442,6 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
                           <>
                             <button className="button button-small button-secondary" type="button" disabled={recordingBusyId === recording.id} onClick={() => void downloadTemporaryRecording(recording)}>
                               {recordingBusyId === recording.id ? 'Preparing…' : 'Download MP4'}
-                            </button>
-                            <button className="admin-danger-button" type="button" disabled={recordingBusyId === recording.id || !hasSavedGoogleDriveRecordingLink} onClick={() => void removeTemporaryRecording(recording)}>
-                              Delete temporary copy
                             </button>
                           </>
                         )}

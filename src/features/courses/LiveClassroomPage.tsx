@@ -312,6 +312,7 @@ export function LiveClassroomPage() {
   const videoDiagnosticsTimerRef = useRef<number | null>(null)
   const handRaiseNotificationTimersRef = useRef<Map<string, number>>(new Map())
   const pendingHandRaiseIdentitiesRef = useRef<Set<string>>(new Set())
+  const handRaiseNotificationSequenceRef = useRef(0)
   const mediaPermissionOverridesRef = useRef<MediaPermissionOverrides>({})
   const screenShareSubscriptionRetriesRef = useRef<Set<string>>(new Set())
 
@@ -319,7 +320,8 @@ export function LiveClassroomPage() {
     const identity = student.identity
     if (pendingHandRaiseIdentitiesRef.current.has(identity)) return
     pendingHandRaiseIdentitiesRef.current.add(identity)
-    const id = identity + '-' + Date.now().toString()
+    const sequence = ++handRaiseNotificationSequenceRef.current
+    const id = identity + '-' + sequence.toString()
     const name = student.name || 'A student'
     setHandRaiseNotifications((current) => [{ id, identity, name }, ...current].slice(0, 3))
     const timer = window.setTimeout(() => {

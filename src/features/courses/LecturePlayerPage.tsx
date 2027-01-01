@@ -204,9 +204,12 @@ export function LecturePlayerPage() {
         const driveAction = actions.find(
           (item) => item.lectureId === lectureId && item.actionKind === 'watch' && item.provider === 'google_drive',
         ) ?? null
-        const action: LectureDeliveryAction | null = privateVideoUrl
+        const externalWatchAction = actions.find(
+          (item) => item.lectureId === lectureId && item.actionKind === 'watch' && item.provider !== 'google_drive',
+        ) ?? null
+        const action: LectureDeliveryAction | null = driveAction ?? externalWatchAction ?? (privateVideoUrl
           ? { lectureId, actionKind: 'watch', provider: 'supabase_storage', actionUrl: privateVideoUrl, label: 'Watch private video' }
-          : driveAction
+          : null)
 
         if (!lecture || !action) {
           if (active) {

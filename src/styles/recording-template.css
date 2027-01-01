@@ -29,9 +29,10 @@ body { min-width: 0; }
 .recording-template-teacher-solo { object-fit: contain; }
 .recording-template-teacher-inset {
   position: absolute;
-  right: 2.4%;
-  bottom: 4%;
-  width: min(23%, 420px);
+  z-index: 2;
+  left: 2.4%;
+  top: 4%;
+  width: min(22%, 400px);
   max-height: 30%;
   aspect-ratio: 16 / 9;
   object-fit: cover;

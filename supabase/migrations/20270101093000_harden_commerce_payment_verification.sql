@@ -90,9 +90,15 @@ begin
     raise exception 'A payment reference is required for paid orders';
   end if;
 
-  if target_provider = 'razorpay'::public.commerce_payment_provider
-     and payload_value ->> 'captured' is distinct from 'true' then
-    raise exception 'Razorpay payment must be captured before enrollment';
+  if target_provider = 'razorpay'::public.commerce_payment_provider then
+    if payload_value ->> 'captured' is distinct from 'true' then
+      raise exception 'Razorpay payment must be captured before enrollment';
+    end if;
+    if order_row.provider_order_reference is null
+       or payload_value ->> 'razorpay_order_id' is distinct from order_row.provider_order_reference
+       or payment_reference_value is null then
+      raise exception 'Captured payment does not match the bound Razorpay order';
+    end if;
   end if;
 
   if target_provider = 'manual'::public.commerce_payment_provider then
@@ -130,6 +136,10 @@ begin
   if order_row.status not in (
     'pending'::public.commerce_order_status,
     'failed'::public.commerce_order_status
+  ) and not (
+    target_provider = 'razorpay'::public.commerce_payment_provider
+    and order_row.status = 'cancelled'::public.commerce_order_status
+    and order_row.expires_at <= now()
   ) then
     raise exception 'Order cannot be paid in its current state';
   end if;

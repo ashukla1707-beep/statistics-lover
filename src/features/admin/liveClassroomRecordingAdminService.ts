@@ -1,6 +1,13 @@
 import { requireSupabase } from '../../services/supabase/client'
 
 export type ManagedLiveClassroomRecordingStatus = 'starting' | 'recording' | 'processing' | 'ready' | 'failed'
+
+export interface LiveClassroomR2StorageStats {
+  bucketLabel: string
+  objectCount: number
+  totalBytes: number
+  checkedAt: string
+}
 export type ManagedLiveClassroomRecordingVisibility = 'draft' | 'published'
 
 export interface ManagedLiveClassroomRecording {
@@ -154,4 +161,46 @@ export async function deleteTemporaryLiveClassroomRecording(recordingId: string)
 
 export async function forceDeleteTemporaryLiveClassroomRecording(recordingId: string): Promise<void> {
   await invokeRecordingAction(recordingId, 'forceDeleteTemporary')
+}
+
+
+export async function getLiveClassroomR2StorageStats(): Promise<LiveClassroomR2StorageStats> {
+  const client = requireSupabase()
+  const { data: refreshed, error: refreshError } = await client.auth.refreshSession()
+  const accessToken = refreshed.session?.access_token
+  if (refreshError || !accessToken) {
+    throw new Error('Your login session has expired. Sign in again before viewing R2 storage.')
+  }
+
+  const { data, error } = await client.functions.invoke('livekit-recording', {
+    body: { action: 'storageStats' },
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (error) {
+    const context = error.context
+    let message = error.message
+    if (context instanceof Response) {
+      try {
+        const payload = await context.clone().json() as { error?: string; message?: string }
+        message = payload.error || payload.message || message
+      } catch {
+        // Keep the SDK error when the response is not JSON.
+      }
+    }
+    throw new Error(message)
+  }
+  if (data?.error) throw new Error(String(data.error))
+  if (
+    typeof data?.objectCount !== 'number'
+    || typeof data?.totalBytes !== 'number'
+    || typeof data?.checkedAt !== 'string'
+  ) {
+    throw new Error('The R2 bucket storage response was incomplete.')
+  }
+  return {
+    bucketLabel: typeof data.bucketLabel === 'string' ? data.bucketLabel : 'R2 bucket',
+    objectCount: data.objectCount,
+    totalBytes: data.totalBytes,
+    checkedAt: data.checkedAt,
+  }
 }

@@ -472,7 +472,7 @@ export function ContentManagementPage() {
           </label>
         </div>
 
-        <div className="content-hierarchy-grid">
+        <div className="content-hierarchy-grid" role="region" aria-label="Academic levels: Subjects, Modules and Lectures. Scroll horizontally to view each level." tabIndex={0}>
           <section className="admin-panel content-column">
             <div className="admin-panel-heading compact">
               <div><span>Level 1</span><h2>Subjects</h2></div>

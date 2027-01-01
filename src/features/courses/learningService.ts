@@ -55,6 +55,14 @@ export interface LectureDeliveryAction {
   label: string
 }
 
+export interface StudentLiveClassroomAccess {
+  lectureId: string
+  hasLiveClassroom: boolean
+  classEnded: boolean
+  recordingId: string | null
+  recordingStatus: string | null
+}
+
 type SubjectRow = {
   id: string
   title: string
@@ -210,6 +218,28 @@ export async function loadBatchLiveClassroomRecordingIds(batchId: string): Promi
   return ((data ?? []) as Array<{ lecture_id: string; recording_id: string }>).map((row) => ({
     lectureId: row.lecture_id,
     recordingId: row.recording_id,
+  }))
+}
+
+type LiveClassroomAccessRow = {
+  lecture_id: string
+  has_live_classroom: boolean
+  class_ended: boolean
+  recording_id: string | null
+  recording_status: string | null
+}
+
+export async function loadBatchLiveClassroomAccess(batchId: string): Promise<StudentLiveClassroomAccess[]> {
+  const { data, error } = await requireSupabase().rpc('get_batch_live_classroom_access', {
+    target_batch: batchId,
+  })
+  if (error) throw error
+  return ((data ?? []) as LiveClassroomAccessRow[]).map((row) => ({
+    lectureId: row.lecture_id,
+    hasLiveClassroom: row.has_live_classroom,
+    classEnded: row.class_ended,
+    recordingId: row.recording_id,
+    recordingStatus: row.recording_status,
   }))
 }
 

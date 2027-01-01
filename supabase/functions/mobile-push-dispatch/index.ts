@@ -31,11 +31,35 @@ function isAuthorized(req: Request) {
 
 function readServiceAccount(): ServiceAccount {
   if (!SERVICE_ACCOUNT_JSON) throw new Error("FCM_SERVICE_ACCOUNT_JSON is not configured.");
-  const account = JSON.parse(SERVICE_ACCOUNT_JSON) as ServiceAccount;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(SERVICE_ACCOUNT_JSON);
+  } catch {
+    // Repair only literal line breaks inside private_key. This supports a PEM
+    // value pasted through a secrets editor without weakening other JSON checks.
+    const normalized = SERVICE_ACCOUNT_JSON.replace(
+      /("private_key"\s*:\s*")([\s\S]*?)("(?=\s*[,}]))/m,
+      (_match, prefix: string, key: string, suffix: string) =>
+        prefix + key.replace(/\r\n|\r|\n/g, "\\n") + suffix,
+    );
+    try {
+      parsed = JSON.parse(normalized);
+    } catch {
+      throw new Error("FCM_SERVICE_ACCOUNT_JSON is invalid JSON. Ensure the private_key PEM is stored as a JSON string.");
+    }
+  }
+
+  const account = parsed as ServiceAccount;
   if (!account.project_id || !account.client_email || !account.private_key) {
     throw new Error("FCM service-account JSON is missing project_id, client_email or private_key.");
   }
-  return account;
+
+  // Also accept a double-escaped PEM value copied through a secrets editor.
+  return {
+    ...account,
+    private_key: account.private_key.replace(/\\n/g, "\n").replace(/\r\n/g, "\n"),
+  };
 }
 
 async function getFcmAccessToken(account: ServiceAccount): Promise<string> {

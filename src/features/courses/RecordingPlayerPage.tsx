@@ -305,12 +305,6 @@ export function RecordingPlayerPage() {
     revealControls()
   }
 
-  const changeVolume = (value: string) => {
-    const next = Number(value)
-    if (videoRef.current) videoRef.current.volume = next
-    revealControls()
-  }
-
   const requestNativeFullscreen = useCallback(() => {
     const video = videoRef.current as FullscreenVideo | null
     if (!video) return
@@ -379,7 +373,11 @@ export function RecordingPlayerPage() {
           break
         case 'f':
           event.preventDefault()
-          requestNativeFullscreen()
+          if (document.fullscreenElement) {
+            void document.exitFullscreen().catch(() => undefined)
+          } else {
+            requestNativeFullscreen()
+          }
           break
         default:
           handled = false

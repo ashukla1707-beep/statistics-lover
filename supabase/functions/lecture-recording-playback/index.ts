@@ -181,6 +181,125 @@ async function fetchFirstPlayableDriveResponse(
   }
 }
 
+function driveFilenameFromDisposition(value: string | null): string | null {
+  if (!value) return null
+  const encoded = value.match(/filename\*\s*=\s*UTF-8''([^;]+)/i)?.[1]?.trim()
+  if (encoded) {
+    try { return decodeURIComponent(encoded.replace(/^"|"$/g, '')) } catch { /* Fall through to filename=. */ }
+  }
+  const plain = value.match(/filename\s*=\s*(?:"([^"]+)"|([^;]+))/i)
+  return (plain?.[1] ?? plain?.[2] ?? '').trim() || null
+}
+
+function safeDriveFilename(value: string | null, mimeType: string): string {
+  const cleaned = (value ?? 'statistics-lover-resource')
+    .replace(/[\\/:*?"<>|\r\n\u0000-\u001f]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160) || 'statistics-lover-resource'
+  if (/\.[a-z0-9]{1,8}$/i.test(cleaned)) return cleaned
+  const extensions: Record<string, string> = {
+    'application/pdf': '.pdf',
+    'image/jpeg': '.jpg',
+    'image/png': '.png',
+    'image/gif': '.gif',
+    'image/webp': '.webp',
+    'image/bmp': '.bmp',
+    'audio/mpeg': '.mp3',
+    'audio/ogg': '.ogg',
+    'audio/wav': '.wav',
+    'video/mp4': '.mp4',
+    'text/plain': '.txt',
+  }
+  return cleaned + (extensions[mimeType] ?? '')
+}
+
+function sniffDriveMimeType(prefix: Uint8Array): string | null {
+  const ascii = (start: number, length: number) =>
+    Array.from(prefix.slice(start, start + length)).map((byte) => String.fromCharCode(byte)).join('')
+  const starts = (signature: number[]) => signature.every((byte, index) => prefix[index] === byte)
+
+  // PDF header may follow a short byte-order mark or whitespace prefix.
+  const firstText = ascii(0, Math.min(prefix.length, 1024))
+  if (firstText.includes('%PDF-')) return 'application/pdf'
+  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png'
+  if (starts([0xff, 0xd8, 0xff])) return 'image/jpeg'
+  if (['GIF87a', 'GIF89a'].includes(ascii(0, 6))) return 'image/gif'
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') return 'image/webp'
+  if (ascii(0, 4) === 'fLaC') return 'audio/flac'
+  if (ascii(0, 4) === 'OggS') return 'audio/ogg'
+  if (ascii(0, 3) === 'ID3' || starts([0xff, 0xfb]) || starts([0xff, 0xf3])) return 'audio/mpeg'
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WAVE') return 'audio/wav'
+  if (ascii(4, 4) === 'ftyp') return 'video/mp4'
+  return null
+}
+
+async function peekDriveBody(response: Response): Promise<{
+  body: ReadableStream<Uint8Array> | null
+  prefix: Uint8Array
+}> {
+  if (!response.body) return { body: null, prefix: new Uint8Array() }
+  const reader = response.body.getReader()
+  const buffered: Uint8Array[] = []
+  let total = 0
+  let done = false
+
+  while (total < 1024 && !done) {
+    const result = await reader.read()
+    done = result.done
+    if (result.value?.byteLength) {
+      buffered.push(result.value)
+      total += result.value.byteLength
+    }
+  }
+
+  const prefixLength = Math.min(total, 1024)
+  const prefix = new Uint8Array(prefixLength)
+  let offset = 0
+  for (const chunk of buffered) {
+    const take = Math.min(chunk.byteLength, prefixLength - offset)
+    if (take <= 0) break
+    prefix.set(chunk.subarray(0, take), offset)
+    offset += take
+  }
+
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of buffered) controller.enqueue(chunk)
+      if (done) controller.close()
+    },
+    async pull(controller) {
+      if (done) return
+      try {
+        const result = await reader.read()
+        if (result.done) {
+          done = true
+          controller.close()
+        } else if (result.value) {
+          controller.enqueue(result.value)
+        }
+      } catch (error) {
+        done = true
+        controller.error(error)
+      }
+    },
+    async cancel(reason) {
+      done = true
+      await reader.cancel(reason)
+    },
+  })
+
+  return { body, prefix }
+}
+
+function isSafeInlineDriveMime(mimeType: string): boolean {
+  return mimeType === 'application/pdf'
+    || mimeType === 'text/plain'
+    || mimeType.startsWith('image/')
+    || mimeType.startsWith('audio/')
+    || mimeType.startsWith('video/')
+}
+
 async function streamDriveResource(
   req: Request,
   admin: ReturnType<typeof createClient>,
@@ -225,7 +344,7 @@ async function streamDriveResource(
     }, upstream.status === 401 ? 401 : upstream.status === 403 ? 403 : 502, origin);
   }
 
-  const upstreamContentType = (upstream.headers.get("content-type") ?? "").toLowerCase();
+  const upstreamContentType = (upstream.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (upstreamContentType.includes("text/html")) {
     await upstream.body?.cancel();
     return json({
@@ -233,22 +352,37 @@ async function streamDriveResource(
     }, 502, origin);
   }
 
+  // Drive's public download endpoint often labels valid PDFs and other shared
+  // documents as application/octet-stream. Android Chrome treats that as a
+  // download even when Content-Disposition is inline. Peek only the first
+  // 1 KiB of the already-authorized stream to identify common previewable
+  // formats, then stream the buffered bytes and remaining body unchanged.
+  const preview = req.method === "HEAD"
+    ? { body: null, prefix: new Uint8Array() }
+    : await peekDriveBody(upstream);
+  const upstreamName = driveFilenameFromDisposition(upstream.headers.get("content-disposition"));
+  const suppliedMime = resource.mimeType?.trim().toLowerCase() ?? "";
+  const sniffedMime = sniffDriveMimeType(preview.prefix);
+  const detectedMime = sniffedMime
+    ?? (upstreamContentType && upstreamContentType !== "application/octet-stream" ? upstreamContentType : null)
+    ?? (suppliedMime && suppliedMime !== "application/octet-stream" ? suppliedMime : null)
+    ?? "application/octet-stream";
+  const contentType = detectedMime;
+  const safeName = safeDriveFilename(resource.fileName || upstreamName, contentType);
+
   const responseHeaders = new Headers(driveCorsHeaders(origin));
-  const contentType = resource.mimeType ?? (
-    upstreamContentType && !upstreamContentType.startsWith("text/")
-      ? upstreamContentType
-      : "application/octet-stream"
-  );
   responseHeaders.set("content-type", contentType);
-  const safeName = resource.fileName || "statistics-lover-resource";
-  responseHeaders.set("content-disposition", 'inline; filename="' + safeName + '"');
+  responseHeaders.set(
+    "content-disposition",
+    (isSafeInlineDriveMime(contentType) ? "inline" : "attachment") + '; filename="' + safeName + '"',
+  );
   responseHeaders.set("accept-ranges", upstream.headers.get("accept-ranges") ?? "bytes");
   for (const name of ["content-length", "content-range", "etag", "last-modified"]) {
     const value = upstream.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }
 
-  return new Response(req.method === "HEAD" ? null : upstream.body, {
+  return new Response(req.method === "HEAD" ? null : preview.body, {
     status: upstream.status,
     headers: responseHeaders,
   });

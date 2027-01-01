@@ -35,15 +35,26 @@ function getFullscreenElement() {
   return document.fullscreenElement ?? fullscreenDocument.webkitFullscreenElement ?? null
 }
 
+function getLectureEmbedUrl(action: LectureDeliveryAction) {
+  if (action.provider !== 'google_drive') return action.actionUrl
+  try {
+    const url = new URL(action.actionUrl)
+    if (url.hostname.toLowerCase() !== 'drive.google.com') return action.actionUrl
+    const pathMatch = url.pathname.match(/^\/file\/d\/([^/?#]+)/)
+    const fileId = pathMatch?.[1]
+      ?? ((url.pathname === '/open' || url.pathname === '/uc') ? url.searchParams.get('id') : null)
+    if (!fileId) return action.actionUrl
+    const preview = new URL(`https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`)
+    preview.searchParams.set('autoplay', '1')
+    return preview.toString()
+  } catch {
+    return action.actionUrl
+  }
+}
+
 function canUseFullscreen(stage: FullscreenStage | null) {
   if (!stage) return false
   return typeof stage.requestFullscreen === 'function' || typeof stage.webkitRequestFullscreen === 'function'
-}
-
-type NavigatorWithUserAgentData = Navigator & {
-  userAgentData?: {
-    mobile?: boolean
-  }
 }
 
 function isStatisticsLoverAndroidApp() {
@@ -58,21 +69,6 @@ type StatisticsLoverNativeBridge = {
 
 function getStatisticsLoverNativeBridge() {
   return (window as Window & { StatisticsLoverNative?: StatisticsLoverNativeBridge }).StatisticsLoverNative
-}
-
-function isMobileBrowserMode() {
-  if (typeof navigator === 'undefined') return false
-
-  // The Android APK intentionally renders the responsive web UI inside a WebView,
-  // but its recording route provides a desktop-style UA to Google Drive.
-  // Android WebView may still report userAgentData.mobile=true, so app mode must
-  // take precedence over browser mobile detection.
-  if (isStatisticsLoverAndroidApp()) return false
-
-  const mobileFlag = (navigator as NavigatorWithUserAgentData).userAgentData?.mobile
-  if (typeof mobileFlag === 'boolean') return mobileFlag
-
-  return /Android|Mobi|iPhone|iPad|iPod/i.test(navigator.userAgent)
 }
 
 const DRIVE_DESKTOP_WIDTH = 1024
@@ -153,7 +149,6 @@ export function LecturePlayerPage() {
   const stageRef = useRef<HTMLDivElement>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [canFullscreen, setCanFullscreen] = useState(false)
-  const requiresDesktopSite = isMobileBrowserMode()
   const showCustomFullscreen = isStatisticsLoverAndroidApp()
     || (canFullscreen && shouldShowPhoneFullscreen())
   const [state, setState] = useState<PlayerContext>({
@@ -366,28 +361,6 @@ export function LecturePlayerPage() {
     )
   }
 
-  if (requiresDesktopSite) {
-    return (
-      <main className="lecture-player-page">
-        <div className="lecture-player-shell lecture-player-shell-error">
-          <Link className="lecture-player-back" to={backPath}>← Back to course</Link>
-
-          <section className="lecture-player-desktop-gate" aria-labelledby="desktop-playback-title">
-            <span className="lecture-player-kicker">Desktop playback required</span>
-            <h1 id="desktop-playback-title">{state.lecture.title}</h1>
-            <p>
-              Open your browser menu and enable <strong>Desktop site</strong>
-              {' '}or <strong>Request Desktop Website</strong>. The page will reload with the desktop Google Drive player.
-            </p>
-            <button type="button" onClick={() => window.location.reload()}>
-              Reload after enabling Desktop site
-            </button>
-          </section>
-        </div>
-      </main>
-    )
-  }
-
   return (
     <main className="lecture-player-page">
       <div className="lecture-player-shell">
@@ -414,7 +387,7 @@ export function LecturePlayerPage() {
           <div className="lecture-player-media">
             {state.action.provider === 'supabase_storage' ? (
               <video
-                src={state.action.actionUrl}
+                src={getLectureEmbedUrl(state.action)}
                 title={`${state.lecture.title} recording`}
                 controls
                 playsInline

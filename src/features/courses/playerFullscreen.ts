@@ -26,3 +26,19 @@ export function requestPlaybackFullscreenFromGesture() {
     // Unsupported/blocked fullscreen is a graceful inline-player fallback.
   }
 }
+
+let pendingRecordingVideoFullscreen = false
+
+/** Arm the recording route to request fullscreen on the actual video element.
+ * The destination video is mounted synchronously with flushSync from the
+ * Watch click, so the request still runs inside the original user gesture. */
+export function armRecordingVideoFullscreenFromGesture() {
+  pendingRecordingVideoFullscreen = true
+}
+
+/** Consumed by the destination video ref during the same synchronous click. */
+export function consumeRecordingVideoFullscreenGesture() {
+  if (!pendingRecordingVideoFullscreen) return false
+  pendingRecordingVideoFullscreen = false
+  return true
+}

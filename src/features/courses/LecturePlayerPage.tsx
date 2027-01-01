@@ -384,7 +384,6 @@ export function LecturePlayerPage() {
                 preload="metadata"
                 controlsList="nodownload"
                 crossOrigin="anonymous"
-                referrerPolicy="no-referrer"
               />
             ) : (
               <iframe

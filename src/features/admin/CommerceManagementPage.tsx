@@ -51,6 +51,7 @@ export function CommerceManagementPage(){
   })();return()=>{active=false}},[])
 
   function startOffer(offer?:ManagedOffer){
+    if(!canManageCommerce)return
     const firstBatch=batches[0]
     if(!offer&&!firstBatch)return
     setOfferForm(offer?{id:offer.id,batchId:offer.batchId,currency:offer.currency,listPrice:(offer.listPriceMinor/100).toString(),salePrice:offer.salePriceMinor===null?'':(offer.salePriceMinor/100).toString(),accessDays:offer.accessDays?.toString()??'',status:offer.status}:{id:null,batchId:firstBatch.id,currency:'INR',listPrice:'',salePrice:'',accessDays:'',status:'inactive'})
@@ -58,7 +59,7 @@ export function CommerceManagementPage(){
   }
 
   async function saveOffer(event:FormEvent){
-    event.preventDefault();if(!offerForm)return
+    event.preventDefault();if(!canManageCommerce||!offerForm)return
     setSaving(true);setError(null);setNotice(null)
     try{
       await saveManagedOffer({id:offerForm.id,batchId:offerForm.batchId,currency:offerForm.currency,listPriceMinor:Math.round(Number(offerForm.listPrice)*100),salePriceMinor:offerForm.salePrice===''?null:Math.round(Number(offerForm.salePrice)*100),accessDays:offerForm.accessDays===''?null:Number(offerForm.accessDays),status:offerForm.status})
@@ -67,12 +68,13 @@ export function CommerceManagementPage(){
   }
 
   function startCoupon(coupon?:ManagedCoupon){
+    if(!canManageCommerce)return
     setCouponForm(coupon?{id:coupon.id,code:coupon.code,description:coupon.description??'',discountType:coupon.discountType,discountValue:coupon.discountType==='fixed'?(coupon.discountValue/100).toString():coupon.discountValue.toString(),maxDiscount:coupon.maxDiscountMinor===null?'':(coupon.maxDiscountMinor/100).toString(),minOrder:(coupon.minOrderMinor/100).toString(),startsAt:localDateTime(coupon.startsAt),endsAt:localDateTime(coupon.endsAt),maxRedemptions:coupon.maxRedemptions?.toString()??'',perUserLimit:coupon.perUserLimit.toString(),isActive:coupon.isActive}:blankCoupon)
     setError(null);setNotice(null)
   }
 
   async function saveCoupon(event:FormEvent){
-    event.preventDefault();if(!couponForm)return
+    event.preventDefault();if(!canManageCommerce||!couponForm)return
     setSaving(true);setError(null);setNotice(null)
     try{
       const discountValue=couponForm.discountType==='fixed'?Math.round(Number(couponForm.discountValue)*100):Number(couponForm.discountValue)
@@ -82,7 +84,7 @@ export function CommerceManagementPage(){
   }
 
   async function removeCoupon(id:string){
-    if(!window.confirm('Delete this coupon?'))return
+    if(!canManageCommerce||!window.confirm('Delete this coupon?'))return
     setSaving(true);try{await deleteManagedCoupon(id);await refreshCommerce();setNotice('Coupon deleted.')}catch(e){setError(messageFrom(e))}finally{setSaving(false)}
   }
 
@@ -96,8 +98,9 @@ export function CommerceManagementPage(){
   async function verifyManualPayment(event:FormEvent){
     event.preventDefault()
     if(!manualPaymentForm||!canManageCommerce)return
-    const amount=Number(manualPaymentForm.amount)
-    if(!Number.isFinite(amount)||amount<=0||Math.round(amount*100)<=0){
+    const amountText=manualPaymentForm.amount.trim()
+    const amount=Number(amountText)
+    if(!/^\\d+(?:\\.\\d{1,2})?$/.test(amountText)||!Number.isFinite(amount)||amount<=0||Math.round(amount*100)<=0){
       setError('Enter the exact amount received.')
       return
     }

@@ -908,3 +908,23 @@ html:-webkit-full-screen #root{
     transition:none;
   }
 }
+
+
+.recording-player-back{
+  display:inline-flex;
+  align-items:center;
+  align-self:flex-start;
+  gap:.45rem;
+  min-height:38px;
+  padding:.35rem 0;
+  border:0;
+  background:transparent;
+  color:var(--ink,#13233b);
+  font:inherit;
+  font-weight:700;
+  text-align:left;
+  cursor:pointer;
+}
+.recording-player-back:hover{
+  color:var(--accent,#247d78);
+}

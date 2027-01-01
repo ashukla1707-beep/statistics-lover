@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { AdminDialog } from '../../components/ui/AdminDialog'
 import { useAuth } from '../auth'
 import {
   createManagedBatch,
@@ -467,7 +468,7 @@ export function AcademicManagementPage() {
 
           <main className="admin-panel admin-detail-panel">
             {courseForm ? (
-              <form className="admin-form" onSubmit={saveCourse}>
+              <AdminDialog title={courseForm.id ? 'Edit course' : 'New course'} onClose={() => setCourseForm(null)} error={pageError}><form className="admin-form" onSubmit={saveCourse}>
                 <div className="admin-panel-heading">
                   <div>
                     <span>Course editor</span>
@@ -536,7 +537,7 @@ export function AcademicManagementPage() {
                     </button>
                   )}
                 </div>
-              </form>
+              </form></AdminDialog>
             ) : selectedCourse ? (
               <>
                 <div className="admin-course-summary">
@@ -557,7 +558,7 @@ export function AcademicManagementPage() {
                 </div>
 
                 {batchForm && (
-                  <form className="admin-form admin-batch-form" onSubmit={saveBatch}>
+                  <AdminDialog title={batchForm.id ? 'Edit batch' : 'New batch'} onClose={() => setBatchForm(null)} error={pageError}><form className="admin-form" onSubmit={saveBatch}>
                     <div className="admin-form-subheading">
                       <strong>{batchForm.id ? 'Edit batch' : 'New batch'}</strong>
                       <button className="admin-text-button" type="button" onClick={() => setBatchForm(null)}>Cancel</button>
@@ -619,7 +620,7 @@ export function AcademicManagementPage() {
                         </button>
                       )}
                     </div>
-                  </form>
+                  </form></AdminDialog>
                 )}
 
                 {batchesLoading && <p className="admin-empty">Loading batches…</p>}

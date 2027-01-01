@@ -928,3 +928,82 @@ html:-webkit-full-screen #root{
 .recording-player-back:hover{
   color:var(--accent,#247d78);
 }
+
+
+/* Keep the previous inline player layout off-screen while native video
+   fullscreen is being negotiated from the original Watch gesture. This is a
+   launch state, not a timed animation or an alternate player implementation. */
+.recording-player-page.is-launching-native-fullscreen{
+  position:fixed!important;
+  inset:0!important;
+  z-index:2147483000!important;
+  display:flex!important;
+  width:100vw!important;
+  width:100dvw!important;
+  height:100vh!important;
+  height:100dvh!important;
+  min-height:0!important;
+  max-height:none!important;
+  margin:0!important;
+  padding:0!important;
+  overflow:hidden!important;
+  border:0!important;
+  border-radius:0!important;
+  background:#020617!important;
+}
+.recording-player-page.is-launching-native-fullscreen .live-classroom-ambient,
+.recording-player-page.is-launching-native-fullscreen .recording-player-page-header,
+.recording-player-page.is-launching-native-fullscreen .recording-player-status{
+  display:none!important;
+}
+.recording-player-page.is-launching-native-fullscreen .recording-player-shell{
+  display:flex!important;
+  width:100%!important;
+  height:100%!important;
+  max-width:none!important;
+  min-height:0!important;
+  gap:0!important;
+  padding:0!important;
+  margin:0!important;
+}
+.recording-player-page.is-launching-native-fullscreen .recording-player-card{
+  display:flex!important;
+  flex:1 1 auto!important;
+  width:100%!important;
+  height:100%!important;
+  min-height:0!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  box-shadow:none!important;
+  background:#020617!important;
+}
+.recording-player-page.is-launching-native-fullscreen .recording-player-stage{
+  flex:1 1 auto!important;
+  width:100%!important;
+  height:100%!important;
+  min-height:0!important;
+  max-height:none!important;
+  aspect-ratio:auto!important;
+  border:0!important;
+  border-radius:0!important;
+  background:#020617!important;
+}
+.recording-player-page.is-launching-native-fullscreen .recording-player-video{
+  width:100%!important;
+  height:100%!important;
+  max-height:none!important;
+  object-fit:contain!important;
+}
+.recording-player-page.is-launching-native-fullscreen .recording-player-control-overlay{
+  display:none!important;
+}
+.recording-player-page.is-launching-native-fullscreen .recording-player-loading{
+  position:absolute!important;
+  inset:0!important;
+  display:grid!important;
+  place-content:center!important;
+  gap:1rem!important;
+  background:#020617!important;
+  color:#e5edf9!important;
+}

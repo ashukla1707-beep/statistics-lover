@@ -1,9 +1,18 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BackLink } from '../../components/ui/BackLink'
 import { useAuth } from '../auth'
 import { listManagedBatches, listManagedCourses, type ManagedBatch, type ManagedCourse } from './academicAdminService'
 import { AdminSubnav } from './AdminSubnav'
-import { formatVideoBytes, getManagedLectureVideoAsset, removeManagedLectureVideo, uploadLectureVideo, type ManagedLectureVideoAsset } from './lectureVideoService'
+import { formatVideoBytes } from './lectureVideoService'
+import {
+  deleteTemporaryLiveClassroomRecording,
+  forceDeleteTemporaryLiveClassroomRecording,
+  getLiveClassroomRecordingDownloadUrl,
+  getLiveClassroomR2StorageStats,
+  listManagedLiveClassroomRecordings,
+  type LiveClassroomR2StorageStats,
+  type ManagedLiveClassroomRecording,
+} from './liveClassroomRecordingAdminService'
 import {
   listManagedLectures,
   listManagedModules,
@@ -29,7 +38,6 @@ type SourceForm = {
   availableUntil: string
 }
 
-const emptyJoin: SourceForm = { provider: 'google_meet', url: '', label: 'Join live class', availableFrom: '', availableUntil: '' }
 const emptyWatch: SourceForm = { provider: 'google_drive', url: '', label: 'Watch recording', availableFrom: '', availableUntil: '' }
 
 function humanize(value: string) {
@@ -59,14 +67,6 @@ function sourceForm(source: ManagedDeliverySource, fallbackLabel: string): Sourc
   }
 }
 
-function defaultLiveWindow(lecture: ManagedLecture | null): Pick<SourceForm, 'availableFrom' | 'availableUntil'> {
-  if (!lecture?.scheduledAt) return { availableFrom: '', availableUntil: '' }
-  const scheduled = new Date(lecture.scheduledAt)
-  const start = new Date(scheduled.getTime() - 15 * 60_000)
-  const duration = lecture.durationMinutes ?? 60
-  const end = new Date(scheduled.getTime() + (duration + 30) * 60_000)
-  return { availableFrom: toLocalDateTime(start.toISOString()), availableUntil: toLocalDateTime(end.toISOString()) }
-}
 
 export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: boolean }) {
   const { identity } = useAuth()
@@ -82,54 +82,55 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
   const [subjectId, setSubjectId] = useState('')
   const [moduleId, setModuleId] = useState('')
   const [lectureId, setLectureId] = useState('')
-  const [joinForm, setJoinForm] = useState<SourceForm>(emptyJoin)
   const [watchForm, setWatchForm] = useState<SourceForm>(emptyWatch)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [videoAsset, setVideoAsset] = useState<ManagedLectureVideoAsset | null>(null)
-  const [videoFile, setVideoFile] = useState<File | null>(null)
-  const [videoProgress, setVideoProgress] = useState<number | null>(null)
-  const [videoBusy, setVideoBusy] = useState(false)
+  const [hasSavedDriveWatchLink, setHasSavedDriveWatchLink] = useState(false)
+  const [classroomRecordings, setClassroomRecordings] = useState<ManagedLiveClassroomRecording[]>([])
+  const [r2StorageStats, setR2StorageStats] = useState<LiveClassroomR2StorageStats | null>(null)
+  const [r2StorageStatsBusy, setR2StorageStatsBusy] = useState(false)
+  const [recordingBusyId, setRecordingBusyId] = useState<string | null>(null)
+  const [pendingForceDeleteRecordingId, setPendingForceDeleteRecordingId] = useState<string | null>(null)
 
   const selectedLecture = useMemo(
     () => lectures.find((lecture) => lecture.id === lectureId) ?? null,
     [lectures, lectureId],
   )
 
-  async function loadSources(targetLectureId: string, lecture: ManagedLecture | null = selectedLecture) {
-    const liveWindow = defaultLiveWindow(lecture)
-    setJoinForm({ ...emptyJoin, ...liveWindow })
+  async function loadSources(targetLectureId: string) {
     setWatchForm(emptyWatch)
-    setVideoAsset(null)
-    setVideoFile(null)
-    setVideoProgress(null)
+    setHasSavedDriveWatchLink(false)
+    setClassroomRecordings([])
+    setPendingForceDeleteRecordingId(null)
     if (!targetLectureId) return
-    const [sources, video] = await Promise.all([
+    const [sources, recordings] = await Promise.all([
       listManagedDeliverySources(targetLectureId),
-      getManagedLectureVideoAsset(targetLectureId),
+      listManagedLiveClassroomRecordings(targetLectureId),
     ])
-    const join = sources.find((source) => source.actionKind === 'join')
     const watch = sources.find((source) => source.actionKind === 'watch')
-    if (join) setJoinForm(sourceForm(join, 'Join live class'))
-    if (watch) setWatchForm(sourceForm(watch, 'Watch recording'))
-    setVideoAsset(video)
+    if (watch) {
+      setWatchForm(sourceForm(watch, 'Watch recording'))
+      setHasSavedDriveWatchLink(
+        watch.provider === 'google_drive'
+        && watch.providerReference.startsWith('https://drive.google.com/file/d/'),
+      )
+    }
+    setClassroomRecordings(recordings)
   }
 
   async function chooseLecture(targetLectureId: string, knownLectures = lectures) {
     setLectures(knownLectures)
     setLectureId(targetLectureId)
     setError(null)
-    const lecture = knownLectures.find((item) => item.id === targetLectureId) ?? null
-    await loadSources(targetLectureId, lecture)
+    await loadSources(targetLectureId)
   }
 
   async function chooseModule(targetModuleId: string, knownModules = modules) {
     setModules(knownModules)
     setModuleId(targetModuleId)
     setLectureId('')
-    setJoinForm(emptyJoin)
     setWatchForm(emptyWatch)
     const rows = await listManagedLectures(targetModuleId)
     setLectures(rows)
@@ -188,6 +189,18 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     return () => { active = false }
   }, [])
 
+  useEffect(() => {
+    const targetLectureId = selectedLecture?.id
+    const targetDeliveryMode = selectedLecture?.deliveryMode
+    if (!targetLectureId || !targetDeliveryMode || !['live', 'hybrid'].includes(targetDeliveryMode)) return
+    const timer = window.setInterval(() => {
+      void listManagedLiveClassroomRecordings(targetLectureId)
+        .then(setClassroomRecordings)
+        .catch((cause) => setError(errorMessage(cause)))
+    }, 15_000)
+    return () => window.clearInterval(timer)
+  }, [selectedLecture?.id, selectedLecture?.deliveryMode])
+
   async function saveSource(actionKind: DeliveryActionKind, form: SourceForm) {
     if (!selectedLecture) return
     const url = form.url.trim()
@@ -216,8 +229,38 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
         availableFrom,
         availableUntil,
       })
-      await loadSources(selectedLecture.id, selectedLecture)
-      setNotice(actionKind === 'join' ? 'Live-class access saved.' : 'Recording access saved.')
+
+      let deletedTemporaryCount = 0
+      let temporaryDeleteFailures = 0
+      if (actionKind === 'watch' && form.provider === 'google_drive') {
+        try {
+          const completedRecordings = await listManagedLiveClassroomRecordings(selectedLecture.id)
+          const temporaryCopies = completedRecordings.filter((recording) =>
+            recording.status === 'ready'
+            && Boolean(recording.filePath)
+            && !recording.temporaryDeletedAt
+          )
+          for (const recording of temporaryCopies) {
+            try {
+              await deleteTemporaryLiveClassroomRecording(recording.id)
+              deletedTemporaryCount += 1
+            } catch {
+              temporaryDeleteFailures += 1
+            }
+          }
+        } catch {
+          temporaryDeleteFailures += 1
+        }
+      }
+
+      await loadSources(selectedLecture.id)
+      if (temporaryDeleteFailures > 0) {
+        setNotice(`Recording access saved. ${deletedTemporaryCount} temporary R2 copy/copies deleted; ${temporaryDeleteFailures} could not be deleted yet. Save the same Drive link again to retry.`)
+      } else if (deletedTemporaryCount > 0) {
+        setNotice(`Recording access saved. ${deletedTemporaryCount} temporary R2 copy/copies deleted automatically. Students will now watch from Google Drive.`)
+      } else {
+        setNotice(actionKind === 'join' ? 'Live-class access saved.' : 'Recording access saved.')
+      }
     } catch (cause) {
       setError(errorMessage(cause))
     } finally {
@@ -232,7 +275,7 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     setNotice(null)
     try {
       await deleteManagedDeliverySource(selectedLecture.id, actionKind)
-      await loadSources(selectedLecture.id, selectedLecture)
+      await loadSources(selectedLecture.id)
       setNotice('Delivery source removed.')
     } catch (cause) {
       setError(errorMessage(cause))
@@ -241,45 +284,103 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
     }
   }
 
-  async function uploadPrivateVideo() {
-    if (!selectedLecture || !videoFile) return
-    setVideoBusy(true)
-    setVideoProgress(0)
-    setError(null)
-    setNotice(null)
+  const refreshR2StorageStats = useCallback(async () => {
+    setR2StorageStatsBusy(true)
     try {
-      const asset = await uploadLectureVideo(selectedLecture.id, videoFile, setVideoProgress)
-      setVideoAsset(asset)
-      setVideoFile(null)
-      setNotice('Video uploaded and verified. Enrolled students can watch it after the lecture is published and released.')
-    } catch (cause) {
-      setError(errorMessage(cause))
-      try { setVideoAsset(await getManagedLectureVideoAsset(selectedLecture.id)) } catch { /* Keep the upload error visible. */ }
-    } finally {
-      setVideoBusy(false)
-    }
-  }
-
-  async function removePrivateVideo() {
-    if (!selectedLecture || !videoAsset || videoBusy) return
-    if (!window.confirm('Remove this private video from the lecture? Students will no longer be able to start new playback sessions.')) return
-    setVideoBusy(true)
-    setError(null)
-    setNotice(null)
-    try {
-      await removeManagedLectureVideo(videoAsset)
-      setVideoAsset(null)
-      setVideoProgress(null)
-      setNotice('Private lecture video removed from Storage.')
+      setR2StorageStats(await getLiveClassroomR2StorageStats())
     } catch (cause) {
       setError(errorMessage(cause))
     } finally {
-      setVideoBusy(false)
+      setR2StorageStatsBusy(false)
+    }
+  }, [])
+
+  async function refreshClassroomRecordings() {
+    if (!selectedLecture) return
+    try {
+      const [recordings] = await Promise.all([
+        listManagedLiveClassroomRecordings(selectedLecture.id),
+        refreshR2StorageStats(),
+      ])
+      setClassroomRecordings(recordings)
+    } catch (cause) {
+      setError(errorMessage(cause))
     }
   }
 
-  const canJoin = selectedLecture?.deliveryMode === 'live' || selectedLecture?.deliveryMode === 'hybrid'
+  async function downloadTemporaryRecording(recording: ManagedLiveClassroomRecording) {
+    setRecordingBusyId(recording.id)
+    setError(null)
+    setNotice(null)
+    try {
+      const downloadUrl = await getLiveClassroomRecordingDownloadUrl(recording.id)
+      window.location.assign(downloadUrl)
+      setNotice('Your MP4 download is starting. Upload it to Google Drive, then save its link in Watch recording above.')
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setRecordingBusyId(null)
+    }
+  }
+
+  function focusDriveWatchLink() {
+    const input = document.getElementById('delivery-watch-source-link') as HTMLInputElement | null
+    input?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    window.setTimeout(() => input?.focus(), 250)
+  }
+
+  async function deleteTemporaryRecording(
+    recording: ManagedLiveClassroomRecording,
+    force: boolean,
+  ) {
+    if (!selectedLecture || recordingBusyId) return
+    if (force && !window.confirm(
+      'Force delete this temporary MP4 permanently? No Google Drive link is saved for this lecture. Students will lose access to this temporary copy, and this action cannot be undone.',
+    )) return
+
+    setRecordingBusyId(recording.id)
+    setError(null)
+    setNotice(null)
+    try {
+      if (force) {
+        await forceDeleteTemporaryLiveClassroomRecording(recording.id)
+      } else {
+        await deleteTemporaryLiveClassroomRecording(recording.id)
+      }
+      await refreshClassroomRecordings()
+      setPendingForceDeleteRecordingId(null)
+      setNotice(force
+        ? 'Temporary MP4 permanently force-deleted from R2.'
+        : 'Temporary MP4 deleted from R2.')
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setRecordingBusyId(null)
+    }
+  }
+
+  function requestTemporaryRecordingDelete(recording: ManagedLiveClassroomRecording) {
+    if (!hasSavedDriveWatchLink) {
+      setPendingForceDeleteRecordingId(recording.id)
+      setNotice(null)
+      return
+    }
+    void deleteTemporaryRecording(recording, false)
+  }
+
+  const hasInternalLiveClassroom = (selectedLecture?.deliveryMode === 'live' || selectedLecture?.deliveryMode === 'hybrid')
+    && Boolean(selectedLecture?.scheduledAt && selectedLecture.durationMinutes && selectedLecture.durationMinutes >= 10)
   const canWatch = selectedLecture?.deliveryMode === 'recorded' || selectedLecture?.deliveryMode === 'hybrid'
+
+  useEffect(() => {
+    if (!hasInternalLiveClassroom || teacherMode) return
+    const initialRefresh = window.setTimeout(() => { void refreshR2StorageStats() }, 0)
+    const timer = window.setInterval(() => { void refreshR2StorageStats() }, 60_000)
+    return () => {
+      window.clearTimeout(initialRefresh)
+      window.clearInterval(timer)
+    }
+  }, [hasInternalLiveClassroom, teacherMode, refreshR2StorageStats])
 
   const availabilityFields = (form: SourceForm, setForm: (value: SourceForm) => void) => (
     <div className="delivery-window-grid">
@@ -318,11 +419,11 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
         {notice && <div className="admin-alert admin-alert-success" role="status">{notice}</div>}
 
         <div className="delivery-context-grid">
-          <label className="form-field"><span>Course</span><select value={courseId} disabled={loading || videoBusy || courses.length === 0} onChange={(event) => void chooseCourse(event.target.value)}>{courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label>
-          <label className="form-field"><span>Batch</span><select value={batchId} disabled={videoBusy || batches.length === 0} onChange={(event) => void chooseBatch(event.target.value)}>{batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.title}</option>)}</select></label>
-          <label className="form-field"><span>Subject</span><select value={subjectId} disabled={videoBusy || subjects.length === 0} onChange={(event) => void chooseSubject(event.target.value)}>{subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.title}</option>)}</select></label>
-          <label className="form-field"><span>Module</span><select value={moduleId} disabled={videoBusy || modules.length === 0} onChange={(event) => void chooseModule(event.target.value)}>{modules.map((module) => <option key={module.id} value={module.id}>{module.title}</option>)}</select></label>
-          <label className="form-field delivery-lecture-field"><span>Lecture</span><select value={lectureId} disabled={videoBusy || lectures.length === 0} onChange={(event) => void chooseLecture(event.target.value)}>{lectures.map((lecture) => <option key={lecture.id} value={lecture.id}>{lecture.title}</option>)}</select></label>
+          <label className="form-field"><span>Course</span><select value={courseId} disabled={loading || courses.length === 0} onChange={(event) => void chooseCourse(event.target.value)}>{courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label>
+          <label className="form-field"><span>Batch</span><select value={batchId} disabled={batches.length === 0} onChange={(event) => void chooseBatch(event.target.value)}>{batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.title}</option>)}</select></label>
+          <label className="form-field"><span>Subject</span><select value={subjectId} disabled={subjects.length === 0} onChange={(event) => void chooseSubject(event.target.value)}>{subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.title}</option>)}</select></label>
+          <label className="form-field"><span>Module</span><select value={moduleId} disabled={modules.length === 0} onChange={(event) => void chooseModule(event.target.value)}>{modules.map((module) => <option key={module.id} value={module.id}>{module.title}</option>)}</select></label>
+          <label className="form-field delivery-lecture-field"><span>Lecture</span><select value={lectureId} disabled={lectures.length === 0} onChange={(event) => void chooseLecture(event.target.value)}>{lectures.map((lecture) => <option key={lecture.id} value={lecture.id}>{lecture.title}</option>)}</select></label>
         </div>
 
         {!selectedLecture ? (
@@ -335,32 +436,17 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
                 <h2>{selectedLecture.title}</h2>
                 <p>{humanize(selectedLecture.deliveryMode)} · {humanize(selectedLecture.status)}{selectedLecture.scheduledAt ? ` · ${new Date(selectedLecture.scheduledAt).toLocaleString()}` : ''}{selectedLecture.durationMinutes ? ` · ${selectedLecture.durationMinutes} min` : ''}</p>
               </div>
-              <p className="delivery-security-note">Links stay in the protected source table. Students receive them only after enrollment, release and availability-window checks pass.</p>
+              
             </section>
 
             <div className="delivery-source-grid">
-              <section className={`admin-panel delivery-source-card ${canJoin ? '' : 'is-disabled'}`}>
-                <div className="admin-panel-heading compact"><div><span>Live adapter</span><h2>Join live class</h2></div></div>
-                {!canJoin && <p className="admin-empty">Change this lecture to Live or Hybrid before attaching a live-class source.</p>}
-                {canJoin && (
-                  <div className="admin-form delivery-source-form">
-                    <label className="form-field"><span>Provider</span><select value={joinForm.provider} onChange={(event) => setJoinForm((current) => ({ ...current, provider: event.target.value as DeliveryProvider }))}><option value="google_meet">Google Meet</option><option value="external">External provider</option></select></label>
-                    <label className="form-field"><span>Protected HTTPS link</span><input type="url" inputMode="url" placeholder="https://meet.google.com/..." value={joinForm.url} onChange={(event) => setJoinForm((current) => ({ ...current, url: event.target.value }))} /></label>
-                    <label className="form-field"><span>Student button label</span><input maxLength={120} value={joinForm.label} onChange={(event) => setJoinForm((current) => ({ ...current, label: event.target.value }))} /></label>
-                    {availabilityFields(joinForm, setJoinForm)}
-                    <p className="delivery-window-note">For scheduled classes the default window opens 15 minutes before class and closes 30 minutes after the planned duration. You can change it.</p>
-                    <div className="admin-form-actions"><button className="button button-small" type="button" disabled={saving || !joinForm.url.trim()} onClick={() => void saveSource('join', joinForm)}>{saving ? 'Saving…' : 'Save live access'}</button>{canDelete && joinForm.url && <button className="admin-danger-button" type="button" disabled={saving} onClick={() => void removeSource('join')}>Remove</button>}</div>
-                  </div>
-                )}
-              </section>
-
-              <section className={`admin-panel delivery-source-card ${canWatch ? '' : 'is-disabled'}`}>
+              <section id="delivery-watch-source" className={`admin-panel delivery-source-card ${canWatch ? '' : 'is-disabled'}`}>
                 <div className="admin-panel-heading compact"><div><span>Recording adapter</span><h2>Watch recording</h2></div></div>
                 {!canWatch && <p className="admin-empty">Change this lecture to Recorded or Hybrid before attaching a recording source.</p>}
                 {canWatch && (
                   <div className="admin-form delivery-source-form">
                     <label className="form-field"><span>Provider</span><select value={watchForm.provider} onChange={(event) => setWatchForm((current) => ({ ...current, provider: event.target.value as DeliveryProvider }))}><option value="google_drive">Google Drive</option><option value="cloudflare_stream">Cloudflare Stream</option><option value="external">External provider</option></select></label>
-                    <label className="form-field"><span>Protected HTTPS link</span><input type="url" inputMode="url" placeholder="https://drive.google.com/..." value={watchForm.url} onChange={(event) => setWatchForm((current) => ({ ...current, url: event.target.value }))} /></label>
+                    <label className="form-field"><span>Protected HTTPS link</span><input id="delivery-watch-source-link" type="url" inputMode="url" placeholder="https://drive.google.com/..." value={watchForm.url} onChange={(event) => setWatchForm((current) => ({ ...current, url: event.target.value }))} /></label>
                     <label className="form-field"><span>Student button label</span><input maxLength={120} value={watchForm.label} onChange={(event) => setWatchForm((current) => ({ ...current, label: event.target.value }))} /></label>
                     {availabilityFields(watchForm, setWatchForm)}
                     <p className="delivery-window-note">Leave the window blank for normal published-recording access, or use it for temporary availability.</p>
@@ -370,39 +456,70 @@ export function DeliveryManagementPage({ teacherMode = false }: { teacherMode?: 
               </section>
             </div>
 
-            {canWatch && <section className="admin-panel delivery-video-upload-card">
+            {hasInternalLiveClassroom && <section className="admin-panel delivery-video-upload-card">
               <div className="admin-panel-heading compact">
-                <div><span>Private video storage</span><h2>Upload lecture video</h2></div>
-                {videoAsset?.status === 'ready' && <span className="delivery-video-ready">Ready for students</span>}
+                <div><span>Temporary class recordings</span><h2>Download MP4</h2></div>
+                <button className="button button-small button-secondary" type="button" onClick={() => void refreshClassroomRecordings()}>Refresh</button>
               </div>
-              <p className="delivery-window-note">Upload an MP4 or WebM directly to private Storage. Only assigned staff can upload. Students receive a one-hour playback link after enrollment and release checks. Current Free plan limit: 45 MiB per file. Videos are stored as uploaded; adaptive transcoding is not included.</p>
-
-              {videoAsset && <div className={`delivery-video-asset is-${videoAsset.status}`}>
+              <div className="delivery-r2-storage-panel" aria-live="polite">
                 <div>
-                  <strong>{videoAsset.fileName}</strong>
-                  <span>{formatVideoBytes(videoAsset.fileSizeBytes)} · {videoAsset.mimeType}</span>
-                  {videoAsset.status === 'ready' && <small>Private playback is enabled when the lecture is published and released.</small>}
-                  {videoAsset.status === 'uploading' && <small>Upload is incomplete. Select the same file to resume it.</small>}
-                  {videoAsset.status === 'failed' && <small>{videoAsset.errorMessage || 'The previous upload did not complete.'}</small>}
+                  <span>Live R2 bucket storage</span>
+                  <strong>{r2StorageStats ? formatVideoBytes(r2StorageStats.totalBytes) : r2StorageStatsBusy ? 'Checking…' : 'Unavailable'}</strong>
+                  <small>
+                    {r2StorageStats
+                      ? `${r2StorageStats.objectCount.toLocaleString()} objects · Updated ${new Date(r2StorageStats.checkedAt).toLocaleTimeString()}`
+                      : 'Showing current bucket inventory when available'}
+                  </small>
                 </div>
-                {videoAsset.status === 'ready' && <button className="admin-danger-button" type="button" disabled={videoBusy} onClick={() => void removePrivateVideo()}>Remove video</button>}
-              </div>}
-
-              {videoAsset?.status !== 'ready' && <>
-                <label className="form-field delivery-video-file">
-                  <span>Video file (MP4 or WebM)</span>
-                  <input type="file" accept=".mp4,.webm,video/mp4,video/webm" disabled={videoBusy} onChange={(event) => setVideoFile(event.currentTarget.files?.[0] ?? null)} />
-                </label>
-                {videoFile && <small className="delivery-window-note">{videoFile.name} · {formatVideoBytes(videoFile.size)}</small>}
-                {videoProgress !== null && <div className="delivery-video-progress">
-                  <div><span>{videoProgress === 100 ? 'Verifying upload' : 'Uploading'}</span><strong>{videoProgress}%</strong></div>
-                  <progress max="100" value={videoProgress}>{videoProgress}%</progress>
-                </div>}
-                <div className="admin-form-actions">
-                  <button className="button button-small" type="button" disabled={videoBusy || !videoFile} onClick={() => void uploadPrivateVideo()}>{videoBusy ? 'Uploading…' : videoAsset?.status === 'uploading' ? 'Resume upload' : 'Upload private video'}</button>
+                <button className="button button-small button-secondary" type="button" disabled={r2StorageStatsBusy} onClick={() => void refreshR2StorageStats()}>
+                  {r2StorageStatsBusy ? 'Refreshing…' : 'Refresh storage'}
+                </button>
+              </div>
+              {classroomRecordings.length === 0 ? (
+                <p className="admin-empty">No classroom recordings have been created for this lecture yet.</p>
+              ) : (
+                <div className="delivery-recording-list">
+                  {classroomRecordings.map((recording) => (
+                    <article className="delivery-video-asset" key={recording.id}>
+                      <div>
+                        <strong>{new Date(recording.startedAt).toLocaleString()}</strong>
+                        <span>{humanize(recording.status)} · {recording.durationSeconds !== null ? `${Math.floor(recording.durationSeconds / 60)}m ${recording.durationSeconds % 60}s` : 'Duration pending'} · {recording.fileSizeBytes !== null ? formatVideoBytes(recording.fileSizeBytes) : 'File size pending'}</span>
+                        <small>{recording.temporaryDeletedAt ? 'Temporary MP4 deleted from R2' : recording.status === 'ready' ? 'Private MP4 ready' : 'Recording stays private while it is being processed'}</small>
+                        {recording.failureReason && <small className="admin-alert-error">{recording.failureReason}</small>}
+                      </div>
+                      <div className="admin-form-actions">
+                        {recording.status === 'ready' && !recording.temporaryDeletedAt && Boolean(recording.filePath) && (
+                          <>
+                            <button className="button button-small button-secondary" type="button" disabled={recordingBusyId === recording.id} onClick={() => void downloadTemporaryRecording(recording)}>
+                              {recordingBusyId === recording.id ? 'Preparing…' : 'Download MP4'}
+                            </button>
+                            <button className="admin-danger-button" type="button" disabled={recordingBusyId === recording.id} onClick={() => requestTemporaryRecordingDelete(recording)}>
+                              Delete
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      {pendingForceDeleteRecordingId === recording.id && (
+                        <div className="delivery-force-delete-prompt" role="alert">
+                          <p>No Google Drive link is saved for this lecture. Save the Drive link first, or force-delete this temporary MP4 permanently.</p>
+                          <div className="admin-form-actions">
+                            <button className="button button-small button-secondary" type="button" onClick={() => {
+                              setPendingForceDeleteRecordingId(null)
+                              focusDriveWatchLink()
+                            }}>Provide Drive link</button>
+                            <button className="admin-danger-button" type="button" disabled={recordingBusyId === recording.id} onClick={() => void deleteTemporaryRecording(recording, true)}>
+                              {recordingBusyId === recording.id ? 'Deleting…' : 'Force delete'}
+                            </button>
+                            <button className="admin-text-button" type="button" onClick={() => setPendingForceDeleteRecordingId(null)}>Cancel</button>
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  ))}
                 </div>
-              </>}
+              )}
             </section>}
+
           </>
         )}
       </div>

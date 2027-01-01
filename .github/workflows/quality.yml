@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, develop]
   push:
-    branches: [main, develop, feature/exam-platform-expansion]
+    branches: [main, develop, feature/exam-platform-expansion, feature/integrated-live-classroom-attendance]
 
 jobs:
   quality:

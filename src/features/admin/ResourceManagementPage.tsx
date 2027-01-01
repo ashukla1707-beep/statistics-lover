@@ -11,7 +11,7 @@ import { deleteManagedLearningResource, listManagedLearningResources, saveManage
 type ResourceForm={
   id:string|null;batchId:string;scope:LearningResourceScope;subjectId:string|null;moduleId:string|null;lectureId:string|null
   kind:LearningResourceKind;title:string;description:string;status:LearningResourceStatus;releaseAt:string;position:number
-  provider:LearningResourceProvider;url:string;actionLabel:string;fileName:string;mimeType:string;sizeBytes:string
+  provider:LearningResourceProvider;url:string;actionLabel:string;fileName:string;mimeType:string;sizeBytes:string;downloadable:boolean
 }
 
 const kinds:LearningResourceKind[]=['study_material','notes','pyq','reference']
@@ -21,7 +21,7 @@ const humanize=(v:string)=>v.replaceAll('_',' ').replace(/\b\w/g,(l)=>l.toUpperC
 const errorMessage=(e:unknown)=>e instanceof Error?e.message:'Something went wrong. Please try again.'
 function toLocal(value:string|null){if(!value)return'';const d=new Date(value);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
 function defaultLabel(kind:LearningResourceKind){return kind==='notes'?'Open notes':kind==='pyq'?'Open PYQ':kind==='reference'?'Open resource':'Open material'}
-function formFrom(r:ManagedLearningResource):ResourceForm{return{id:r.id,batchId:r.batchId,scope:r.scope,subjectId:r.subjectId,moduleId:r.moduleId,lectureId:r.lectureId,kind:r.kind,title:r.title,description:r.description??'',status:r.status,releaseAt:toLocal(r.releaseAt),position:r.position,provider:r.provider??'google_drive',url:r.providerReference,actionLabel:r.actionLabel||defaultLabel(r.kind),fileName:r.fileName,mimeType:r.mimeType,sizeBytes:r.sizeBytes?.toString()??''}}
+function formFrom(r:ManagedLearningResource):ResourceForm{return{id:r.id,batchId:r.batchId,scope:r.scope,subjectId:r.subjectId,moduleId:r.moduleId,lectureId:r.lectureId,kind:r.kind,title:r.title,description:r.description??'',status:r.status,releaseAt:toLocal(r.releaseAt),position:r.position,provider:r.provider??'google_drive',url:r.providerReference,actionLabel:r.actionLabel||defaultLabel(r.kind),fileName:r.fileName,mimeType:r.mimeType,sizeBytes:r.sizeBytes?.toString()??'',downloadable:r.downloadable}}
 
 export function ResourceManagementPage({ teacherMode = false }: { teacherMode?: boolean }){
   const {identity}=useAuth()
@@ -53,8 +53,8 @@ export function ResourceManagementPage({ teacherMode = false }: { teacherMode?: 
 
   useEffect(()=>{let active=true;void listManagedCourses().then(async(rows)=>{if(!active)return;setCourses(rows);if(rows[0])await chooseCourse(rows[0].id,rows)}).catch((cause)=>{if(active)setError(errorMessage(cause))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[])
 
-  function newResource(){if(!batchId||!ready)return;setForm({id:null,batchId,scope,subjectId:scope==='subject'?subjectId:null,moduleId:scope==='module'?moduleId:null,lectureId:scope==='lecture'?lectureId:null,kind:'study_material',title:'',description:'',status:'draft',releaseAt:'',position:visible.length,provider:'google_drive',url:'',actionLabel:'Open material',fileName:'',mimeType:'',sizeBytes:''});setError(null);setNotice(null)}
-  async function save(event:FormEvent<HTMLFormElement>){event.preventDefault();if(!form)return;if(!form.title.trim()||!form.url.trim()){setError('Title and protected resource link are required.');return}setSaving(true);setError(null);setNotice(null);try{await saveManagedLearningResource({id:form.id,batchId:form.batchId,scope:form.scope,subjectId:form.subjectId,moduleId:form.moduleId,lectureId:form.lectureId,kind:form.kind,title:form.title,description:form.description,status:form.status,releaseAt:form.releaseAt?new Date(form.releaseAt).toISOString():null,position:form.position,provider:form.provider,providerReference:form.url,actionLabel:form.actionLabel,fileName:form.fileName,mimeType:form.mimeType,sizeBytes:form.sizeBytes?Number(form.sizeBytes):null});await refresh(form.batchId);setNotice(form.id?'Learning resource updated.':'Learning resource created.');setForm(null)}catch(cause){setError(errorMessage(cause))}finally{setSaving(false)}}
+  function newResource(){if(!batchId||!ready)return;setForm({id:null,batchId,scope,subjectId:scope==='subject'?subjectId:null,moduleId:scope==='module'?moduleId:null,lectureId:scope==='lecture'?lectureId:null,kind:'study_material',title:'',description:'',status:'draft',releaseAt:'',position:visible.length,provider:'google_drive',url:'',actionLabel:'Open material',fileName:'',mimeType:'',sizeBytes:'',downloadable:false});setError(null);setNotice(null)}
+  async function save(event:FormEvent<HTMLFormElement>){event.preventDefault();if(!form)return;if(!form.title.trim()||!form.url.trim()){setError('Title and protected resource link are required.');return}setSaving(true);setError(null);setNotice(null);try{await saveManagedLearningResource({id:form.id,batchId:form.batchId,scope:form.scope,subjectId:form.subjectId,moduleId:form.moduleId,lectureId:form.lectureId,kind:form.kind,title:form.title,description:form.description,status:form.status,releaseAt:form.releaseAt?new Date(form.releaseAt).toISOString():null,position:form.position,provider:form.provider,providerReference:form.url,actionLabel:form.actionLabel,fileName:form.fileName,mimeType:form.mimeType,sizeBytes:form.sizeBytes?Number(form.sizeBytes):null,downloadable:form.downloadable});await refresh(form.batchId);setNotice(form.id?'Learning resource updated.':'Learning resource created.');setForm(null)}catch(cause){setError(errorMessage(cause))}finally{setSaving(false)}}
   async function remove(r:ManagedLearningResource){if(!canDelete||!window.confirm(`Delete “${r.title}”?`))return;setSaving(true);try{await deleteManagedLearningResource(r.id);await refresh(r.batchId);if(form?.id===r.id)setForm(null);setNotice('Learning resource deleted.')}catch(cause){setError(errorMessage(cause))}finally{setSaving(false)}}
 
   return <section className="admin-page resource-admin-page"><div className="container admin-shell">
@@ -91,12 +91,16 @@ export function ResourceManagementPage({ teacherMode = false }: { teacherMode?: 
       <label className="form-field admin-field-wide"><span>Description</span><textarea rows={3} value={form.description} onChange={(e)=>setForm((c)=>c&&({...c,description:e.target.value}))}/></label>
       <label className="form-field"><span>Release at</span><input type="datetime-local" value={form.releaseAt} onChange={(e)=>setForm((c)=>c&&({...c,releaseAt:e.target.value}))}/></label>
       <label className="form-field"><span>Position</span><input type="number" min={0} value={form.position} onChange={(e)=>setForm((c)=>c&&({...c,position:Number(e.target.value)}))}/></label>
-      <label className="form-field"><span>Provider</span><select value={form.provider} onChange={(e)=>setForm((c)=>c&&({...c,provider:e.target.value as LearningResourceProvider}))}><option value="google_drive">Google Drive</option><option value="external">External HTTPS</option></select></label>
+      <label className="form-field"><span>Provider</span><select value={form.provider} onChange={(e)=>setForm((c)=>{const provider=e.target.value as LearningResourceProvider;return c&&({...c,provider,downloadable:provider==='google_drive'?c.downloadable:false})})}><option value="google_drive">Google Drive</option><option value="external">External HTTPS</option></select></label>
       <label className="form-field admin-field-wide"><span>Protected resource link</span><input required type="url" inputMode="url" placeholder={form.provider==='google_drive'?'https://drive.google.com/...':'https://...'} value={form.url} onChange={(e)=>setForm((c)=>c&&({...c,url:e.target.value}))}/></label>
       <label className="form-field"><span>Student button label</span><input maxLength={120} value={form.actionLabel} onChange={(e)=>setForm((c)=>c&&({...c,actionLabel:e.target.value}))}/></label>
       <label className="form-field"><span>File name</span><input maxLength={255} value={form.fileName} onChange={(e)=>setForm((c)=>c&&({...c,fileName:e.target.value}))}/></label>
       <label className="form-field"><span>MIME type</span><input maxLength={160} placeholder="application/pdf" value={form.mimeType} onChange={(e)=>setForm((c)=>c&&({...c,mimeType:e.target.value}))}/></label>
       <label className="form-field"><span>Size in bytes</span><input type="number" min={0} value={form.sizeBytes} onChange={(e)=>setForm((c)=>c&&({...c,sizeBytes:e.target.value}))}/></label>
+      {form.provider==='google_drive' && <label className="resource-download-permission form-field admin-field-wide">
+        <input type="checkbox" checked={form.downloadable} onChange={(e)=>setForm((c)=>c&&({...c,downloadable:e.target.checked}))}/>
+        <span><strong>Allow students to download this file</strong><small>Leave unchecked for protected in-page viewing only. Download permission is enforced by the protected server.</small></span>
+      </label>}
     </div><div className="admin-form-actions"><button className="button button-small" type="submit" disabled={saving}>{saving?'Saving…':'Save resource'}</button><button className="admin-text-button" type="button" disabled={saving} onClick={()=>setForm(null)}>Cancel</button></div></form></AdminDialog>}
   </div></section>
 }

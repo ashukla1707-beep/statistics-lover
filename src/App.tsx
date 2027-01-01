@@ -40,6 +40,10 @@ const StudentTestsPage=lazy(()=>import('./features/courses/StudentTestsPage').th
 const StudentPerformancePage=lazy(()=>import('./features/courses/StudentPerformancePage').then((module)=>({default:module.StudentPerformancePage})))
 const StudentTestAttemptPage=lazy(()=>import('./features/courses/StudentTestAttemptPage').then((module)=>({default:module.StudentTestAttemptPage})))
 const LecturePlayerPage=lazy(()=>import('./features/courses/LecturePlayerPage').then((module)=>({default:module.LecturePlayerPage})))
+const ResourceViewerPage=lazy(()=>import('./features/courses/ResourceViewerPage').then((module)=>({default:module.ResourceViewerPage})))
+const LiveClassroomPage=lazy(()=>import('./features/courses/LiveClassroomPage').then((module)=>({default:module.LiveClassroomPage})))
+const RecordingPlayerPage=lazy(()=>import('./features/courses/RecordingPlayerPage').then((module)=>({default:module.RecordingPlayerPage})))
+const RecordingTemplatePage=lazy(()=>import('./features/courses/RecordingTemplatePage').then((module)=>({default:module.RecordingTemplatePage})))
 const DashboardPage=lazy(()=>import('./features/dashboard/DashboardPage').then((module)=>({default:module.DashboardPage})))
 const StorePage=lazy(()=>import('./features/commerce/StorePage').then((module)=>({default:module.StorePage})))
 const MyOrdersPage=lazy(()=>import('./features/commerce/MyOrdersPage').then((module)=>({default:module.MyOrdersPage})))
@@ -85,6 +89,99 @@ function PageReturnRestoration() {
   const location = useLocation()
   const navigate = useNavigate()
   const routeKey = location.pathname + location.search
+
+  // Keep scroll positions per browser-history entry. A single global scroll
+  // record is overwritten by the recording route and loses the course-list
+  // position when the student exits fullscreen or presses Back.
+  useEffect(() => {
+    const entryKey = `statistics-lover:history-scroll:v1:${location.key}`
+    let restoring = false
+    let restored = false
+    let restoreFrame = 0
+    let restoreTimeout = 0
+    let resizeObserver: ResizeObserver | null = null
+    let savedPosition: { pathname?: string; search?: string; scrollX?: number; scrollY?: number } | null = null
+
+    const saveEntryScroll = () => {
+      if (restoring && !restored) return
+      try {
+        sessionStorage.setItem(entryKey, JSON.stringify({
+          pathname: location.pathname,
+          search: location.search,
+          scrollX: window.scrollX,
+          scrollY: window.scrollY,
+        }))
+      } catch {
+        // Session storage is optional; browser history still works normally.
+      }
+    }
+
+    const finishRestore = (force = false) => {
+      if (restored) return
+      const targetY = Math.max(0, Number(savedPosition?.scrollY) || 0)
+      const maximumY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+      if (!force && maximumY + 24 < targetY) return
+
+      restored = true
+      restoring = false
+      window.scrollTo({
+        left: Math.max(0, Number(savedPosition?.scrollX) || 0),
+        top: Math.min(targetY, maximumY),
+        behavior: 'instant',
+      })
+      resizeObserver?.disconnect()
+      if (restoreTimeout) window.clearTimeout(restoreTimeout)
+      saveEntryScroll()
+    }
+
+    window.history.scrollRestoration = 'manual'
+    try {
+      const saved = sessionStorage.getItem(entryKey)
+      const parsed = saved ? JSON.parse(saved) as {
+        pathname?: string
+        search?: string
+        scrollX?: number
+        scrollY?: number
+      } : null
+      savedPosition = parsed
+    } catch {
+      savedPosition = null
+    }
+
+    if (
+      savedPosition?.pathname === location.pathname
+      && savedPosition.search === location.search
+    ) {
+      restoring = true
+      resizeObserver = typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => finishRestore(false))
+      resizeObserver?.observe(document.documentElement)
+
+      const attemptRestore = () => {
+        finishRestore(false)
+        if (!restored) restoreFrame = window.requestAnimationFrame(attemptRestore)
+      }
+      restoreFrame = window.requestAnimationFrame(attemptRestore)
+      // If the current page content is shorter than the saved position even
+      // after loading, restore to the maximum available position eventually.
+      restoreTimeout = window.setTimeout(() => finishRestore(true), 10_000)
+    } else {
+      window.scrollTo({ left: 0, top: 0, behavior: 'instant' })
+      saveEntryScroll()
+    }
+
+    window.addEventListener('scroll', saveEntryScroll, { passive: true })
+    window.addEventListener('pagehide', saveEntryScroll)
+    return () => {
+      if (restoreFrame) window.cancelAnimationFrame(restoreFrame)
+      if (restoreTimeout) window.clearTimeout(restoreTimeout)
+      resizeObserver?.disconnect()
+      saveEntryScroll()
+      window.removeEventListener('scroll', saveEntryScroll)
+      window.removeEventListener('pagehide', saveEntryScroll)
+    }
+  }, [location.key, location.pathname, location.search])
 
   useEffect(() => {
     const readState = (): PageReturnState | null => {
@@ -227,6 +324,7 @@ export default function App() {
         <PageReturnRestoration />
       <NativeReadySignal />
       <Routes>
+      <Route path="recording-template" element={<RecordingTemplatePage />} />
       <Route
         path="learn/:batchId/test/:scheduleId"
         element={
@@ -241,6 +339,19 @@ export default function App() {
       />
 
       <Route
+        path="learn/:batchId/resource/:resourceId"
+        element={
+          <RequireAuth
+            loadingFallback={<div className="lecture-player-loading">Loading protected study material…</div>}
+            anonymousFallback={<Navigate to="/login" replace />}
+            suspendedFallback={<Navigate to="/account-suspended" replace />}
+          >
+            <ResourceViewerPage />
+          </RequireAuth>
+        }
+      />
+
+      <Route
         path="learn/:batchId/lecture/:lectureId"
         element={
           <RequireAuth
@@ -249,6 +360,31 @@ export default function App() {
             suspendedFallback={<Navigate to="/account-suspended" replace />}
           >
             <LecturePlayerPage />
+          </RequireAuth>
+        }
+      />
+
+      <Route
+        path="learn/:batchId/live/:lectureId"
+        element={
+          <RequireAuth
+            loadingFallback={<div className="lecture-player-loading">Preparing live classroom…</div>}
+            anonymousFallback={<Navigate to="/login" replace />}
+            suspendedFallback={<Navigate to="/account-suspended" replace />}
+          >
+            <LiveClassroomPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="recording/:recordingId"
+        element={
+          <RequireAuth
+            loadingFallback={<div className="lecture-player-loading">Loading class recording…</div>}
+            anonymousFallback={<Navigate to="/login" replace />}
+            suspendedFallback={<Navigate to="/account-suspended" replace />}
+          >
+            <RecordingPlayerPage />
           </RequireAuth>
         }
       />

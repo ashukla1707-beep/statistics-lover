@@ -44,6 +44,7 @@ export interface StudentLearningResource {
   fileName: string | null
   mimeType: string | null
   sizeBytes: number | null
+  downloadable: boolean
   position: number
 }
 
@@ -53,6 +54,25 @@ export interface LectureDeliveryAction {
   provider: 'google_meet' | 'google_drive' | 'cloudflare_stream' | 'external' | 'supabase_storage'
   actionUrl: string
   label: string
+}
+
+export interface StudentLecturePlayerContext {
+  lectureId: string
+  lectureTitle: string
+  durationMinutes: number | null
+  moduleTitle: string
+  subjectTitle: string
+  batchTitle: string
+  courseTitle: string
+  action: LectureDeliveryAction | null
+}
+
+export interface StudentLiveClassroomAccess {
+  lectureId: string
+  hasLiveClassroom: boolean
+  classEnded: boolean
+  recordingId: string | null
+  recordingStatus: string | null
 }
 
 type SubjectRow = {
@@ -181,6 +201,53 @@ export async function loadBatchLearningContent(batchId: string): Promise<Student
   }))
 }
 
+export async function loadStudentLecturePlayerContext(
+  batchId: string,
+  lectureId: string,
+): Promise<StudentLecturePlayerContext | null> {
+  const { data, error } = await requireSupabase().rpc('get_student_lecture_player_context', {
+    target_batch: batchId,
+    target_lecture: lectureId,
+  })
+  if (error) throw error
+
+  const row = (data as Array<{
+    lecture_id: string
+    lecture_title: string
+    duration_minutes: number | null
+    module_title: string
+    subject_title: string
+    batch_title: string
+    course_title: string
+    action_kind: 'join' | 'watch' | null
+    provider: LectureDeliveryAction['provider'] | null
+    action_url: string | null
+    label: string | null
+  }> | null)?.[0]
+  if (!row) return null
+
+  const action: LectureDeliveryAction | null = row.provider && row.action_kind
+    ? {
+      lectureId: row.lecture_id,
+      actionKind: row.action_kind,
+      provider: row.provider,
+      actionUrl: row.action_url ?? '',
+      label: row.label || (row.action_kind === 'watch' ? 'Watch recording' : 'Join live class'),
+    }
+    : null
+
+  return {
+    lectureId: row.lecture_id,
+    lectureTitle: row.lecture_title,
+    durationMinutes: row.duration_minutes,
+    moduleTitle: row.module_title,
+    subjectTitle: row.subject_title,
+    batchTitle: row.batch_title,
+    courseTitle: row.course_title,
+    action,
+  }
+}
+
 export async function loadBatchDeliveryActions(batchId: string): Promise<LectureDeliveryAction[]> {
   const { data, error } = await requireSupabase().rpc('get_batch_delivery_actions', {
     target_batch: batchId,
@@ -204,6 +271,158 @@ export async function loadBatchLectureVideoIds(batchId: string): Promise<string[
   return ((data ?? []) as Array<{ lecture_id: string }>).map((row) => row.lecture_id)
 }
 
+export async function loadBatchLiveClassroomRecordingIds(batchId: string): Promise<Array<{ lectureId: string; recordingId: string }>> {
+  const { data, error } = await requireSupabase().rpc('get_batch_live_classroom_recording_ids', { target_batch: batchId })
+  if (error) throw error
+  return ((data ?? []) as Array<{ lecture_id: string; recording_id: string }>).map((row) => ({
+    lectureId: row.lecture_id,
+    recordingId: row.recording_id,
+  }))
+}
+
+type LiveClassroomAccessRow = {
+  lecture_id: string
+  has_live_classroom: boolean
+  class_ended: boolean
+  recording_id: string | null
+  recording_status: string | null
+}
+
+export async function loadBatchLiveClassroomAccess(batchId: string): Promise<StudentLiveClassroomAccess[]> {
+  const { data, error } = await requireSupabase().rpc('get_batch_live_classroom_access', {
+    target_batch: batchId,
+  })
+  if (error) throw error
+  return ((data ?? []) as LiveClassroomAccessRow[]).map((row) => ({
+    lectureId: row.lecture_id,
+    hasLiveClassroom: row.has_live_classroom,
+    classEnded: row.class_ended,
+    recordingId: row.recording_id,
+    recordingStatus: row.recording_status,
+  }))
+}
+
+type DrivePlaybackSessionMessage = {
+  type: 'SET_DRIVE_SESSION' | 'CLEAR_DRIVE_SESSION' | 'PING_DRIVE_SESSION_WORKER'
+  accessToken?: string
+  publishableKey?: string
+  supabaseUrl?: string
+  expiresAt?: number
+}
+
+function postDrivePlaybackSession(worker: ServiceWorker, message: DrivePlaybackSessionMessage): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const channel = new MessageChannel()
+    const timeout = window.setTimeout(() => {
+      channel.port1.close()
+      reject(new Error('Secure recording session setup timed out.'))
+    }, 5000)
+    channel.port1.onmessage = (event: MessageEvent<{ ok?: boolean; error?: string; version?: number }>) => {
+      window.clearTimeout(timeout)
+      channel.port1.close()
+      if (event.data?.ok && (message.type !== 'PING_DRIVE_SESSION_WORKER' || event.data.version === 2)) resolve()
+      else reject(new Error(event.data?.error || 'This browser needs the latest secure playback worker.'))
+    }
+    worker.postMessage(message, [channel.port2])
+  })
+}
+
+export async function syncStudentDrivePlaybackSession(
+  accessToken: string | null,
+  expiresAt?: number,
+): Promise<void> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
+  const worker = navigator.serviceWorker.controller
+  if (!worker) return
+  if (!accessToken) {
+    await postDrivePlaybackSession(worker, { type: 'CLEAR_DRIVE_SESSION' })
+    return
+  }
+  await postDrivePlaybackSession(worker, {
+    type: 'SET_DRIVE_SESSION',
+    accessToken,
+    publishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim(),
+    supabaseUrl: import.meta.env.VITE_SUPABASE_URL?.trim(),
+    expiresAt,
+  })
+}
+
+async function loadStudentDrivePlaybackRoute(
+  resourceType: 'lecture' | 'resource',
+  resourceId: string,
+): Promise<string> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    throw new Error('Secure Google Drive playback is not supported by this browser.')
+  }
+  if (!/^[0-9a-f-]{36}$/i.test(resourceId)) throw new Error('A valid resource ID is required.')
+
+  const client = requireSupabase()
+  const { data, error } = await client.auth.getSession()
+  if (error || !data.session?.access_token) throw new Error('Sign in again to open this Drive file.')
+
+  const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+  await navigator.serviceWorker.ready
+
+  const waitForControllerReplacement = async (previousWorker: ServiceWorker | null) => {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(() => {
+        navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
+        reject(new Error('The secure Drive player could not update. Refresh the page and try again.'))
+      }, 15_000)
+      const finish = () => {
+        const current = navigator.serviceWorker.controller
+        if (!current || current === previousWorker) return
+        window.clearTimeout(timeout)
+        navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
+        resolve()
+      }
+      const onControllerChange = () => finish()
+      navigator.serviceWorker.addEventListener('controllerchange', onControllerChange)
+      void registration.update().then(finish).catch((cause: unknown) => {
+        window.clearTimeout(timeout)
+        navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
+        reject(cause)
+      })
+    })
+  }
+
+  let worker = navigator.serviceWorker.controller
+  if (worker) {
+    try {
+      await postDrivePlaybackSession(worker, { type: 'PING_DRIVE_SESSION_WORKER' })
+    } catch {
+      worker = null
+    }
+  }
+  if (!worker) {
+    await waitForControllerReplacement(navigator.serviceWorker.controller)
+    worker = navigator.serviceWorker.controller
+    if (!worker) throw new Error('The secure Drive player could not take control of this page. Refresh and try again.')
+    await postDrivePlaybackSession(worker, { type: 'PING_DRIVE_SESSION_WORKER' })
+  }
+
+  await postDrivePlaybackSession(worker, {
+    type: 'SET_DRIVE_SESSION',
+    accessToken: data.session.access_token,
+    publishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim(),
+    supabaseUrl: import.meta.env.VITE_SUPABASE_URL?.trim(),
+    expiresAt: data.session.expires_at,
+  })
+
+  return new URL(
+    '/__sl-drive-playback/' + resourceType + '/' + encodeURIComponent(resourceId),
+    window.location.origin,
+  ).toString()
+}
+
+export async function loadStudentDriveRecordingPlayback(lectureId: string): Promise<string> {
+  return loadStudentDrivePlaybackRoute('lecture', lectureId)
+}
+
+export async function loadStudentDriveResourcePlayback(resourceId: string): Promise<string> {
+  return loadStudentDrivePlaybackRoute('resource', resourceId)
+}
+
 export async function loadStudentLectureVideoPlayback(batchId: string, lectureId: string): Promise<string | null> {
   const client = requireSupabase()
   const { data, error } = await client.rpc('get_lecture_video_playback', {
@@ -223,13 +442,21 @@ export async function loadStudentLectureVideoPlayback(batchId: string, lectureId
 }
 
 export async function loadBatchLearningResources(batchId: string): Promise<StudentLearningResource[]> {
-  const { data, error } = await requireSupabase().rpc('get_batch_learning_resources', {
-    target_batch: batchId,
-  })
+  const client = requireSupabase()
+  const [{ data, error }, { data: permissionRows, error: permissionError }] = await Promise.all([
+    client.rpc('get_batch_learning_resources', { target_batch: batchId }),
+    client.rpc('get_batch_learning_resource_download_flags', { target_batch: batchId }),
+  ])
 
   if (error) throw error
+  if (permissionError) throw permissionError
 
-  return ((data ?? []) as LearningResourceRow[]).map((row) => ({
+  const downloadableByResource = new Map(
+    ((permissionRows ?? []) as Array<{ resource_id: string; downloadable: boolean }>)
+      .map((row) => [row.resource_id, row.downloadable === true]),
+  )
+
+  return Promise.all(((data ?? []) as LearningResourceRow[]).map(async (row) => ({
     id: row.resource_id,
     scope: row.resource_scope,
     subjectId: row.subject_id,
@@ -239,11 +466,14 @@ export async function loadBatchLearningResources(batchId: string): Promise<Stude
     title: row.title,
     description: row.description,
     provider: row.provider,
-    actionUrl: row.action_url,
+    actionUrl: row.provider === 'google_drive'
+      ? await loadStudentDriveResourcePlayback(row.resource_id)
+      : row.action_url,
     actionLabel: row.action_label,
     fileName: row.file_name,
     mimeType: row.mime_type,
     sizeBytes: row.size_bytes,
+    downloadable: downloadableByResource.get(row.resource_id) === true,
     position: row.resource_position,
-  }))
+  })))
 }

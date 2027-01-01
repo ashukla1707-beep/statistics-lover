@@ -6,7 +6,7 @@ import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner@3";
 const BUCKET = "lecture-recordings";
 const SIGNED_URL_TTL_SECONDS = 7 * 60 * 60;
 const corsHeaders = {
-  "access-control-allow-headers": "authorization, apikey, content-type, x-client-info, range, if-range",
+  "access-control-allow-headers": "authorization, apikey, content-type, x-client-info, range, if-range, x-statistics-lover-resource-viewer",
   "access-control-allow-methods": "GET, HEAD, OPTIONS",
   "access-control-allow-origin": "*",
   "cache-control": "private, no-store",

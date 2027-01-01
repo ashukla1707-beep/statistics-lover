@@ -47,7 +47,7 @@ Email remains enabled by default for students; WhatsApp remains opt-in and requi
 ## Post-merge verification
 
 1. Apply the timestamped migration with the normal Supabase migration release process.
-2. Add/verify the two Vault secrets and provider secrets above.
+2. Configure the Resend and WhatsApp provider secrets in the Edge Function first. Only after providers are ready, add/verify the two Vault scheduler secrets above; otherwise the worker can exhaust its five retries while credentials are missing.
 3. Confirm the cron job exists:
    ```sql
    select jobname, schedule, active

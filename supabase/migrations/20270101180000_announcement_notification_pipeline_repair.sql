@@ -43,6 +43,33 @@ begin
     return 0;
   end if;
 
+  -- Reconcile earlier deliveries when an announcement's audience is edited.
+  -- A recipient who is no longer active/eligible must not retain the old inbox item.
+  delete from public.in_app_notifications n
+   where n.source_type = 'announcement'
+     and n.source_id = a.id
+     and not exists (
+       select 1
+       from public.profiles p
+       join public.user_roles ur
+         on ur.user_id = p.id
+        and ur.role = 'student'::public.app_role
+       where p.id = n.user_id
+         and p.account_status = 'active'::public.account_status
+         and (
+           a.scope = 'global'::public.announcement_scope
+           or exists (
+             select 1
+             from public.enrollments e
+             where e.student_id = p.id
+               and e.batch_id = a.batch_id
+               and e.status = 'active'::public.enrollment_status
+               and (e.access_starts_at is null or e.access_starts_at <= coalesce(a.publish_at, now()))
+               and (e.access_ends_at is null or e.access_ends_at > coalesce(a.publish_at, now()))
+           )
+         )
+     );
+
   for recipient in
     select distinct p.id
     from public.profiles p
@@ -119,6 +146,35 @@ begin
 
   -- Disabling a channel cancels jobs which have not started. Do not interfere
   -- with a worker that has already claimed a row or with completed deliveries.
+  -- Remove queued jobs from people who are no longer in the announcement audience.
+  update public.notification_outbox o
+     set status = 'skipped'::public.notification_delivery_status,
+         locked_at = null,
+         last_error = 'Recipient is no longer in the announcement audience.'
+   where o.announcement_id = a.id
+     and o.status in ('pending'::public.notification_delivery_status, 'failed'::public.notification_delivery_status)
+     and not exists (
+       select 1
+       from public.profiles p
+       join public.user_roles ur
+         on ur.user_id = p.id
+        and ur.role = 'student'::public.app_role
+       where p.id = o.user_id
+         and p.account_status = 'active'::public.account_status
+         and (
+           a.scope = 'global'::public.announcement_scope
+           or exists (
+             select 1
+             from public.enrollments e
+             where e.student_id = p.id
+               and e.batch_id = a.batch_id
+               and e.status = 'active'::public.enrollment_status
+               and (e.access_starts_at is null or e.access_starts_at <= coalesce(a.publish_at, now()))
+               and (e.access_ends_at is null or e.access_ends_at > coalesce(a.publish_at, now()))
+           )
+         )
+     );
+
   if not a.email_requested then
     update public.notification_outbox
        set status = 'skipped'::public.notification_delivery_status,
@@ -506,6 +562,24 @@ begin
        p.account_status <> 'active'::public.account_status
        or a.status <> 'published'::public.announcement_status
        or (a.expires_at is not null and a.expires_at <= now())
+       or not exists (
+         select 1
+         from public.user_roles ur
+         where ur.user_id = p.id
+           and ur.role = 'student'::public.app_role
+       )
+       or (
+         a.scope <> 'global'::public.announcement_scope
+         and not exists (
+           select 1
+           from public.enrollments e
+           where e.student_id = p.id
+             and e.batch_id = a.batch_id
+             and e.status = 'active'::public.enrollment_status
+             and (e.access_starts_at is null or e.access_starts_at <= coalesce(a.publish_at, now()))
+             and (e.access_ends_at is null or e.access_ends_at > coalesce(a.publish_at, now()))
+         )
+       )
        or (
          o.channel = 'email'::public.notification_channel
          and (

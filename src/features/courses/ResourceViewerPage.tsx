@@ -93,14 +93,12 @@ export function ResourceViewerPage() {
     const loadingTask = getDocument({
       url: resource.actionUrl,
       withCredentials: true,
-      isEvalSupported: false,
       disableAutoFetch: false,
       disableRange: false,
     })
     void loadingTask.promise
       .then((document) => {
         if (!active) {
-          void document.destroy()
           return
         }
         setDocumentProxy(document)

@@ -1,3 +1,39 @@
+## Latest handoff update — January 1, 2027: enter native video fullscreen on Watch and return to the same Learning page position
+
+### User's observed flow
+- User shared four mobile screenshots. Existing Watch tap requested fullscreen on `document.documentElement`, which showed the entire recording route in portrait (screenshot 1). A second tap/double tap on the video entered the browser's native video fullscreen (screenshot 2), which is the desired initial screen.
+- Exiting native fullscreen returned to the Learning page, but scroll/history restoration could land at a different lecture-list position (screenshot 3 rather than desired screenshot 4). The standalone RecordingPlayerPage also had a hard-coded Dashboard back link.
+
+### Native fullscreen on the original Watch gesture
+- Updated `src/features/courses/playerFullscreen.ts` with `armRecordingVideoFullscreenFromGesture()` / `consumeRecordingVideoFullscreenGesture()`. The R2 Watch click now arms a one-time native-video fullscreen request instead of requesting fullscreen on the document root.
+- `src/features/courses/LearningPage.tsx` preloads `RecordingPlayerPage` when the Learning page module loads. On the R2 class recording Watch link, it handles a normal left click, calls the arm helper, and uses `flushSync(() => navigate('/recording/<id>', ...))` so the destination component and its real `<video>` element mount synchronously while the click's transient browser activation is still available.
+- `RecordingPlayerPage.tsx` consumes the one-time request in the video ref callback, enables native video controls, and calls `video.requestFullscreen()` (or WebKit `webkitEnterFullscreen()`) directly on the video element. This targets the browser-native video fullscreen UI rather than the whole-page portrait fullscreen used before. If the browser rejects the request, native controls are switched off again and the redesigned inline player remains usable; no original Drive URL or auth/security path changes.
+- Standard `fullscreenchange` and WebKit `webkitbeginfullscreen` / `webkitendfullscreen` events are tracked. Native fullscreen exit calls the back-navigation handler, which pops the recording route and returns to the prior Learning page history entry. The inline fallback's **Back to course** button uses the same history-aware navigation, with the saved return route as a fallback.
+- Native controls are enabled in React state as well as on the DOM element, so a state update after fullscreen entry does not remove the browser controls.
+
+### Correct course-list return position
+- Added history-entry keyed scroll storage to `PageReturnRestoration` in `src/App.tsx`, using `location.key` rather than one global route scroll record. The old single global record was overwritten by the recording route and could lose the Learning page's scroll position.
+- Browser `history.scrollRestoration` is set to manual for SPA navigation; each history entry's X/Y is saved in sessionStorage on scroll and pagehide, restored when returning to that exact entry.
+- The restoration waits until the page's document height is sufficient for the saved Y position, using ResizeObserver and animation-frame checks, since LearningPage loads its lecture list asynchronously. A 10-second fallback restores to the maximum available position if the target remains unreachable.
+- This is intended to put the student back at the same course/batch lecture cards (including the Watch recording buttons) after exiting fullscreen.
+
+### Verification
+- GitHub Quality #1372 (run ID `53144892112`) PASSED:
+  - Supabase migration version validation
+  - TypeScript
+  - 33 unit tests
+  - ESLint
+  - Production build
+- Latest app branch commit: `39a599383d9f97e66f153e7af0b818f588fb0693`.
+- PR #99 remains OPEN / DRAFT / UNMERGED. No Supabase backend, R2, or Production changes were made in this UI/navigation task.
+- A fresh Cloudflare frontend deployment is required to verify the native video fullscreen gesture and return-scroll behavior on the user's Android phone. No Cloudflare deploy was performed from this session.
+
+### Acceptance test after Cloudflare rebuild
+1. Open the same batch page and scroll to the lecture list showing Ad test 8/9 Watch recording.
+2. Tap Watch recording once. It should open the browser's native video fullscreen directly without the intermediate portrait page/double tap.
+3. Wait for the saved R2 MP4/HLS recording to load and start; verify native fullscreen controls work.
+4. Press the native fullscreen Back/close control or Android Back once. It should exit playback and return to the same Learning page entry and saved lecture-list scroll position.
+5. If the browser blocks fullscreen on a source-less video element during the click commit, it should gracefully show the responsive inline player rather than break playback/navigation. Record this browser-specific behavior before considering the flow universally supported.
 ## Latest handoff update — January 1, 2027: responsive saved-recording player redesign
 
 ### User request and screenshot findings

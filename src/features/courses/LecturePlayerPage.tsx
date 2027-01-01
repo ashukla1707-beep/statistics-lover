@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-");
 import {
   loadStudentLecturePlayerContext,
   loadStudentLectureVideoPlayback,
@@ -369,7 +368,7 @@ export function LecturePlayerPage() {
 
   if (!state.loaded) return <div className="lecture-player-loading">Loading recording…</div>
 
-  if (state.error || !state.enrollment || !state.lecture || !state.action) {
+  if (state.error || !state.lecture || !state.action) {
     return (
       <main className="lecture-player-page">
         <div className="lecture-player-shell lecture-player-shell-error">

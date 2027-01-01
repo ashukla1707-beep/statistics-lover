@@ -89,6 +89,65 @@ function PageReturnRestoration() {
   const navigate = useNavigate()
   const routeKey = location.pathname + location.search
 
+  // Keep scroll positions per browser-history entry. A single global scroll
+  // record is overwritten by the recording route and loses the course-list
+  // position when the student exits fullscreen or presses Back.
+  useEffect(() => {
+    const entryKey = `statistics-lover:history-scroll:v1:${location.key}`
+    const saveEntryScroll = () => {
+      try {
+        sessionStorage.setItem(entryKey, JSON.stringify({
+          pathname: location.pathname,
+          search: location.search,
+          scrollX: window.scrollX,
+          scrollY: window.scrollY,
+        }))
+      } catch {
+        // Session storage is optional; browser history still works normally.
+      }
+    }
+
+    window.history.scrollRestoration = 'manual'
+    let restoreFrame = 0
+    try {
+      const saved = sessionStorage.getItem(entryKey)
+      const parsed = saved ? JSON.parse(saved) as {
+        pathname?: string
+        search?: string
+        scrollX?: number
+        scrollY?: number
+      } : null
+      if (parsed?.pathname === location.pathname && parsed.search === location.search) {
+        restoreFrame = window.requestAnimationFrame(() => {
+          window.scrollTo({
+            left: Number(parsed.scrollX) || 0,
+            top: Number(parsed.scrollY) || 0,
+            behavior: 'instant',
+          })
+          saveEntryScroll()
+        })
+      } else {
+        restoreFrame = window.requestAnimationFrame(() => {
+          window.scrollTo({ left: 0, top: 0, behavior: 'instant' })
+          saveEntryScroll()
+        })
+      }
+    } catch {
+      restoreFrame = window.requestAnimationFrame(() => {
+        window.scrollTo({ left: 0, top: 0, behavior: 'instant' })
+      })
+    }
+
+    window.addEventListener('scroll', saveEntryScroll, { passive: true })
+    window.addEventListener('pagehide', saveEntryScroll)
+    return () => {
+      window.cancelAnimationFrame(restoreFrame)
+      saveEntryScroll()
+      window.removeEventListener('scroll', saveEntryScroll)
+      window.removeEventListener('pagehide', saveEntryScroll)
+    }
+  }, [location.key, location.pathname, location.search])
+
   useEffect(() => {
     const readState = (): PageReturnState | null => {
       try {

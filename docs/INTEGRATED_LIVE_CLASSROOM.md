@@ -114,3 +114,18 @@ The private Development bucket `statistics-lover-recordings-temp` and the four `
 ## Current rollout boundary
 
 The integrated classroom and recording schema are deployed to Supabase Development. The R2 MP4 migration is applied and the private R2 bucket/secrets are configured. Current Development Edge Functions are `livekit-recording` v10, `livekit-token` v13 and `livekit-webhook` v10 (all ACTIVE). The fullscreen audio-sink and teacher-side approved-microphone subscription fixes are on feature branch `feature/integrated-live-classroom-attendance`; GitHub Quality run #1176 passed migration validation, TypeScript, SVG unit tests, ESLint and build. Matching Vercel Preview `https://statistics-lover-agle2w5sl-statistics-lover.vercel.app` is READY from application commit `2f0851e30e227ccb079a588d8b7253d5ca4cd416`. Two earlier MP4 files have been created, verified non-empty in R2, and marked ready. Separate-device acceptance of the latest fullscreen and permission changes is still pending. Production is unchanged.
+
+
+## Recording template origin validation — January 2, 2027
+
+The `livekit-recording` start action requires the Egress custom template to be served from the same approved Statistics Lover origin as the classroom page. Keep this host allowlist current when the Vercel or Cloudflare deployment domains change.
+
+Accepted origins:
+- `https://statistics-lover.vercel.app` and Vercel project preview aliases matching `statistics-lover-*-statistics-lover.vercel.app`.
+- Stable Cloudflare Worker origin `https://statistics-lover.hiddenlovewithstatistics.workers.dev`.
+- Cloudflare preview origins matching `<6–16 hex deployment id>-statistics-lover.hiddenlovewithstatistics.workers.dev`.
+- The legacy fixed classroom preview hostname retained for compatibility.
+
+The template URL must be exactly the same origin plus `/recording-template`; HTTPS is mandatory and query strings/fragments are rejected. This restriction remains separate from authenticated staff authorization and lecture assignment checks. Unknown hosts must not be broadly accepted.
+
+Ad test 11 exposed the old eight-character-only Cloudflare preview check: the start request returned HTTP 400 before a recording row or Egress job was created. Development `livekit-recording` v23 applies the expanded validation and emits safe host/path/reason diagnostics on rejection. A new live class is still required to prove that Egress starts, finalizes, stores a non-empty MP4 in private R2 and becomes playable. The ended Ad test 11 session has no recoverable recording.

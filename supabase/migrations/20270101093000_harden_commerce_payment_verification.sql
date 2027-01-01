@@ -500,6 +500,53 @@ with check ((select private.is_active_user()) and (select private.has_role('owne
 create policy commerce_coupons_delete_owner on public.commerce_coupons for delete to authenticated
 using ((select private.is_active_user()) and (select private.has_role('owner'::public.app_role)));
 
+-- Commerce runtime settings affect payment acceptance and offline payment
+-- instructions. Admins may manage ordinary operational settings, but only
+-- the Owner may change any commerce_* setting, even through direct table REST.
+drop policy if exists app_settings_update_admin on public.app_settings;
+create policy app_settings_update_admin on public.app_settings for update to authenticated
+using (
+  (select private.is_active_user())
+  and (select private.has_any_role(array['admin','owner']::public.app_role[]))
+  and (key not like 'commerce_%' or (select private.has_role('owner'::public.app_role)))
+)
+with check (
+  (select private.is_active_user())
+  and (select private.has_any_role(array['admin','owner']::public.app_role[]))
+  and (key not like 'commerce_%' or (select private.has_role('owner'::public.app_role)))
+);
+
+create or replace function public.save_app_setting(target_key text,target_value jsonb)
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+begin
+  if not private.is_active_user() then
+    raise exception 'Active account required';
+  end if;
+
+  if coalesce(target_key,'') like 'commerce\_%' escape '\\' then
+    if not private.has_role('owner'::public.app_role) then
+      raise exception 'Owner required to change Commerce settings';
+    end if;
+  elsif not private.has_any_role(array['admin','owner']::public.app_role[]) then
+    raise exception 'Admin or owner required';
+  end if;
+
+  if not exists(select 1 from public.app_settings where key=target_key) then
+    raise exception 'Unknown setting key';
+  end if;
+
+  update public.app_settings
+     set value=target_value,
+         updated_by=auth.uid(),
+         updated_at=now()
+   where key=target_key;
+end;
+$function$;
+
 -- Manual enrollment management is another path around paid checkout. Keep
 -- enrollment reads available to Admin/Owner, but make manual grants/changes
 -- Owner-only. Payment webhooks/finalization run server-side and bypass RLS.

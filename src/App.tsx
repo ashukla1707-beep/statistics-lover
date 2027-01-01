@@ -136,7 +136,13 @@ function PageReturnRestoration() {
     window.history.scrollRestoration = 'manual'
     try {
       const saved = sessionStorage.getItem(entryKey)
-      savedPosition = saved ? JSON.parse(saved) as typeof savedPosition : null
+      const parsed = saved ? JSON.parse(saved) as {
+        pathname?: string
+        search?: string
+        scrollX?: number
+        scrollY?: number
+      } : null
+      savedPosition = parsed
     } catch {
       savedPosition = null
     }

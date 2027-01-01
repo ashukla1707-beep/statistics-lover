@@ -207,6 +207,28 @@ begin
   ) then
     raise exception 'authenticated role can directly execute the private finalizer';
   end if;
+
+  if has_function_privilege(
+    'authenticated',
+    'public.bind_commerce_provider_order(uuid,public.commerce_payment_provider,text)',
+    'EXECUTE'
+  ) then
+    raise exception 'authenticated role can directly bind gateway orders';
+  end if;
+  if has_function_privilege(
+    'authenticated',
+    'public.record_verified_commerce_payment(uuid,public.commerce_payment_provider,text,text,bigint,text,jsonb)',
+    'EXECUTE'
+  ) then
+    raise exception 'authenticated role can directly record captured gateway payments';
+  end if;
+  if has_function_privilege(
+    'anon',
+    'public.mark_commerce_order_paid(uuid,text,bigint,text,boolean)',
+    'EXECUTE'
+  ) then
+    raise exception 'anonymous role can manually verify payments';
+  end if;
 end $$;
 
 -- Admin is a legitimate reviewer but may not verify payments, change price or

@@ -16,7 +16,7 @@ export function ResourceViewerPage() {
   const routeState = location.state as RouteState | null
   const returnTo = routeState?.returnTo || `/learn/${batchId}`
   const navigationResource = routeState?.resource
-  const safeNavigationResource = (() => {
+  const safeNavigationResource = useMemo(() => {
     if (
       !navigationResource
       || navigationResource.id !== resourceId
@@ -31,16 +31,23 @@ export function ResourceViewerPage() {
     } catch {
       return null
     }
-  })()
+  }, [navigationResource, resourceId])
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const renderTaskRef = useRef<{ cancel: () => void } | null>(null)
-  const [resource, setResource] = useState<StudentLearningResource | null>(safeNavigationResource)
-  const [documentProxy, setDocumentProxy] = useState<PdfDocument | null>(null)
+  const [loadedResource, setLoadedResource] = useState<StudentLearningResource | null>(null)
+  const [loadedDocument, setLoadedDocument] = useState<{ resourceId: string; document: PdfDocument } | null>(null)
+  const [resourceLoadError, setResourceLoadError] = useState<{ resourceId: string; message: string } | null>(null)
   const [pageNumber, setPageNumber] = useState(1)
   const [scale, setScale] = useState(1)
-  const [loading, setLoading] = useState(!safeNavigationResource)
   const [rendering, setRendering] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [previewError, setPreviewError] = useState<string | null>(null)
+
+  const resource = safeNavigationResource ?? (loadedResource?.id === resourceId ? loadedResource : null)
+  const documentProxy = loadedDocument?.resourceId === resourceId ? loadedDocument.document : null
+  const pageCount = documentProxy?.numPages ?? 0
+  const loading = !resource && resourceLoadError?.resourceId !== resourceId
+  const error = previewError ?? (resourceLoadError?.resourceId === resourceId ? resourceLoadError.message : null)
 
   const goBack = useCallback(() => {
     const historyIndex = (window.history.state as { idx?: number } | null)?.idx
@@ -49,43 +56,27 @@ export function ResourceViewerPage() {
   }, [navigate, returnTo])
 
   useEffect(() => {
-    if (safeNavigationResource) {
-      setResource(safeNavigationResource)
-      setDocumentProxy(null)
-      setPageNumber(1)
-      setError(null)
-      setLoading(false)
-      return
-    }
-    if (!batchId || !resourceId) {
-      setError('This learning resource could not be identified.')
-      setLoading(false)
-      return
-    }
+    if (safeNavigationResource || !batchId || !resourceId) return
     let active = true
-    setLoading(true)
-    setError(null)
-    setResource(null)
-    setDocumentProxy(null)
-    setPageNumber(1)
     void loadBatchLearningResources(batchId)
       .then((resources) => {
         if (!active) return
         const match = resources.find((item) => item.id === resourceId)
         if (!match || match.provider !== 'google_drive') {
-          setError('This resource is not available for your account.')
+          setResourceLoadError({ resourceId, message: 'This resource is not available for your account.' })
           return
         }
-        setResource(match)
+        setLoadedResource(match)
+        setResourceLoadError(null)
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : 'We could not load this resource.')
-      })
-      .finally(() => {
-        if (active) setLoading(false)
+        if (active) setResourceLoadError({
+          resourceId,
+          message: cause instanceof Error ? cause.message : 'We could not load this resource.',
+        })
       })
     return () => { active = false }
-  }, [batchId, resourceId, safeNavigationResource?.id, safeNavigationResource?.actionUrl])
+  }, [batchId, resourceId, safeNavigationResource])
 
   useEffect(() => {
     if (!resource) return
@@ -98,16 +89,14 @@ export function ResourceViewerPage() {
     })
     void loadingTask.promise
       .then((document) => {
-        if (!active) {
-          return
-        }
-        setDocumentProxy(document)
+        if (!active) return
+        setLoadedDocument({ resourceId: resource.id, document })
         setPageNumber(1)
-        setError(null)
+        setPreviewError(null)
       })
       .catch((cause: unknown) => {
         if (!active) return
-        setError(cause instanceof Error
+        setPreviewError(cause instanceof Error
           ? cause.message.includes('Invalid PDF')
             ? 'This file is not a PDF that can be previewed inside the learning page.'
             : cause.message
@@ -148,7 +137,7 @@ export function ResourceViewerPage() {
       await task.promise
     }).catch((cause: unknown) => {
       if (active && !(cause instanceof Error && cause.name === 'RenderingCancelledException')) {
-        setError(cause instanceof Error ? cause.message : 'The document page could not be rendered.')
+        setPreviewError(cause instanceof Error ? cause.message : 'The document page could not be rendered.')
       }
     }).finally(() => {
       if (active) setRendering(false)
@@ -161,7 +150,6 @@ export function ResourceViewerPage() {
     }
   }, [documentProxy, pageNumber, scale])
 
-  const pageCount = documentProxy?.numPages ?? 0
   const safeDownloadUrl = useMemo(() => {
     if (!resource?.actionUrl || !resource.downloadable) return null
     return `${resource.actionUrl}${resource.actionUrl.includes('?') ? '&' : '?'}download=1`

@@ -1,5 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { GetObjectCommand, S3Client } from "npm:@aws-sdk/client-s3@3";
+import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner@3";
 
 const BUCKET = "lecture-recordings";
 const SIGNED_URL_TTL_SECONDS = 7 * 60 * 60;
@@ -13,6 +15,25 @@ const corsHeaders = {
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "content-type": "application/json; charset=utf-8" } });
 }
+function getR2Config() {
+  const endpoint = Deno.env.get("R2_ENDPOINT")?.trim().replace(/\/$/, "");
+  const accessKeyId = Deno.env.get("R2_ACCESS_KEY_ID")?.trim();
+  const secretAccessKey = Deno.env.get("R2_SECRET_ACCESS_KEY")?.trim();
+  const bucket = Deno.env.get("R2_BUCKET_NAME")?.trim();
+  if (!endpoint || !accessKeyId || !secretAccessKey || !bucket) {
+    throw new Error("Temporary class recording playback is not configured.");
+  }
+  return {
+    bucket,
+    client: new S3Client({
+      region: "auto",
+      endpoint,
+      forcePathStyle: true,
+      credentials: { accessKeyId, secretAccessKey },
+    }),
+  };
+}
+
 
 async function authenticate(req: Request, supabaseUrl: string, publishableKey: string) {
   const authorization = req.headers.get("authorization")?.trim() ?? "";
@@ -101,7 +122,7 @@ Deno.serve(async (req: Request) => {
     const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: recording, error: recordingError } = await admin
       .from("live_classroom_recordings")
-      .select("id,lecture_id,session_id,bucket_id,object_prefix,playlist_path,status,visibility")
+      .select("id,lecture_id,session_id,bucket_id,object_prefix,playlist_path,file_path,temporary_deleted_at,status,visibility")
       .eq("id", recordingId)
       .maybeSingle();
     if (recordingError) throw recordingError;
@@ -131,14 +152,17 @@ Deno.serve(async (req: Request) => {
     if (!batch) return json({ error: "The lecture batch could not be verified." }, 403);
 
     const { data: session, error: sessionError } = await admin
-      .from("live_classroom_sessions").select("scheduled_at").eq("id", recording.session_id).maybeSingle();
+      .from("live_classroom_sessions").select("scheduled_at,status,ends_at").eq("id", recording.session_id).maybeSingle();
     if (sessionError) throw sessionError;
     if (!session) return json({ error: "The classroom session could not be verified." }, 403);
 
     const staffAllowed = await canManageLecture(admin, user.id, subject.batch_id, moduleRow.subject_id, session.scheduled_at);
     if (recording.status !== "ready") return json({ error: "This recording is still processing or is unavailable." }, 409);
+    const isTemporaryMp4 = Boolean(recording.file_path);
     if (!staffAllowed) {
-      if (recording.visibility !== "published") return json({ error: "This recording has not been published for students." }, 403);
+      if (!isTemporaryMp4 && recording.visibility !== "published") {
+        return json({ error: "This recording has not been published for students." }, 403);
+      }
       if (lecture.status !== "published" || !["live", "hybrid"].includes(lecture.delivery_mode)
         || moduleRow.status !== "published" || subject.status !== "published" || batch.status === "archived") {
         return json({ error: "This lecture is not available for student playback." }, 403);
@@ -159,6 +183,48 @@ Deno.serve(async (req: Request) => {
         && (!item.access_ends_at || Date.parse(item.access_ends_at) > now)
       );
       if (!enrollment) return json({ error: "You are not enrolled or your access to this batch has expired." }, 403);
+    }
+
+    if (isTemporaryMp4) {
+      if (recording.temporary_deleted_at) {
+        return json({ error: "The temporary class recording has been replaced by the saved recording link." }, 410);
+      }
+      if (!staffAllowed) {
+        if (lecture.delivery_mode !== "hybrid") {
+          return json({ error: "This lecture does not provide temporary class replay." }, 403);
+        }
+        if (session.status !== "ended" && Date.parse(session.ends_at) > Date.now()) {
+          return json({ error: "The live class is still in progress." }, 409);
+        }
+        const { data: savedWatchSource, error: watchSourceError } = await admin
+          .from("lecture_delivery_sources")
+          .select("provider,provider_reference")
+          .eq("lecture_id", recording.lecture_id)
+          .eq("action_kind", "watch")
+          .maybeSingle();
+        if (watchSourceError) throw watchSourceError;
+        if (savedWatchSource?.provider === "google_drive"
+          && savedWatchSource.provider_reference.startsWith("https://drive.google.com/file/d/")) {
+          return json({ error: "The saved Drive recording is now the active playback source." }, 409);
+        }
+      }
+
+      const { bucket, client } = getR2Config();
+      const playbackUrl = await getSignedUrl(
+        client,
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: recording.file_path,
+          ResponseContentType: "video/mp4",
+          ResponseContentDisposition: `inline; filename="statistics-lover-class-${recording.id}.mp4"`,
+        }),
+        { expiresIn: SIGNED_URL_TTL_SECONDS },
+      );
+      return json({
+        format: "mp4",
+        playbackUrl,
+        expiresInSeconds: SIGNED_URL_TTL_SECONDS,
+      });
     }
 
     const { data: playlistBlob, error: downloadError } = await admin.storage

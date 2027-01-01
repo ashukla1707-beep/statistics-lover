@@ -49,6 +49,7 @@ function queuePlayerScaleSync(stage: HTMLDivElement | null) {
 
 type NativeFullscreenVideo = HTMLVideoElement & {
   webkitEnterFullscreen?: () => void
+  webkitExitFullscreen?: () => void
   webkitDisplayingFullscreen?: boolean
 }
 
@@ -357,6 +358,8 @@ export function LecturePlayerPage() {
           event.preventDefault()
           if (getNativeFullscreenElement() === video) {
             void document.exitFullscreen?.().catch(() => undefined)
+          } else if (video.webkitDisplayingFullscreen) {
+            video.webkitExitFullscreen?.()
           } else {
             requestNativeFullscreen()
           }

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth'
+import { requireSupabase } from '../../services/supabase/client'
 import { loadStudentCourseEnrollments, type StudentCourseEnrollment } from './courseService'
 import {
   loadBatchDeliveryActions,
   loadBatchLearningContent,
   loadStudentLectureVideoPlayback,
   loadStudentDriveRecordingPlayback,
+  syncStudentDrivePlaybackSession,
   type LectureDeliveryAction,
   type StudentLecture,
   type StudentSubject,
@@ -130,6 +132,13 @@ function queuePlayerScaleSync(stage: HTMLDivElement | null) {
 export function LecturePlayerPage() {
   const { batchId = '', lectureId = '' } = useParams()
   const { identity } = useAuth()
+
+  useEffect(() => {
+    const { data: { subscription } } = requireSupabase().auth.onAuthStateChange((_event, session) => {
+      void syncStudentDrivePlaybackSession(session?.access_token ?? null, session?.expires_at)
+    })
+    return () => subscription.unsubscribe()
+  }, [])
   const stageRef = useRef<HTMLDivElement>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [canFullscreen, setCanFullscreen] = useState(false)

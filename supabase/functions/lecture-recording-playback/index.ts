@@ -101,59 +101,18 @@ async function loadAuthorizedDriveSource(
   userId: string,
   lectureId: string,
 ) {
-  const now = Date.now();
-  const { data: source, error: sourceError } = await admin
-    .from("lecture_delivery_sources")
-    .select("provider,action_kind,provider_reference,available_from,available_until")
-    .eq("lecture_id", lectureId)
-    .eq("action_kind", "watch")
-    .maybeSingle();
-  if (sourceError) throw sourceError;
-  if (!source || source.provider !== "google_drive" || source.action_kind !== "watch") return null;
-  if (source.available_from && Date.parse(source.available_from) > now) return null;
-  if (source.available_until && Date.parse(source.available_until) <= now) return null;
-
-  const fileId = googleDriveFileId(source.provider_reference);
-  if (!fileId) return null;
-
-  const { data: lecture, error: lectureError } = await admin
-    .from("lectures")
-    .select("id,module_id,status,delivery_mode,release_at")
-    .eq("id", lectureId)
-    .maybeSingle();
-  if (lectureError) throw lectureError;
-  if (!lecture || lecture.status !== "published" || !["recorded", "hybrid"].includes(lecture.delivery_mode)) return null;
-  if (lecture.release_at && Date.parse(lecture.release_at) > now) return null;
-
-  const { data: moduleRow, error: moduleError } = await admin
-    .from("modules").select("id,subject_id,status").eq("id", lecture.module_id).maybeSingle();
-  if (moduleError) throw moduleError;
-  if (!moduleRow || moduleRow.status !== "published") return null;
-
-  const { data: subject, error: subjectError } = await admin
-    .from("subjects").select("id,batch_id,status").eq("id", moduleRow.subject_id).maybeSingle();
-  if (subjectError) throw subjectError;
-  if (!subject || !subject.batch_id || subject.status !== "published") return null;
-
-  const { data: batch, error: batchError } = await admin
-    .from("batches").select("status").eq("id", subject.batch_id).maybeSingle();
-  if (batchError) throw batchError;
-  if (!batch || batch.status === "archived") return null;
-
-  const { data: enrollments, error: enrollmentError } = await admin
-    .from("enrollments")
-    .select("id,access_starts_at,access_ends_at")
-    .eq("student_id", userId)
-    .eq("batch_id", subject.batch_id)
-    .in("status", ["active", "completed"]);
-  if (enrollmentError) throw enrollmentError;
-  const enrollment = (enrollments ?? []).find((item) =>
-    (!item.access_starts_at || Date.parse(item.access_starts_at) <= now)
-    && (!item.access_ends_at || Date.parse(item.access_ends_at) > now)
-  );
-  if (!enrollment) return null;
-
-  return { fileId };
+  const { data, error } = await admin.rpc("get_authorized_drive_source", {
+    target_user: userId,
+    target_lecture: lectureId,
+    target_resource: null,
+  });
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as {
+    provider_reference?: string;
+  } | null;
+  if (!row?.provider_reference) return null;
+  const fileId = googleDriveFileId(row.provider_reference);
+  return fileId ? { fileId } : null;
 }
 
 async function loadAuthorizedDriveResource(
@@ -161,57 +120,69 @@ async function loadAuthorizedDriveResource(
   userId: string,
   resourceId: string,
 ) {
-  const now = Date.now();
-  const { data: resource, error: resourceError } = await admin
-    .from("learning_resources")
-    .select("id,batch_id,status,release_at")
-    .eq("id", resourceId)
-    .maybeSingle();
-  if (resourceError) throw resourceError;
-  if (!resource || resource.status !== "published") return null;
-  if (resource.release_at && Date.parse(resource.release_at) > now) return null;
+  const { data, error } = await admin.rpc("get_authorized_drive_source", {
+    target_user: userId,
+    target_lecture: null,
+    target_resource: resourceId,
+  });
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as {
+    provider_reference?: string;
+    file_name?: string | null;
+    mime_type?: string | null;
+  } | null;
+  if (!row?.provider_reference) return null;
 
-  const { data: batch, error: batchError } = await admin
-    .from("batches")
-    .select("status")
-    .eq("id", resource.batch_id)
-    .maybeSingle();
-  if (batchError) throw batchError;
-  if (!batch || batch.status === "archived") return null;
-
-  const { data: enrollments, error: enrollmentError } = await admin
-    .from("enrollments")
-    .select("id,access_starts_at,access_ends_at")
-    .eq("student_id", userId)
-    .eq("batch_id", resource.batch_id)
-    .in("status", ["active", "completed"]);
-  if (enrollmentError) throw enrollmentError;
-  const enrollment = (enrollments ?? []).find((item) =>
-    (!item.access_starts_at || Date.parse(item.access_starts_at) <= now)
-    && (!item.access_ends_at || Date.parse(item.access_ends_at) > now)
-  );
-  if (!enrollment) return null;
-
-  const { data: source, error: sourceError } = await admin
-    .from("learning_resource_sources")
-    .select("provider,provider_reference,file_name,mime_type")
-    .eq("resource_id", resourceId)
-    .maybeSingle();
-  if (sourceError) throw sourceError;
-  if (!source || source.provider !== "google_drive") return null;
-
-  const fileId = googleDriveFileId(source.provider_reference);
+  const fileId = googleDriveFileId(row.provider_reference);
   if (!fileId) return null;
 
-  const mimeParts = typeof source.mime_type === "string" ? source.mime_type.split("/") : [];
+  const mimeParts = typeof row.mime_type === "string" ? row.mime_type.split("/") : [];
   const mimeType = mimeParts.length === 2 && mimeParts.every((part) => /^[A-Za-z0-9.+-]+$/.test(part))
-    ? source.mime_type
+    ? row.mime_type
     : null;
-  const fileName = typeof source.file_name === "string"
-    ? source.file_name.replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 180)
+  const fileName = typeof row.file_name === "string"
+    ? row.file_name.replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 180)
     : null;
+
   return { fileId, mimeType, fileName };
 }
+
+async function fetchFirstPlayableDriveResponse(
+  urls: string[],
+  method: string,
+  headers: Headers,
+): Promise<Response | null> {
+  const controllers = urls.map(() => new AbortController());
+  let winnerIndex = -1;
+
+  const attempts = urls.map(async (url, index) => {
+    const response = await fetch(url, {
+      method,
+      headers,
+      redirect: "follow",
+      signal: controllers[index].signal,
+    });
+    const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+    if ((response.ok || response.status === 416) && !contentType.includes("text/html")) {
+      winnerIndex = index;
+      return response;
+    }
+    await response.body?.cancel();
+    throw new Error("Google Drive endpoint did not return file bytes.");
+  });
+
+  try {
+    const winner = await Promise.any(attempts);
+    controllers.forEach((controller, index) => {
+      if (index !== winnerIndex) controller.abort();
+    });
+    return winner;
+  } catch {
+    controllers.forEach((controller) => controller.abort());
+    return null;
+  }
+}
+
 
 async function streamDriveResource(
   req: Request,
@@ -243,24 +214,7 @@ async function streamDriveResource(
     "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(resource.fileId) + "&confirm=t",
   ];
 
-  let upstream: Response | null = null;
-  for (const downloadUrl of downloadUrls) {
-    const response = await fetch(downloadUrl, {
-      method: req.method,
-      headers: upstreamHeaders,
-      redirect: "follow",
-    });
-    const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
-    if ((response.ok || response.status === 416) && !contentType.includes("text/html")) {
-      upstream = response;
-      break;
-    }
-    await response.body?.cancel();
-    if (response.status === 401 || response.status === 403 || response.status === 404) {
-      upstream = response;
-      break;
-    }
-  }
+  const upstream = await fetchFirstPlayableDriveResponse(downloadUrls, req.method, upstreamHeaders);
 
   if (!upstream) {
     return json({ error: "Google Drive could not return this file. Confirm it is a downloadable file and that server-side download is permitted." }, 502, origin);
@@ -345,24 +299,7 @@ async function streamDrivePlayback(
     "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(authorizedSource.fileId) + "&confirm=t",
   ];
 
-  let upstream: Response | null = null;
-  for (const downloadUrl of downloadUrls) {
-    const response = await fetch(downloadUrl, {
-      method: req.method,
-      headers: upstreamHeaders,
-      redirect: "follow",
-    });
-    const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
-    if ((response.ok || response.status === 416) && !contentType.includes("text/html")) {
-      upstream = response;
-      break;
-    }
-    await response.body?.cancel();
-    if (response.status === 401 || response.status === 403 || response.status === 404) {
-      upstream = response;
-      break;
-    }
-  }
+  const upstream = await fetchFirstPlayableDriveResponse(downloadUrls, req.method, upstreamHeaders);
 
   if (!upstream) {
     return json({ error: "Google Drive did not return a playable video file. Check that the file is a direct video file and its sharing permits download." }, 502, origin);

@@ -51,10 +51,8 @@ begin
   if target_order is null then
     raise exception 'Order is required';
   end if;
-  if target_provider not in (
-    'manual'::public.commerce_payment_provider,
-    'razorpay'::public.commerce_payment_provider
-  ) then
+  if target_provider is distinct from 'manual'::public.commerce_payment_provider
+     and target_provider is distinct from 'razorpay'::public.commerce_payment_provider then
     raise exception 'Payment provider is not enabled for order finalization';
   end if;
   if event_id_value is null or length(event_id_value) > 255 then
@@ -82,7 +80,7 @@ begin
     raise exception 'Payment provider does not match the original order';
   end if;
   if target_amount <> order_row.total_minor
-     or upper(trim(target_currency)) <> order_row.currency then
+     or upper(trim(target_currency)) is distinct from order_row.currency then
     raise exception 'Verified payment amount/currency does not match the order';
   end if;
 
@@ -302,7 +300,7 @@ begin
   if coalesce(auth.role(), '') <> 'service_role' then
     raise exception 'Only the payment service may bind a gateway order';
   end if;
-  if payment_provider <> 'razorpay'::public.commerce_payment_provider then
+  if payment_provider is distinct from 'razorpay'::public.commerce_payment_provider then
     raise exception 'Only Razorpay gateway orders are supported';
   end if;
   if reference_value is null or length(reference_value) > 128 then
@@ -360,7 +358,7 @@ begin
   if coalesce(auth.role(), '') <> 'service_role' then
     raise exception 'Only the payment service may record a verified gateway payment';
   end if;
-  if payment_provider <> 'razorpay'::public.commerce_payment_provider then
+  if payment_provider is distinct from 'razorpay'::public.commerce_payment_provider then
     raise exception 'Only verified Razorpay payments may be recorded through this endpoint';
   end if;
   return private.finalize_commerce_order(
@@ -418,7 +416,7 @@ begin
      or reference_value !~ '^[A-Za-z0-9][A-Za-z0-9._:/-]{3,127}$' then
     raise exception 'Enter a valid UTR, bank transaction ID or cash receipt reference';
   end if;
-  if method_value not in ('upi', 'bank_transfer', 'cash', 'cheque', 'other') then
+  if method_value is null or method_value not in ('upi', 'bank_transfer', 'cash', 'cheque', 'other') then
     raise exception 'Select a supported offline payment method';
   end if;
   if amount_minor is null or amount_minor <= 0 then
@@ -603,10 +601,8 @@ begin
   if not private.is_active_user() then
     raise exception 'Active account required';
   end if;
-  if target_provider not in (
-    'manual'::public.commerce_payment_provider,
-    'razorpay'::public.commerce_payment_provider
-  ) then
+  if target_provider is distinct from 'manual'::public.commerce_payment_provider
+     and target_provider is distinct from 'razorpay'::public.commerce_payment_provider then
     raise exception 'Unsupported payment provider';
   end if;
 

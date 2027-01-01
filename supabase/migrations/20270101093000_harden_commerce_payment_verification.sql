@@ -236,7 +236,11 @@ begin
         access_starts_at = now(),
         access_ends_at = excluded.access_ends_at,
         source = excluded.source,
-        updated_at = now();
+        updated_at = now()
+    where public.enrollments.status not in (
+      'active'::public.enrollment_status,
+      'completed'::public.enrollment_status
+    );
 
   select *
     into profile_row

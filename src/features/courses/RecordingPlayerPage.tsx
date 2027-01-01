@@ -7,6 +7,20 @@ import '../../styles/live-classroom.css'
 
 type QualityOption = { index: number; label: string }
 
+type FullscreenTarget = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void
+}
+
+type FullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null
+  webkitExitFullscreen?: () => Promise<void> | void
+}
+
+function getFullscreenElement() {
+  const fullscreenDocument = document as FullscreenDocument
+  return document.fullscreenElement ?? fullscreenDocument.webkitFullscreenElement ?? null
+}
+
 function formatPlaybackTime(value: number) {
   if (!Number.isFinite(value) || value < 0) return '0:00'
   const total = Math.floor(value)
@@ -27,7 +41,7 @@ function getQualityLabel(level: Level) {
 export function RecordingPlayerPage() {
   const { recordingId = '' } = useParams()
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const stageRef = useRef<HTMLDivElement | null>(null)
+  const playerCardRef = useRef<HTMLElement | null>(null)
   const hlsRef = useRef<Hls | null>(null)
   const resumeKey = recordingId ? `sl-recording-position:${recordingId}` : ''
   const [loading, setLoading] = useState(true)
@@ -44,15 +58,8 @@ export function RecordingPlayerPage() {
   const [playbackRate, setPlaybackRate] = useState(1)
   const [qualityOptions, setQualityOptions] = useState<QualityOption[]>([])
   const [qualityIndex, setQualityIndex] = useState(-1)
-  const [resumeAvailable] = useState(() => {
-    if (!resumeKey) return false
-    try {
-      const saved = Number(localStorage.getItem(resumeKey))
-      return Number.isFinite(saved) && saved > 5
-    } catch { return false }
-  })
-  const [showResume, setShowResume] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false)
 
   const seekTo = useCallback((time: number) => {
     const video = videoRef.current
@@ -65,8 +72,13 @@ export function RecordingPlayerPage() {
   const togglePlay = useCallback(() => {
     const video = videoRef.current
     if (!video) return
-    if (video.paused) void video.play().catch(() => setError('Playback could not start. Please press play again.'))
-    else video.pause()
+    if (video.paused) {
+      void video.play()
+        .then(() => setAutoplayBlocked(false))
+        .catch(() => setAutoplayBlocked(true))
+    } else {
+      video.pause()
+    }
   }, [])
 
   useEffect(() => {
@@ -81,6 +93,9 @@ export function RecordingPlayerPage() {
       if (!video) return
       setLoading(true)
       setError(null)
+      setAutoplayBlocked(false)
+      setQualityOptions([])
+      setQualityIndex(-1)
 
       try {
         const client = requireSupabase()
@@ -113,7 +128,6 @@ export function RecordingPlayerPage() {
           }
           if (!active) return
           video.src = payload.playbackUrl
-          video.addEventListener('loadedmetadata', () => { if (active) setLoading(false) }, { once: true })
           video.addEventListener('error', () => {
             if (active) {
               setError('The temporary class video could not be streamed. Refresh to request a new private playback link.')
@@ -149,7 +163,6 @@ export function RecordingPlayerPage() {
           hls.attachMedia(video)
         } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
           video.src = playlistUrl
-          video.addEventListener('loadedmetadata', () => { if (active) setLoading(false) }, { once: true })
           video.addEventListener('error', () => {
             if (active) {
               setError('This browser could not play the saved recording.')
@@ -185,6 +198,7 @@ export function RecordingPlayerPage() {
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
+
     const onTime = () => {
       setCurrentTime(video.currentTime)
       if (resumeKey && video.duration && video.currentTime > 5 && video.currentTime < video.duration - 5) {
@@ -192,29 +206,58 @@ export function RecordingPlayerPage() {
       }
     }
     const onDuration = () => setDuration(Number.isFinite(video.duration) ? video.duration : 0)
-    const onPlay = () => setPlaying(true)
+    const onLoadedMetadata = () => {
+      onDuration()
+      setLoading(false)
+
+      // Continue from the last saved position automatically when there is one.
+      if (resumeKey) {
+        try {
+          const saved = Number(localStorage.getItem(resumeKey))
+          if (Number.isFinite(saved) && saved > 5 && Number.isFinite(video.duration) && saved < video.duration - 5) {
+            video.currentTime = saved
+            setCurrentTime(saved)
+          }
+        } catch {
+          // Playback still starts from the beginning when local storage is unavailable.
+        }
+      }
+
+      // Browsers may block audible autoplay. When that happens, the player shows
+      // an explicit one-tap Play action rather than leaving a silent black screen.
+      void video.play()
+        .then(() => setAutoplayBlocked(false))
+        .catch(() => setAutoplayBlocked(true))
+    }
+    const onPlay = () => {
+      setPlaying(true)
+      setAutoplayBlocked(false)
+    }
     const onPause = () => setPlaying(false)
     const onEnded = () => {
       setPlaying(false)
+      setAutoplayBlocked(false)
       if (resumeKey) {
         try { localStorage.removeItem(resumeKey) } catch { /* Storage may be unavailable. */ }
       }
     }
+
     video.addEventListener('timeupdate', onTime)
     video.addEventListener('durationchange', onDuration)
-    video.addEventListener('loadedmetadata', onDuration)
+    video.addEventListener('loadedmetadata', onLoadedMetadata)
     video.addEventListener('play', onPlay)
     video.addEventListener('pause', onPause)
     video.addEventListener('ended', onEnded)
     return () => {
       video.removeEventListener('timeupdate', onTime)
       video.removeEventListener('durationchange', onDuration)
-      video.removeEventListener('loadedmetadata', onDuration)
+      video.removeEventListener('loadedmetadata', onLoadedMetadata)
       video.removeEventListener('play', onPlay)
       video.removeEventListener('pause', onPause)
       video.removeEventListener('ended', onEnded)
     }
   }, [resumeKey])
+
 
   const changeQuality = (value: string) => {
     const next = Number(value)
@@ -228,35 +271,114 @@ export function RecordingPlayerPage() {
     if (videoRef.current) videoRef.current.playbackRate = next
   }
 
-  const toggleFullscreen = async () => {
-    const stage = stageRef.current
-    if (!stage) return
+  const toggleFullscreen = useCallback(async () => {
+    const target = playerCardRef.current as FullscreenTarget | null
+    if (!target) return
+
+    const fullscreenDocument = document as FullscreenDocument
+    const currentFullscreen = getFullscreenElement()
+
     try {
-      if (document.fullscreenElement === stage) await document.exitFullscreen()
-      else await stage.requestFullscreen()
+      if (currentFullscreen === target) {
+        if (typeof document.exitFullscreen === 'function') {
+          await document.exitFullscreen()
+        } else {
+          await fullscreenDocument.webkitExitFullscreen?.()
+        }
+        return
+      }
+
+      if (typeof target.requestFullscreen === 'function') {
+        await target.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions)
+      } else {
+        await target.webkitRequestFullscreen?.()
+      }
     } catch {
       setError('Full-screen mode is not available in this browser.')
     }
-  }
-
-  const togglePictureInPicture = async () => {
-    const video = videoRef.current
-    if (!video || !document.pictureInPictureEnabled) return
-    try {
-      if (document.pictureInPictureElement) await document.exitPictureInPicture()
-      else await video.requestPictureInPicture()
-    } catch {
-      setError('Picture-in-picture is not available right now.')
-    }
-  }
-
-  useEffect(() => {
-    const onFullscreen = () => setIsFullscreen(document.fullscreenElement === stageRef.current)
-    document.addEventListener('fullscreenchange', onFullscreen)
-    return () => document.removeEventListener('fullscreenchange', onFullscreen)
   }, [])
 
+
+  useEffect(() => {
+    const onFullscreen = () => setIsFullscreen(getFullscreenElement() === playerCardRef.current)
+    document.addEventListener('fullscreenchange', onFullscreen)
+    document.addEventListener('webkitfullscreenchange', onFullscreen)
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreen)
+      document.removeEventListener('webkitfullscreenchange', onFullscreen)
+    }
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return
+      const target = event.target
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName
+        if (target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(tag)) return
+      }
+
+      const key = event.key.toLowerCase()
+      const video = videoRef.current
+      let handled = true
+
+      switch (key) {
+        case ' ':
+        case 'k':
+          event.preventDefault()
+          togglePlay()
+          break
+        case 'arrowleft':
+          event.preventDefault()
+          seekTo((video?.currentTime ?? currentTime) - 5)
+          break
+        case 'j':
+          event.preventDefault()
+          seekTo((video?.currentTime ?? currentTime) - 10)
+          break
+        case 'arrowright':
+          event.preventDefault()
+          seekTo((video?.currentTime ?? currentTime) + 5)
+          break
+        case 'l':
+          event.preventDefault()
+          seekTo((video?.currentTime ?? currentTime) + 10)
+          break
+        case 'arrowup':
+          if (video) {
+            event.preventDefault()
+            video.volume = Math.min(1, video.volume + 0.05)
+          } else handled = false
+          break
+        case 'arrowdown':
+          if (video) {
+            event.preventDefault()
+            video.volume = Math.max(0, video.volume - 0.05)
+          } else handled = false
+          break
+        case 'm':
+          if (video) {
+            event.preventDefault()
+            video.muted = !video.muted
+          } else handled = false
+          break
+        case 'f':
+          event.preventDefault()
+          void toggleFullscreen()
+          break
+        default:
+          handled = false
+      }
+
+      if (handled) event.stopPropagation()
+    }
+
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [currentTime, seekTo, togglePlay, toggleFullscreen])
+
   const qualityValue = qualityOptions.some((option) => option.index === qualityIndex) ? String(qualityIndex) : '-1'
+  const hasAdaptiveQuality = qualityOptions.length > 0
 
   return (
     <section className="live-classroom-page recording-page">
@@ -271,17 +393,16 @@ export function RecordingPlayerPage() {
           </div>
           <div className="live-classroom-heading-mark" aria-hidden="true"><span>SL</span><i /></div>
         </header>
-        <section className="live-classroom-call recording-player-card">
-          <div className="recording-player-stage" ref={stageRef}>
+        <section ref={playerCardRef} className="live-classroom-call recording-player-card">
+          <div className="recording-player-stage">
             <video ref={videoRef} playsInline preload="metadata" className="recording-player-video" controls={false} controlsList="nodownload" />
             {loading && <div className="recording-player-loading">Loading private recording…</div>}
             {error && <div className="recording-player-error" role="alert">{error}</div>}
-            {resumeAvailable && showResume && !loading && (
-              <div className="recording-player-resume">
-                <span>Continue from {formatPlaybackTime(currentTime)}</span>
-                <button type="button" onClick={() => { seekTo(currentTime); setShowResume(false) }}>Resume</button>
-                <button type="button" onClick={() => { seekTo(0); setShowResume(false) }}>Start over</button>
-              </div>
+            {autoplayBlocked && !playing && !loading && !error && (
+              <button type="button" className="recording-player-autoplay" onClick={togglePlay}>
+                <span aria-hidden="true">▶</span>
+                <strong>Tap to start playback</strong>
+              </button>
             )}
           </div>
           <div className="recording-player-controls" aria-label="Recording playback controls">
@@ -311,21 +432,19 @@ export function RecordingPlayerPage() {
                   </select>
                 </label>
                 <label>Quality
-                  <select value={qualityValue} onChange={(event) => changeQuality(event.target.value)}>
-                    <option value="-1">Auto</option>
+                  <select value={qualityValue} onChange={(event) => changeQuality(event.target.value)} disabled={!hasAdaptiveQuality}>
+                    <option value="-1">{hasAdaptiveQuality ? 'Auto' : 'Original'}</option>
                     {qualityOptions.map((option) => <option key={option.index} value={option.index}>{option.label}</option>)}
                   </select>
                 </label>
-                {typeof document !== 'undefined' && document.pictureInPictureEnabled && (
-                  <button type="button" onClick={() => void togglePictureInPicture()} title="Picture in picture">PiP</button>
-                )}
                 <button type="button" onClick={() => void toggleFullscreen()} title={isFullscreen ? 'Exit full screen' : 'Full screen'}>{isFullscreen ? 'Exit full screen' : 'Full screen'}</button>
               </div>
             </div>
           </div>
-          {resumeAvailable && !showResume && (
-            <button type="button" className="recording-player-resume-link" onClick={() => setShowResume(true)}>Resume from saved position</button>
-          )}
+          <div className="recording-player-footer">
+            {(!hasAdaptiveQuality) && <small>Quality: Original MP4 · this file has one encoded resolution.</small>}
+            <small>Keyboard: Space/K play · ←/→ 5 sec · J/L 10 sec · M mute · F fullscreen</small>
+          </div>
           {(!recordingId || error) && <p className="live-classroom-error" role="alert">{!recordingId ? 'A recording was not specified.' : error}</p>}
           <p className="delivery-window-note">Playback links are temporary. Reload the page if a long recording is interrupted after the private links expire.</p>
         </section>

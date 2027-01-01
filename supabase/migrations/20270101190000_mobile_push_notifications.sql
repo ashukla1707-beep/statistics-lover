@@ -257,21 +257,17 @@ $$;
 revoke all on function private.dispatch_announcement_notifications(uuid) from public,anon,authenticated,service_role;
 
 -- Replace the save RPC with a push-priority argument while keeping its 9-argument callers compatible.
-drop function if exists public.save_announcement_with_notifications(
-  uuid,public.announcement_scope,uuid,uuid,text,text,public.announcement_status,timestamptz,timestamptz
-);
-
 create or replace function public.save_announcement_with_notifications(
-  target_id uuid default null,
-  target_scope public.announcement_scope default 'global',
-  target_batch uuid default null,
-  target_subject uuid default null,
-  target_title text default null,
-  target_body text default null,
-  target_status public.announcement_status default 'draft',
-  target_publish_at timestamptz default null,
-  target_expires_at timestamptz default null,
-  target_mobile_push boolean default false
+  target_id uuid,
+  target_scope public.announcement_scope,
+  target_batch uuid,
+  target_subject uuid,
+  target_title text,
+  target_body text,
+  target_status public.announcement_status,
+  target_publish_at timestamptz,
+  target_expires_at timestamptz,
+  target_mobile_push boolean
 )
 returns jsonb
 language plpgsql
@@ -866,6 +862,6 @@ end;
 $$;
 
 revoke all on function public.enable_mobile_push_dispatch() from public,anon,authenticated;
-grant execute on function public.enable_mobile_push_dispatch() to service_role;
+grant execute on function public.enable_mobile_push_dispatch() to authenticated;
 
 commit;

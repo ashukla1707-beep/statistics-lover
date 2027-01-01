@@ -1,3 +1,35 @@
+## Latest handoff update — January 1, 2027: one-tap native fullscreen for protected Google Drive lecture videos
+
+### Requested parity with saved R2 class recordings
+- User asked to apply the exact one-tap fullscreen and return-to-same-course-position behavior to protected Google Drive videos, not only R2 class recordings.
+- LearningPage now preloads both RecordingPlayerPage and LecturePlayerPage route modules before the student taps Watch.
+- All student lecture-video navigation links that point to the dedicated lecture player now use openLectureVideo(event, lectureId): private uploaded video and Google Drive Watch links for both Hybrid and recorded lectures.
+- openLectureVideo handles a normal primary click, arms the shared native-video fullscreen gesture, and synchronously navigates with flushSync to /learn/<batchId>/lecture/<lectureId>, storing the previous Learning pathname/search in route state.
+- Shared gesture helper in src/features/courses/playerFullscreen.ts is now provider-neutral:
+  - armNativeVideoFullscreenFromGesture()
+  - consumeNativeVideoFullscreenGesture()
+  Existing recording-page function names remain as aliases so R2 saved recordings keep the same behavior.
+
+### Protected Drive player lifecycle
+- LecturePlayerPage now renders and attaches its HTML5 video element immediately, while secure player context / service-worker stream initialization is still loading. This allows the real video element to receive the original Watch click's fullscreen request without waiting for the asynchronous student authorization and protected stream URL.
+- The video src is still attached only after loadStudentLecturePlayerContext and loadStudentDriveRecordingPlayback complete. No Drive file ID/source URL is exposed, and the authenticated same-origin Service Worker / Edge Function path is unchanged.
+- The video ref consumes the one-time gesture and invokes video.requestFullscreen() or WebKit webkitEnterFullscreen() directly. Native controls remain enabled; rejected fullscreen falls back to the protected inline player.
+- Standard fullscreenchange plus WebKit begin/end video fullscreen events are observed. The initial fullscreen state is synchronized after listeners are attached to account for mobile WebKit event timing.
+- On native video fullscreen exit, LecturePlayerPage navigates back through browser history to the previous Learning page entry. Its inline Back to course button uses the same history-aware handler. PageReturnRestoration continues to restore the exact history-entry scroll position once the asynchronously loaded Learning page reaches the saved document height.
+
+### Verification / rollout
+- GitHub Quality #1379 (run ID 53147037567) PASSED: Supabase migration version validation, TypeScript, 33 unit tests, ESLint and production build.
+- Latest app feature branch commit: b9c638a0f01485e80fad6afcb59697522b3d51a3.
+- PR #99 remains OPEN / DRAFT / UNMERGED. No Supabase migration, Edge Function, R2, or Production changes were made for this frontend-only parity fix.
+- A fresh Cloudflare frontend build is required for Android/mobile browser acceptance. This session did not deploy the Cloudflare Worker; do not claim the change is live yet.
+
+### Acceptance check after Cloudflare rebuild
+1. From the Learning page, tap a Google Drive Watch recording button exactly once.
+2. The route should mount the video synchronously and enter native video fullscreen directly (same behavior as saved R2 recording), without showing the intermediate inline player first.
+3. Wait for the protected same-origin stream to load and autoplay. Confirm the browser-native timeline and controls work.
+4. Exit native fullscreen using its Back/close control. The app should navigate back to the same Learning page history entry and restore the exact lecture list / Watch recording card position.
+5. Repeat for a private uploaded lecture video. If a target mobile browser refuses requestFullscreen() on a video element with its source attached asynchronously, it should remain in the protected inline player; capture that browser/device behavior before deciding on any platform-specific fallback.
+
 ## Latest handoff update — January 1, 2027: enter native video fullscreen on Watch and return to the same Learning page position
 
 ### User's observed flow

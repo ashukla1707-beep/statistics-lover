@@ -4466,3 +4466,20 @@ The owner-approved next task from the earlier release milestone remains the high
 - Verified merge commit and `develop` HEAD: `6da416eaacc5c88b8a7121e5f442f04db50d8c53`.
 - Post-merge Quality #1458 (run ID `53182149825`) PASSED migration-version validation, TypeScript, 33 tests, ESLint and production build.
 - Production branch, Production Supabase, and Production hosting were not changed by this merge. Development Edge Functions/migration deployments already recorded above remain Development-only.
+
+
+## 2027-01-02 — Ad test 11 recording-start failure and Development fix
+
+- Owner reported that **Ad test 11** ended without a recording.
+- Development lecture: `07e91752-4e8a-43e6-bab1-e3e90e8d413b`; session: `326e258a-ca0c-4fd0-a318-14c4e57c8510`.
+- The room started and the owner joined. The session ended normally, but Development `livekit-recording` v22 returned HTTP 400 on the start request at 2027-01-01 19:24:18 UTC (2027-01-02 00:54:18 IST). No `live_classroom_recordings` row was created and the session emitted no `egress_started` / `egress_ended` event. Therefore no MP4 exists in R2 for Ad test 11; this ended session cannot be backfilled as a recording.
+- The active Edge Function's origin guard only accepted a fixed set of app hosts and an eight-hex-character Cloudflare preview prefix. The request had a 178-byte body, consistent with (but not proof of) a shorter Cloudflare preview prefix. Supabase did not retain the exact request Origin header/body, so the rejected hostname itself was not directly recovered.
+- Fixed in `fix/livekit-recording-preview-domain`, PR #107:
+  - Centralized origin validation in `supabase/functions/livekit-recording/recordingOrigin.ts`.
+  - Allows canonical Vercel production, Vercel preview aliases, the stable Statistics Lover Cloudflare Worker hostname, the known legacy Worker alias, and Cloudflare preview hostnames with 6–16 hex deployment prefixes.
+  - Still requires HTTPS, a matching same-origin template URL, exact `/recording-template` path, and no query/hash. Arbitrary hosts/lookalikes remain rejected.
+  - Adds safe rejection diagnostics (reason, hostnames, template path and same-origin result only); does not log full URLs, auth headers or tokens.
+- Development Supabase Edge Function `livekit-recording` **v23 ACTIVE** with this fix. No Production Edge Function or Production site was changed.
+- Added 12 focused origin-validation tests. Local checks: TypeScript, production build, lint on changed Edge Function files, migration version check and all 45 tests passed. GitHub Quality run #53188662919 passed.
+- PR #107 is open and unmerged: https://github.com/ashukla1707-beep/statistics-lover/pull/107. Vercel preview creation is still blocked by the team's daily deployment-rate quota; the Vercel status check reports `api-deployments-free-per-day`.
+- **Next acceptance:** run one fresh scheduled live/hybrid test class after this Development-only fix. Verify the start request returns `starting/recording`, exactly one recording row and Egress ID are created, `egress_started` arrives, the stop/webhook/reconciler finalizes a non-empty private R2 MP4, row becomes `ready`, and playback/download works. Do not claim Ad test 11 was recorded or that end-to-end recording is fully fixed until this new test succeeds. Keep Production untouched unless the owner explicitly approves a release.

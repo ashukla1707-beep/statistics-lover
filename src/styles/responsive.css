@@ -1743,198 +1743,340 @@ html,body,body *{-webkit-tap-highlight-color:transparent}
   .app-shell .content-column-actions button{transition:none}
 }
 
-/* Compact three-column academic hierarchy for phones: all levels visible together. */
+
+
+/* Full-width academic hierarchy: one dedicated row for each level. */
+.app-shell .content-hierarchy-grid{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-auto-flow:row;
+  align-items:stretch;
+  gap:16px;
+  width:100%;
+  max-width:100%;
+  padding:0;
+  overflow:visible;
+  scroll-snap-type:none;
+  touch-action:pan-y;
+}
+.app-shell .content-hierarchy-grid>.content-column{
+  display:flex;
+  width:100%;
+  min-width:0;
+  min-height:0;
+  flex-direction:column;
+  align-self:stretch;
+  border:1px solid rgba(16,38,75,.10);
+  border-radius:18px;
+  background:#fff;
+  box-shadow:0 10px 28px rgba(10,29,61,.045),0 2px 5px rgba(10,29,61,.02);
+}
+.app-shell .content-column>.admin-panel-heading.compact{
+  display:flex;
+  flex:0 0 auto;
+  min-height:68px;
+  flex-direction:row;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  padding:14px 18px;
+  border-bottom:1px solid rgba(16,38,75,.07);
+  background:linear-gradient(110deg,#fff 0%,#fdf8fb 100%);
+}
+.app-shell .content-column>.admin-panel-heading.compact>div{
+  display:grid;
+  gap:4px;
+  min-width:0;
+}
+.app-shell .content-column>.admin-panel-heading.compact>div>span{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  color:var(--magenta-700);
+  font-size:.64rem;
+  font-weight:900;
+  letter-spacing:.14em;
+  line-height:1.15;
+}
+.app-shell .content-column>.admin-panel-heading.compact>div>span::before{
+  content:'';
+  width:15px;
+  height:2px;
+  border-radius:2px;
+  background:var(--magenta-600);
+}
+.app-shell .content-column>.admin-panel-heading.compact h2{
+  margin:0;
+  color:var(--navy-950);
+  font-family:Georgia,"Times New Roman",serif;
+  font-size:1.32rem;
+  line-height:1.12;
+  letter-spacing:-.02em;
+}
+.app-shell .content-column .admin-icon-button{
+  display:grid;
+  flex:0 0 38px;
+  width:38px;
+  height:38px;
+  place-items:center;
+  border:1px solid rgba(212,8,95,.16);
+  border-radius:11px;
+  background:linear-gradient(145deg,#fff4f8,#fce7ef);
+  color:var(--magenta-700);
+  box-shadow:0 3px 9px rgba(173,18,82,.07);
+  font-size:1.2rem;
+  line-height:1;
+}
+.app-shell .content-column .content-item-list{
+  display:grid;
+  flex:0 0 auto;
+  width:100%;
+  height:auto;
+  max-height:216px;
+  min-height:0;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  touch-action:pan-y;
+  -webkit-overflow-scrolling:touch;
+  background:#fff;
+}
+.app-shell .content-column .content-item{
+  position:relative;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:"title status" "meta status";
+  align-content:center;
+  align-items:center;
+  column-gap:14px;
+  row-gap:4px;
+  min-width:0;
+  min-height:72px;
+  padding:10px 18px;
+  border:0;
+  border-top:1px solid rgba(16,38,75,.065);
+  border-radius:0;
+  background:#fff;
+  text-align:left;
+  transition:background 150ms ease,box-shadow 150ms ease;
+}
+.app-shell .content-column .content-item:first-child{border-top:0}
+.app-shell .content-column .content-item strong{
+  grid-area:title;
+  display:block;
+  min-width:0;
+  color:var(--navy-950);
+  font-size:.9rem;
+  font-weight:800;
+  line-height:1.28;
+  letter-spacing:-.01em;
+  overflow-wrap:anywhere;
+}
+.app-shell .content-column .content-item small{
+  grid-area:meta;
+  display:block;
+  min-width:0;
+  color:#788396;
+  font-size:.72rem;
+  line-height:1.25;
+  overflow-wrap:anywhere;
+}
+.app-shell .content-column .content-item .admin-status{
+  grid-area:status;
+  justify-self:end;
+  width:max-content;
+  min-height:22px;
+  padding:5px 9px;
+  border-radius:999px;
+  font-size:.6rem;
+  font-weight:900;
+  letter-spacing:.04em;
+  line-height:1;
+}
+.app-shell .content-column .content-item:hover{
+  background:#fdf9fb;
+}
+.app-shell .content-column .content-item.is-selected{
+  background:linear-gradient(90deg,#fff3f7 0%,#fffafd 100%);
+  box-shadow:inset 3px 0 0 var(--magenta-600);
+}
+.app-shell .content-column-actions{
+  display:flex;
+  flex:0 0 auto;
+  align-items:center;
+  justify-content:flex-start;
+  gap:8px;
+  min-height:52px;
+  margin-top:0;
+  padding:8px 14px;
+  border-top:1px solid rgba(16,38,75,.07);
+  background:#fdfcfd;
+}
+.app-shell .content-column-actions .admin-text-button,
+.app-shell .content-column-actions .admin-danger-button{
+  display:inline-flex;
+  flex:0 0 auto;
+  align-items:center;
+  justify-content:center;
+  width:auto;
+  min-width:74px;
+  min-height:34px;
+  padding:7px 12px;
+  border:1px solid rgba(16,38,75,.09);
+  border-radius:9px;
+  background:#fff;
+  font-size:.74rem;
+  font-weight:850;
+  line-height:1.1;
+  text-align:center;
+  white-space:nowrap;
+}
+.app-shell .content-column-actions .admin-text-button{color:var(--navy-900)}
+.app-shell .content-column-actions .admin-danger-button{
+  border-color:rgba(161,29,59,.10);
+  background:#fff8fa;
+  color:#a11d3b;
+}
+.app-shell .content-column .lecture-admin-list{
+  display:grid;
+  flex:0 0 auto;
+  width:100%;
+  height:auto;
+  max-height:228px;
+  min-height:0;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  touch-action:pan-y;
+  -webkit-overflow-scrolling:touch;
+  background:#fff;
+}
+.app-shell .content-column .lecture-admin-row{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:12px;
+  min-width:0;
+  min-height:76px;
+  padding:11px 16px;
+  border:0;
+  border-top:1px solid rgba(16,38,75,.065);
+  background:#fff;
+}
+.app-shell .content-column .lecture-admin-row:first-child{border-top:0}
+.app-shell .content-column .lecture-admin-row>div:first-child{
+  display:grid;
+  min-width:0;
+  gap:4px;
+}
+.app-shell .content-column .lecture-admin-row .admin-status{
+  width:max-content;
+  min-height:20px;
+  padding:4px 8px;
+  font-size:.59rem;
+  line-height:1;
+}
+.app-shell .content-column .lecture-admin-row strong{
+  color:var(--navy-950);
+  font-size:.86rem;
+  font-weight:800;
+  line-height:1.28;
+  overflow-wrap:anywhere;
+}
+.app-shell .content-column .lecture-admin-row small{
+  color:#788396;
+  font-size:.7rem;
+  line-height:1.3;
+  overflow-wrap:anywhere;
+}
+.app-shell .content-column .lecture-admin-actions{
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:5px;
+  width:auto;
+  min-width:0;
+  flex-wrap:nowrap;
+}
+.app-shell .content-column .lecture-admin-actions .admin-text-button,
+.app-shell .content-column .lecture-admin-actions .admin-danger-button{
+  display:inline-flex;
+  width:auto;
+  min-width:48px;
+  min-height:34px;
+  align-items:center;
+  justify-content:center;
+  padding:6px 8px;
+  border:1px solid rgba(16,38,75,.08);
+  border-radius:8px;
+  background:#fff;
+  font-size:.7rem;
+  line-height:1;
+  white-space:nowrap;
+}
 @media(max-width:700px){
-  .app-shell .content-hierarchy-grid{
-    display:grid;
-    grid-template-columns:repeat(3,minmax(0,1fr));
-    grid-auto-flow:row;
-    gap:7px;
-    width:100%;
-    max-width:100%;
-    padding:0;
-    overflow:visible;
-    scroll-snap-type:none;
-    touch-action:pan-y;
-  }
-  .app-shell .content-hierarchy-grid>.content-column{
-    display:flex;
-    width:100%;
-    min-width:0;
-    min-height:0;
-    flex-direction:column;
-    align-self:stretch;
-    border-radius:15px;
-  }
+  .app-shell .content-hierarchy-grid{gap:12px}
   .app-shell .content-column>.admin-panel-heading.compact{
-    flex:0 0 58px;
-    min-height:58px;
-    gap:3px;
-    padding:8px 7px;
-    align-items:center;
+    min-height:62px;
+    padding:12px 14px;
   }
-  .app-shell .content-column>.admin-panel-heading.compact>div{
-    gap:3px;
-  }
-  .app-shell .content-column>.admin-panel-heading.compact>div>span{
-    gap:4px;
-    font-size:.48rem;
-    letter-spacing:.075em;
-    white-space:nowrap;
-  }
-  .app-shell .content-column>.admin-panel-heading.compact>div>span::before{
-    width:8px;
-    height:1.5px;
-  }
-  .app-shell .content-column>.admin-panel-heading.compact h2{
-    font-size:clamp(.78rem,3.2vw,.98rem);
-    letter-spacing:-.035em;
-    line-height:1.05;
-    overflow-wrap:anywhere;
-  }
+  .app-shell .content-column>.admin-panel-heading.compact h2{font-size:1.2rem}
   .app-shell .content-column .admin-icon-button{
-    flex:0 0 27px;
-    width:27px;
-    height:27px;
-    padding:0 0 1px;
-    border-radius:9px;
-    font-size:1rem;
-    box-shadow:none;
+    flex-basis:35px;
+    width:35px;
+    height:35px;
   }
-  .app-shell .content-column .content-item-list{
-    flex:0 0 222px;
-    width:100%;
-    height:222px;
-    min-height:0;
-    max-height:222px;
-    overflow-x:hidden;
-    overflow-y:auto;
-    overscroll-behavior-y:contain;
-    touch-action:pan-y;
-    -webkit-overflow-scrolling:touch;
-  }
+  .app-shell .content-column .content-item-list{max-height:216px}
   .app-shell .content-column .content-item{
-    display:grid;
-    align-content:start;
-    gap:5px;
-    min-height:74px;
-    padding:9px 7px 8px;
-    border-top:1px solid rgba(16,38,75,.065);
+    min-height:72px;
+    padding:9px 13px;
+    column-gap:10px;
   }
+  .app-shell .content-column .content-item strong{font-size:.85rem}
+  .app-shell .content-column .content-item small{font-size:.69rem}
   .app-shell .content-column .content-item .admin-status{
-    min-height:15px;
-    padding:3px 5px;
-    font-size:.46rem;
-    letter-spacing:.025em;
-    line-height:1;
-  }
-  .app-shell .content-column .content-item strong{
-    display:-webkit-box;
-    overflow:hidden;
-    -webkit-box-orient:vertical;
-    -webkit-line-clamp:2;
-    font-size:clamp(.62rem,2.5vw,.74rem);
-    line-height:1.22;
-    letter-spacing:-.02em;
-    overflow-wrap:anywhere;
-  }
-  .app-shell .content-column .content-item small{
-    display:none;
+    min-height:21px;
+    padding:5px 8px;
+    font-size:.57rem;
   }
   .app-shell .content-column-actions{
-    display:flex;
-    flex:0 0 40px;
-    min-height:40px;
-    align-items:center;
-    justify-content:space-around;
-    gap:2px;
-    margin-top:auto;
-    padding:4px 3px;
+    min-height:48px;
+    padding:7px 10px;
   }
   .app-shell .content-column-actions .admin-text-button,
   .app-shell .content-column-actions .admin-danger-button{
-    flex:0 1 auto;
-    width:auto;
-    min-width:0;
-    min-height:29px;
-    padding:5px 5px;
-    border-radius:7px;
-    font-size:.57rem;
-    line-height:1;
-    white-space:nowrap;
+    min-width:70px;
+    min-height:33px;
+    padding:6px 10px;
+    font-size:.7rem;
   }
-  .app-shell .content-column .lecture-admin-list{
-    flex:0 0 262px;
-    width:100%;
-    height:262px;
-    min-height:0;
-    max-height:262px;
-    overflow-x:hidden;
-    overflow-y:auto;
-    overscroll-behavior-y:contain;
-    touch-action:pan-y;
-    -webkit-overflow-scrolling:touch;
-  }
+  .app-shell .content-column .lecture-admin-list{max-height:228px}
   .app-shell .content-column .lecture-admin-row{
-    display:grid;
-    grid-template-columns:minmax(0,1fr);
-    align-content:start;
-    gap:2px;
-    min-height:86px;
-    padding:7px 6px 6px;
-    border-top:1px solid rgba(16,38,75,.065);
+    min-height:76px;
+    gap:8px;
+    padding:9px 12px;
   }
-  .app-shell .content-column .lecture-admin-row>div:first-child{
-    display:grid;
-    min-width:0;
-    gap:3px;
-  }
-  .app-shell .content-column .lecture-admin-row .admin-status{
-    min-height:14px;
-    width:max-content;
-    padding:3px 5px;
-    font-size:.45rem;
-    letter-spacing:.02em;
-    line-height:1;
-  }
-  .app-shell .content-column .lecture-admin-row strong{
-    display:-webkit-box;
-    overflow:hidden;
-    -webkit-box-orient:vertical;
-    -webkit-line-clamp:2;
-    font-size:clamp(.61rem,2.45vw,.72rem);
-    line-height:1.2;
-    overflow-wrap:anywhere;
-  }
-  .app-shell .content-column .lecture-admin-row small{
-    display:none;
-  }
-  .app-shell .content-column .lecture-admin-actions{
-    display:flex;
-    width:100%;
-    min-width:0;
-    justify-content:flex-start;
-    gap:2px;
-  }
+  .app-shell .content-column .lecture-admin-row strong{font-size:.82rem}
+  .app-shell .content-column .lecture-admin-row small{font-size:.67rem}
+  .app-shell .content-column .lecture-admin-actions{gap:3px}
   .app-shell .content-column .lecture-admin-actions .admin-text-button,
   .app-shell .content-column .lecture-admin-actions .admin-danger-button{
-    width:auto;
-    min-width:0;
-    min-height:23px;
-    padding:3px 4px;
-    border-radius:6px;
-    font-size:.52rem;
-    line-height:1;
-    white-space:nowrap;
+    min-width:42px;
+    min-height:32px;
+    padding:5px 7px;
+    font-size:.66rem;
   }
 }
-@media(max-width:360px){
-  .app-shell .content-hierarchy-grid{gap:5px}
-  .app-shell .content-column>.admin-panel-heading.compact{padding-inline:5px}
-  .app-shell .content-column .content-item{padding-inline:6px}
+@media(max-width:380px){
+  .app-shell .content-column>.admin-panel-heading.compact{padding-inline:11px}
+  .app-shell .content-column .content-item{padding-inline:10px}
+  .app-shell .content-column .content-item strong{font-size:.81rem}
+  .app-shell .content-column .content-item .admin-status{font-size:.53rem;padding-inline:6px}
   .app-shell .content-column-actions .admin-text-button,
-  .app-shell .content-column-actions .admin-danger-button{padding-inline:3px;font-size:.53rem}
-  .app-shell .content-column .lecture-admin-row{padding-inline:5px}
+  .app-shell .content-column-actions .admin-danger-button{min-width:64px;padding-inline:8px}
+  .app-shell .content-column .lecture-admin-row{padding-inline:9px}
+  .app-shell .content-column .lecture-admin-actions .admin-text-button,
+  .app-shell .content-column .lecture-admin-actions .admin-danger-button{min-width:38px;padding-inline:5px}
 }
 @media(prefers-reduced-motion:reduce){
   .app-shell .content-column,

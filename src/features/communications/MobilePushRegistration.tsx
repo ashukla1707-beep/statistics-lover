@@ -19,11 +19,14 @@ export function MobilePushRegistration(){
     if(status!=='authenticated'||!session||!hasRole('owner'))return
     let active=true
     const client=requireSupabase()
-    void client.rpc('enable_mobile_push_dispatch').then(({error})=>{
-      if(active&&error)console.warn('Statistics Lover mobile push worker could not be enabled:',error.message)
-    }).catch(error=>{
-      if(active)console.warn('Statistics Lover mobile push worker could not be enabled:',error)
-    })
+    void (async()=>{
+      try{
+        const {error}=await client.rpc('enable_mobile_push_dispatch')
+        if(active&&error)console.warn('Statistics Lover mobile push worker could not be enabled:',error.message)
+      }catch(error){
+        if(active)console.warn('Statistics Lover mobile push worker could not be enabled:',error)
+      }
+    })()
     return()=>{active=false}
   },[status,session?.user.id,hasRole])
 

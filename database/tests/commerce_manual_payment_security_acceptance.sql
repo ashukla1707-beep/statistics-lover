@@ -410,6 +410,26 @@ begin
 
   v_blocked:=false;
   begin
+    perform public.save_app_setting(
+      'commerce_payment_instructions',
+      to_jsonb('admin-change-not-allowed'::text)
+    );
+  exception when others then v_blocked:=true; end;
+  if not v_blocked then raise exception 'Admin role changed Commerce payment instructions'; end if;
+
+  v_blocked:=false;
+  begin
+    update public.app_settings
+       set value=to_jsonb('admin-direct-write-not-allowed'::text)
+     where key='commerce_razorpay_enabled';
+  exception when others then v_blocked:=true; end;
+  if not v_blocked then raise exception 'Admin role changed Commerce rollout settings through direct table access'; end if;
+
+  -- Ordinary operational settings remain editable by Admin.
+  perform public.save_app_setting('student_portal_notice',to_jsonb('Commerce security acceptance test'));
+
+  v_blocked:=false;
+  begin
     insert into public.enrollments(student_id,batch_id,status,source,granted_by)
     values(
       current_setting('commerce_security.admin')::uuid,

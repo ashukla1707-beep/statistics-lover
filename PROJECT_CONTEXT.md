@@ -1,3 +1,53 @@
+## Latest handoff update — January 1, 2027: responsive saved-recording player redesign
+
+### User request and screenshot findings
+- Reviewed the user screenshot of the mobile Saved class / Class recording page. The old UI placed a large control card below the video; the Speed/Quality row exceeded the available mobile width and the controls stayed visible all the time.
+- User requested a redesigned player for mobile/desktop, automatic fullscreen immediately when the student clicks Watch recording, controls that hide after 5 seconds like a normal video, and keyboard support.
+
+### New Watch-click fullscreen behavior
+- Added `src/features/courses/playerFullscreen.ts` exporting `requestPlaybackFullscreenFromGesture()`. It synchronously requests fullscreen on `document.documentElement` in the original Watch link click handler, before React Router navigation. This retains the browser's transient user activation; attempting fullscreen later after the player loads would usually fail because the gesture has expired.
+- Wired it to all four student Watch navigation links in `src/features/courses/LearningPage.tsx`: R2 class recording, private uploaded video and Google Drive lecture recording links.
+- If document-level fullscreen is unsupported or rejected (some iOS/browser custom-tab cases), the request failure is swallowed and route navigation continues into the same redesigned inline player. Do not promise automatic fullscreen on browsers that block document-level fullscreen; browser policy controls this.
+
+### RecordingPlayerPage redesign
+- Rebuilt `src/features/courses/RecordingPlayerPage.tsx` as a video-first player:
+  - responsive player stage with compact translucent gradient control overlay at the bottom;
+  - timeline, time labels, -10 / play-pause / +10, mute, Speed and Quality controls fit within the video frame rather than in a separate oversized panel;
+  - mobile uses compact grid controls and safe-width selects; desktop keeps a horizontal transport/options bar;
+  - fullscreen mode entered from the Watch click hides the page header and expands the recording to the full viewport;
+  - no separate custom Full screen button remains on this page.
+- Controls automatically fade out after 5 seconds while playing. Any pointer movement, touch, click or keyboard activity reveals them and restarts the timer. When paused, ended, loading or errored, controls stay visible.
+- Preserved playback-resume storage, private MP4 / HLS loading, adaptive HLS quality options, original single-MP4 1080p label and signed playback security.
+- Added native video fullscreen as the keyboard `F` action / double-click fallback; if the page entered document fullscreen from Watch, F exits it. No orientation lock is added.
+- Keyboard shortcuts:
+  - Space / K play-pause
+  - Left / Right seek 5 sec
+  - J / L seek 10 sec
+  - Up / Down volume
+  - M mute
+  - F native fullscreen / exit
+  - keyboard handling skips form controls/buttons so select and button keyboard operation remains intact.
+- Added responsive desktop/mobile CSS and fullscreen root sizing in `src/styles/live-classroom.css`. The fullscreen state is detected via `document.fullscreenElement === document.documentElement`.
+
+### Verification
+- GitHub Quality #1349 (run ID `53142061555`) PASSED:
+  - Supabase migration version validation
+  - TypeScript
+  - 33 unit tests
+  - ESLint
+  - Production build
+- Current app branch: `feature/integrated-live-classroom-attendance`. PR #99 remains OPEN / DRAFT / UNMERGED.
+- No backend, Supabase, R2 or Production changes were made in this player UI task.
+- A fresh Cloudflare frontend build is still required for real-device acceptance. This session has no Cloudflare deployment connector, so do not say the new player is already live.
+
+### Acceptance test after the latest Cloudflare rebuild
+1. From a Learning page tap **Watch recording** on an internal R2 recording. Confirm it enters fullscreen immediately where the browser permits document-level fullscreen.
+2. Confirm video loads and starts; if autoplay is blocked, one-tap play remains available.
+3. Wait 5 seconds while playing: the control overlay must fade away. Move the mouse / tap the screen: controls return.
+4. Pause: controls remain visible.
+5. Test Space/K, Left/Right, J/L, Up/Down, M and F on laptop keyboard.
+6. Test mobile portrait and landscape: timeline, transport, speed, quality and mute remain inside the viewport with no horizontal overflow.
+7. Repeat Watch click for a Drive/private uploaded lecture. The gesture handler is wired to these route links too; document fullscreen may be denied by some mobile browser policies, in which case the player should stay inline and usable.
 ## Latest handoff update — January 1, 2027: native mobile video fullscreen; remove custom button and forced orientation
 
 - User clarified that the custom fullscreen control was the problem: it rotates the phone briefly, then returns to portrait; entering fullscreen and using the phone's Auto-rotate setting produces the desired landscape behavior.

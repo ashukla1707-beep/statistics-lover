@@ -151,3 +151,7 @@ export async function getLiveClassroomRecordingDownloadUrl(recordingId: string):
 export async function deleteTemporaryLiveClassroomRecording(recordingId: string): Promise<void> {
   await invokeRecordingAction(recordingId, 'deleteTemporary')
 }
+
+export async function forceDeleteTemporaryLiveClassroomRecording(recordingId: string): Promise<void> {
+  await invokeRecordingAction(recordingId, 'forceDeleteTemporary')
+}

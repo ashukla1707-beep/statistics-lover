@@ -406,6 +406,13 @@ begin
 
   v_blocked:=false;
   begin
+    insert into public.user_roles(user_id,role,assigned_by)
+    values(auth.uid(),'owner'::public.app_role,auth.uid());
+  exception when others then v_blocked:=true; end;
+  if not v_blocked then raise exception 'Admin role escalated itself to Owner'; end if;
+
+  v_blocked:=false;
+  begin
     insert into public.batch_offers(batch_id,currency,list_price_minor,status)
     values(current_setting('commerce_security.policy_batch')::uuid,'INR',1000,'active');
   exception when others then v_blocked:=true; end;

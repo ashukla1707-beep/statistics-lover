@@ -1,4 +1,4 @@
-const CACHE_NAME='statistics-lover-static-v17'
+const CACHE_NAME='statistics-lover-static-v18'
 const SHELL=['/','/manifest.webmanifest','/brand/statistics-lover-logo-clean.jpg?v=20261004-5']
 self.addEventListener('install',(event)=>{
   event.waitUntil(caches.open(CACHE_NAME).then((cache)=>cache.addAll(SHELL)).then(()=>self.skipWaiting()))
@@ -70,7 +70,7 @@ self.addEventListener('message',(event)=>{
   event.waitUntil((async()=>{
     try{
       if(message.type==='PING_DRIVE_SESSION_WORKER'){
-        reply&&reply.postMessage({ok:true,version:1})
+        reply&&reply.postMessage({ok:true,version:2})
         return
       }else if(message.type==='SET_DRIVE_SESSION'){
         if(!message.accessToken||!message.publishableKey||!message.supabaseUrl){

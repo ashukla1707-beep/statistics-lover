@@ -216,6 +216,14 @@ export async function getAnnouncementAttachmentPreviewUrl(storagePath:string):Pr
   return data.signedUrl
 }
 
+export async function getAnnouncementAttachmentDownloadUrl(storagePath:string,fileName:string):Promise<string> {
+  const {data,error}=await requireSupabase().storage.from('announcement-media')
+    .createSignedUrl(storagePath,15*60,{download:fileName})
+  if(error)throw error
+  if(!data?.signedUrl)throw new Error('The attachment download could not be prepared.')
+  return data.signedUrl
+}
+
 export async function loadMyUpcomingLiveClasses():Promise<StudentLiveClass[]> {
   const {data,error}=await requireSupabase().rpc('get_my_upcoming_live_classes')
   if(error)throw error

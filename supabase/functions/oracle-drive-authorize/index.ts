@@ -57,7 +57,9 @@ Deno.serve(async (req: Request) => {
 
   let body: unknown;
   try {
-    body = JSON.parse(await req.text());
+    const rawBody = await req.text();
+    if (rawBody.length > 2048) return json({ error: "Invalid request." }, 413);
+    body = JSON.parse(rawBody);
   } catch {
     return json({ error: "Invalid request." }, 400);
   }

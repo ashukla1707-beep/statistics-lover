@@ -1,0 +1,9 @@
+name = "statistics-lover-drive-proxy"
+main = "src/index.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY"
+ALLOWED_ORIGINS = "https://YOUR_STATISTICS_LOVER_DOMAIN"

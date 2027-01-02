@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  getJwtExpiration,
   isValidDriveFileId,
   isValidSingleByteRange,
   parseAllowedOrigins,
@@ -38,4 +39,12 @@ test('allows only exact HTTPS origins', () => {
   assert.throws(() => parseAllowedOrigins('https://statisticslover.com/path'));
   assert.throws(() => parseAllowedOrigins('https://user:pass@statisticslover.com'));
   assert.throws(() => parseAllowedOrigins('http://statisticslover.com'));
+});
+
+
+test('reads JWT expiry only as a cache lifetime bound', () => {
+  const payload = Buffer.from(JSON.stringify({ exp: 1900000000 })).toString('base64url');
+  assert.equal(getJwtExpiration('header.' + payload + '.signature'), 1900000000);
+  assert.equal(getJwtExpiration('header.' + Buffer.from('{}').toString('base64url') + '.signature'), null);
+  assert.equal(getJwtExpiration('not-a-jwt'), null);
 });

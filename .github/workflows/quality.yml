@@ -30,6 +30,12 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Test Cloudflare Drive proxy and security helpers
+        run: npm test --prefix cloudflare/drive-proxy
+
+      - name: Typecheck Cloudflare Drive authorization function
+        run: deno check supabase/functions/cloudflare-drive-authorize/index.ts
+
       - name: Check Supabase migration versions
         run: npm run check:migrations
 

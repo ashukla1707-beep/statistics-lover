@@ -1,4 +1,1053 @@
+## LATEST PROJECT UPDATE — Supabase egress and log-query optimization plan (2027-01-02)
+
+### Why this investigation was opened
+- Owner reviewed the Supabase usage meters and asked for the cause of elevated Functions egress and Log Query usage, followed by a phased optimization plan.
+- Main Development Supabase project: `wjsudutyvsssfhrdqvbr` (Statistics Lover Dev, Seoul / `ap-northeast-2`, Free plan). Separate test project: `blzfvnhmcxknukonpzzk`.
+- The owner intends to work through the proposed phases one by one. This entry is the plan and diagnostic handoff only; it does not mean any implementation has started.
+
+### Usage evidence — keep the reporting windows distinct
+- A Supabase usage screenshot showed approximately **6.013 GB total egress** against a 5 GB allowance and **94.777 GB Log Query** against 100 GB. The exact aggregation/billing window for those meter values was not established in the investigation; do not label them as a single-day total.
+- A separate Jan 1 service breakdown screenshot showed approximately **5.435 GB Functions egress**, **55.046 MB PostgREST**, and **14.029 MB Auth** (about 5.504 GB across those displayed service totals). Functions are therefore the dominant egress source in that breakdown.
+- Full-day Jan 1 UTC Edge Function log analysis identified the `lecture-recording-playback` function (ID `3a494dd4-d6f4-4e54-b989-fdbd417a1ec3`) as the major declared-response-size contributor:
+  - 183 HTTP 206 `video/mp4` responses.
+  - Summed response `Content-Length` headers: **5,976,430,118 bytes** (about 5.976 GB decimal / 5.566 GiB).
+  - 119 responses were at least 48 MB; median declared length was about 48.82 MB; maximum about 49.24 MB.
+  - These requests used the Google Drive lecture playback route identified by `driveLectureId=`. The observed logs contained one distinct query value, two authenticated users, six auth sessions, three client IPs, India country and DEL Cloudflare colo.
+  - **Important measurement caveat:** this is the sum of response `Content-Length` headers, not a byte counter of successfully transferred network data. HTTP 206 and the declared response sizes make this a strong lead, but do not claim that all 5.976 GB was actually delivered or billed. The Supabase service chart separately showed about 5.435 GB Functions egress, and the figures must not be treated as identical.
+- Other Jan 1 response categories in the same function-log analysis were much smaller: PDF responses about 5.45 MB (HTTP 200) plus 0.33 MB (HTTP 206), octet-stream about 4.77 MB, and small JSON/other responses.
+- A separate short diagnostic window on Jan 2, 2027, 00:00–01:19 IST showed repeated classroom/content API activity: 8,909 API Gateway requests, 1,629 Auth events, 1,234 Edge Function requests and 542 Postgres events. Among the frequently called endpoints were `get_batch_delivery_actions`, `get_batch_live_classroom_access`, `live_classroom_recordings`, `lecture_delivery_sources`, `subjects` and `lectures`. These are request counts, not egress byte totals.
+- In that short window, `livekit-token` had 985 successful calls, with about 129 KB of response-header bytes in the available function log summary. `lecture-recording-playback` also served five MP4 responses totalling about 148 MB by declared response length in that window. This indicates that repeated calls and large media responses are separate optimization opportunities.
+- Log Query is a separate meter from Functions egress. The displayed 94.777 GB / 100 GB is log-query scan usage; it is not the same as log ingestion, application response traffic, or the 6.013 GB egress meter. Use narrow time windows and service/function filters in future diagnosis to avoid unnecessary log scans.
+
+### Code-path findings recorded for the next implementation session
+- `supabase/functions/lecture-recording-playback/index.ts` currently proxies Google Drive lecture video bytes through the Edge Function in `streamDrivePlayback(...)`. It forwards client Range/If-Range headers upstream, supports 200/206/416, and streams the upstream body back to the browser. This makes the Drive video proxy the first egress optimization target.
+- The same function has separate private classroom-recording delivery paths. Temporary MP4 classroom recordings already use short-lived signed R2 URLs, while HLS manifests are rewritten with signed Supabase Storage segment URLs. Preserve this existing authorization and delivery behavior; do not confuse it with the Google Drive lecture proxy path.
+- `src/features/courses/LecturePlayerPage.tsx` and `learningService.ts` load Drive lecture playback through the same-origin Service Worker route, which ultimately reaches `lecture-recording-playback?driveLectureId=...`.
+- `src/features/courses/LearningPage.tsx` performs initial reads for delivery actions and live-classroom access and also polls both on a 15-second interval. This should be made conditional/adaptive rather than continuously polling every open Learning page.
+- `src/features/courses/LiveClassroomPage.tsx` refreshes classroom state every 3 seconds while a room exists and every 15 seconds otherwise. `src/features/courses/liveClassroomService.ts` currently calls `supabase.auth.refreshSession()` before invoking `livekit-token`; review this to avoid unnecessary refresh calls without weakening token validation, session revocation or authorization.
+- `supabase/functions/livekit-token/index.ts` performs multiple session, lecture, course and authorization reads even for status-oriented calls. Separate lightweight read-only classroom-state retrieval from token issuance, while preserving enrollment, staff role, assignment and session checks.
+- `src/features/admin/DeliveryManagementPage.tsx` polls managed classroom recordings every 15 seconds for a selected live/hybrid lecture and refreshes R2 storage statistics every 60 seconds while the relevant admin view is active. Poll only while state is expected to change; pause hidden tabs and stop when terminal states are reached.
+- Cumulative `pg_stat_statements` since its reset on Dec 16 showed frequent calls to `live_classroom_sessions`, `live_classroom_recordings`, `lecture_delivery_sources`, `get_batch_delivery_actions`, `get_batch_live_classroom_access` and `private.refresh_live_classroom_sessions()`. These are cumulative counters, not daily counts; do not infer current daily volume from them.
+
+### Agreed phased optimization plan
+Work through one phase at a time on a separate fix branch, with a baseline, focused implementation, regression tests and measured before/after comparison at each stage.
+
+#### Phase 1 — Optimize Google Drive lecture-video delivery without moving storage
+- **Storage decision from the owner (2027-01-02): Google Drive is the required and only storage provider for lecture videos.** Do not copy, migrate, upload or store lecture videos in R2, Cloudflare Stream, Supabase Storage or another paid video-storage service. R2/Stream storage and migration proposals are explicitly rejected for this scope.
+- Keep Google Drive as the source of truth and retain the current server-side authorization lookup through `loadAuthorizedDriveSource`, including enrollment, content-release, batch-access and lecture checks. Do not make Drive files public or expose reusable credentials.
+- Owner's intended workflow clarified (2027-01-02): Admin pastes a Google Drive recording link; Statistics Lover stores the source link privately in Supabase; the student watches the recording inside Statistics Lover; the original Drive URL must not be exposed in frontend code, page markup, browser-visible playback URLs or reusable client credentials. This is a core security requirement, not an optional preference.
+- The current Supabase Edge Function proxy is therefore doing two jobs: enforcing server-side access and relaying the media bytes. It protects the source URL, but video bytes relayed through the function contribute to Supabase Functions egress. A direct browser redirect/embed to a private Drive playback URL is not an acceptable optimization if it exposes the source URL or bypasses the app's authorization controls.
+- Preferred investigation: evaluate a Cloudflare Worker as a **streaming proxy only**, not as storage. Keep Google Drive as the video source of truth and Supabase as the private source-link store/authorization authority. The Worker would receive an authenticated playback request, obtain a narrowly scoped authorization decision/source from Supabase through a server-to-server path, fetch the Drive media and stream it to the student while keeping the original Drive URL and credentials server-side. No video object should be copied to R2, Cloudflare Stream or Supabase Storage.
+- Before selecting this architecture, prove that the Worker can securely validate the student's current session/enrollment/released-content access, avoid exposing Drive URL or credentials, forward Range/If-Range and 206/416 responses correctly, support seek/pause/resume on browser and Android, handle cancellation and large streaming responses, and respect access revocation. Confirm Cloudflare plan limits, pricing and actual egress/transfer treatment; do not assume the Worker is free or that it eliminates all provider costs.
+- If the Worker proxy is not secure, compatible or economically suitable, retain and optimize the existing protected Supabase proxy. Optimize Range forwarding, avoid duplicate/full-file requests and unnecessary preloads, and instrument actual streamed bytes/cancellations. Be explicit that relaying media through Supabase continues to count toward Functions egress.
+- Preserve in-app playback, enrollment and release checks, seek, pause/resume, browser and Android compatibility, and access revocation. Keep the current Supabase proxy as the fallback until an alternative passes the complete acceptance suite.
+- Leave PDFs and small learning resources on their existing protected Drive path; they are not the main egress target in the current evidence.
+- The already-existing LiveKit temporary-recording/R2 workflow is a separate subsystem and is not changed by this Phase 1 decision. Do not expand R2 use; any proposal to change that existing workflow requires a separate explicit decision.
+- Target for measurement: reduce Supabase Functions egress for the same Drive playback workload while keeping Drive as the only lecture-video storage. Do not promise a fixed percentage before a representative before/after test. No new paid storage provider or video-storage bill is acceptable for this phase.
+
+#### Phase 2 — Reduce Learning page polling
+- Avoid continuous polling when no upcoming/active classroom state can change.
+- Use adaptive intervals by state (slow before class, faster only near/while active), pause while the page is hidden, refresh on visibility/focus/online return, deduplicate in-flight requests and use bounded backoff on errors.
+- Evaluate combining delivery-actions and live-classroom-access reads into one authorized backend call only if it measurably reduces requests without making the response unnecessarily large.
+- Consider Realtime only with proper filtering/authorization and a polling fallback; do not introduce a broad subscription that increases load.
+
+#### Phase 3 — Separate LiveKit state checks from token issuance
+- Add a minimal, securely authorized read-only classroom-state path; issue LiveKit tokens only on join/rejoin/reconnect when required.
+- Review the forced `refreshSession()` call before every token invocation. Prefer the current valid session and refresh only when expiry requires it or after a controlled single 401 retry.
+- Keep all existing user, enrollment, teacher/admin assignment, lecture and session authorization checks. Never bypass Supabase auth, shorten security checks merely to reduce requests, or allow a stale/revoked session to continue.
+
+#### Phase 4 — Make Admin polling state-aware
+- Poll recording rows only while recording is starting, active or processing; stop when ready/failed/deleted and refresh manually when appropriate.
+- Make R2 inventory refresh initial/manual or much less frequent unless a specific active workflow requires it.
+- Pause hidden views and deduplicate concurrent refreshes. Preserve Admin/Owner/content-manager permissions and teacher-mode restrictions.
+
+#### Phase 5 — Review PostgREST, database and Auth request efficiency
+- Treat PostgREST and Auth as lower priorities for egress because their displayed egress share was small compared with Functions.
+- Reduce duplicate reads, select only required columns, use pagination and combine calls only where justified by call traces and payload size.
+- Inspect query plans and add indexes only when query evidence demonstrates a need. Do not make speculative schema/index changes.
+- Keep authorization and session semantics unchanged; validate changes against students, teachers, Admin and Owner roles.
+
+#### Phase 6 — Logging, usage guardrails and verification
+- Instrument media delivery with one bounded completion/cancellation record per request: route category, status, requested Range, response Content-Range, bytes observed by the server-side stream counter, duration and completion/cancellation state. Do not log tokens, signed URLs, Drive IDs, personal data or per-chunk events.
+- Treat server-observed streamed bytes as a better measure than `Content-Length`, while noting that server-side bytes enqueued still cannot prove every byte reached the user's device.
+- Keep Log Explorer investigations narrow (time range + function/service + status); avoid repeatedly scanning broad historical windows.
+- Monitor Functions egress, PostgREST/Auth egress, log ingestion, Log Query, function request counts, video startup/seek reliability and errors in equivalent test windows. Internal alert bands such as 50/70/85/95% are proposed operational warnings, not Supabase billing thresholds.
+- Compare equivalent workloads and time windows before/after each phase. Test browser and Android playback, seek/range requests, pause/resume, signed-link expiry, authorization denial, batch release/access, revoked sessions, class join/reconnect, recording lifecycle, admin workflows and multiple/hidden tabs. Run migration validation, TypeScript, unit tests, lint and production build for each code change.
+
+### Branching, scope and current state
+- Proposed implementation branch: `fix/supabase-egress-optimization`, created from the latest `develop` head at the time Phase 1 begins. **The branch has not been created yet.**
+- No application code, database migration, Supabase Edge Function, storage object, R2 object, deployment or Production configuration was changed as part of this diagnostic/planning work.
+- No phase is complete. Start with Phase 1 only, verify it, then proceed sequentially. Record each phase's implementation, tests, measurements, deployment status and remaining risks in this file before moving to the next phase.
+- Production remains untouched; any Production release requires separate explicit owner approval.
+
+---
+
+## Viewer refinement handoff — January 1, 2027: continuous PDF scrolling, no watermark, 100% default zoom
+
+- User tested Ad test 9 -> Paper in the Cloudflare Worker preview and provided a mobile screenshot. The in-app route/PDF canvas viewer was working, but the viewer had a diagonal watermark and only showed one page at a time with Previous/Next controls.
+- Updated `src/features/courses/ResourceViewerPage.tsx`:
+  - Removed the diagonal Statistics Lover watermark overlay entirely.
+  - Kept initial scale at `1` (100%).
+  - Replaced Previous/Next one-page navigation with a single continuous vertical document containing every page in order.
+  - Added per-page canvas components, using `IntersectionObserver` with a 1000px root margin to render pages near the viewport as the student scrolls. Far-away canvases are cleared and re-rendered when they approach the viewport again to control memory use on longer PDFs.
+  - Retained the existing zoom +/- controls, protected same-origin PDF.js request, server-side download permission check, and optional Download button only when instructor permission is true.
+  - Removed the custom context-menu blocker; it did not prevent OS screenshots and could interfere with browser usage.
+- Updated `src/styles/resources.css`:
+  - Removed watermark styling.
+  - Changed the document area to a vertical page stack with natural document/body scrolling (not an internal single-page viewport).
+  - Added responsive page placeholders, page labels and error styling.
+- Screenshot boundary: ordinary mobile/desktop websites cannot reliably prevent operating-system screenshots or screen recording. The user explicitly asked to remove the watermark, so it has been removed. Do not claim screenshot capture is prevented.
+- GitHub Quality #1453 (run ID `53178080295`) PASSED: migration validation, TypeScript, 33 tests, ESLint and production build.
+- Latest branch commit: `0feb90ad173af12853454049aea37260a4161c6e`.
+- PR #99 remains OPEN / DRAFT / UNMERGED.
+- No database or Edge Function change was required for this viewer-only refinement. Development backend stays at `lecture-recording-playback` v13 and `livekit-recording` v21.
+- Frontend changes are committed on the feature branch. Cloudflare Worker deployment was not verified from this session; after the branch build updates, reload the Cloudflare preview and test Paper on mobile.
+
+### Acceptance checks
+1. Open Ad test 9 -> Paper: viewer remains inside Statistics Lover; no diagonal watermark.
+2. Zoom label starts at 100%.
+3. Scroll down past page 1 and verify pages 2-4 appear continuously without tapping Next.
+4. Scroll back up and confirm earlier pages remain readable.
+5. Zoom in/out and confirm every page rerenders at the chosen scale.
+6. With Paper download permission false, no Download action is visible and server rejects download=1. If enabled by an instructor, the explicit Download button is available.
+## Latest handoff update — January 1, 2027: protected in-app Drive resource viewer, opt-in downloads, and live R2 usage
+
+### User request
+- User showed the PDF preview opening in a separate browser tab with browser PDF toolbar controls. Requested study materials open only within the Statistics Lover site, without ordinary screenshot/download controls.
+- Asked for an explicit checkbox in the resource editor to grant a student download permission.
+- Also asked for current/live storage usage of the R2 bucket in the Temporary class recordings card.
+
+### In-app protected resource viewer
+- Updated src/features/courses/LearningPage.tsx: Google Drive resources now navigate to the internal /learn/:batchId/resource/:resourceId route instead of rendering a raw protected URL with target blank.
+- Added src/features/courses/ResourceViewerPage.tsx using the existing installed pdfjs-dist package. PDFs are rendered into an in-app canvas with page/zoom controls. No native browser PDF viewer, iframe/embed, print control, or default download control is used.
+- Canvas viewer includes a subtle Statistics Lover enrolled-learning watermark and disables the normal right-click context menu.
+- The viewer reuses the resource record loaded by the Learning page when its action URL is the canonical same-origin /__sl-drive-playback/resource/<uuid> route. Direct deep links perform the normal released-resource/batch-access lookup.
+- Route is protected by RequireAuth; browser history Back returns to the Learning page history entry and preserves the previously saved course scroll position.
+- Important limitation: a normal website cannot reliably prevent OS-level screenshots or screen recording, nor stop a determined authorized user from extracting bytes through developer tools. The in-app viewer removes ordinary browser PDF toolbar/download/print options, provides a watermark, and the server now rejects an explicit download request unless permission is enabled. Do not claim screenshot capture is impossible.
+
+### Download permission checkbox and backend enforcement
+- Development migration: 20270101132000_learning_resource_download_permissions.sql applied successfully.
+- Added public.learning_resource_sources.downloadable boolean NOT NULL DEFAULT false. Existing resources (including Ad test 9 -> Paper) and new resources default to false.
+- Added public.get_batch_learning_resource_download_flags(uuid), which returns only resource IDs and download flags for currently published/released resources in a batch the signed-in user is authorized to access. Execute is granted to authenticated users, not anon. It returns no source URLs.
+- src/features/admin/resourceAdminService.ts reads and saves the permission.
+- src/features/admin/ResourceManagementPage.tsx adds Allow students to download this file checkbox for Google Drive resources only. It is unchecked for new resources; switching provider to External clears it.
+- src/features/courses/learningService.ts loads the student permission flags in parallel with the released resource list.
+- src/features/courses/ResourceViewerPage.tsx only renders the optional Download button when the server-loaded permission flag is true. It targets the same-origin service-worker route with ?download=1; ordinary preview has no download control.
+- Updated public/sw.js (static cache v19) to add the viewer-only marker header for resource requests and forward download=1 to the Edge Function.
+- Updated supabase/functions/lecture-recording-playback/index.ts:
+  - Requires the resource viewer marker header for the protected resource stream route, preventing direct address-bar opening of the internal proxy URL.
+  - Re-validates the resource via the existing get_authorized_drive_source path (enrollment, content release, batch access).
+  - Looks up learning_resource_sources.downloadable on the server. download=1 returns 403 unless that flag is true.
+  - When download is allowed, only the explicit download request gets Content-Disposition: attachment; ordinary in-app viewer requests remain inline.
+  - Keeps original Google Drive URLs server-side and preserves no-store and Range support.
+  - After the first authorized byte sniff, persists detected mime_type and upstream filename when absent, ensuring later PDF range requests are consistently served as application/pdf.
+- Existing Ad test 9 resource record Paper was queried in Development: downloadable=false, mime_type=null, file_name=null. It remains view-only. First successful in-app PDF request should persist detected metadata.
+- Development Edge Function lecture-recording-playback: v13 ACTIVE. Active source re-fetched and verified viewer marker, server-side download permission check, inline/attachment mode, and MIME metadata enrichment.
+
+### Live R2 bucket usage
+- Added storageStats action to supabase/functions/livekit-recording/index.ts.
+- It checks user_roles and permits content_manager, admin, and owner only, then paginates ListObjectsV2Command over the configured R2 bucket and returns actual object count, total bytes and checked timestamp. It does not expose credentials or object names.
+- Added getLiveClassroomR2StorageStats() to src/features/admin/liveClassroomRecordingAdminService.ts.
+- The Temporary class recordings card in src/features/admin/DeliveryManagementPage.tsx displays live bucket usage, object count and last-updated time, with a manual refresh button and an automatic 60-second refresh while the admin section is active. This reports the entire configured bucket inventory, not only rows in the selected lecture.
+- Development Edge Function livekit-recording: v21 ACTIVE. Active source re-fetched and verified paginated list command and admin/content-manager role gate. Actual bucket listing result awaits first use of the UI because the available tool cannot invoke an authenticated user action directly.
+
+### Verification and rollout
+- GitHub Quality #1449 (run ID 53176715705) PASSED: Supabase migration version validation, TypeScript, 33 unit tests, ESLint and production build.
+- Latest feature branch commit before this context update: 0638e3bf20a93c32f34c66c72306fe4b7b9c1a6b.
+- PR #99 remains OPEN / DRAFT / UNMERGED.
+- Development database migration applied; lecture-recording-playback v13 ACTIVE; livekit-recording v21 ACTIVE.
+- Production DB, Edge Functions and R2 objects were not changed or deleted.
+- Frontend changes are on the feature branch and require the connected Cloudflare preview/build to pick up the new React app and Service Worker. This session did not verify a fresh Cloudflare deployment. The backend is already deployed to Development.
+
+### Acceptance tests after Cloudflare branch rebuild
+1. Open Ad test 9 -> Paper. It should remain within the Statistics Lover page, display the PDF canvas viewer with page/zoom controls, and show no browser PDF toolbar/ordinary download/print control.
+2. Since Paper currently has downloadable=false, there must be no Download button. Try the protected ?download=1 path only in a controlled test; backend should reject it with 403.
+3. In admin -> Study Material & Resources, edit Paper and tick Allow students to download this file; save. After the Learning page is refreshed, the in-app viewer should show Download. The download should work only because the saved flag is true.
+4. Confirm the first PDF request persists detected MIME and filename. Subsequent PDF range requests should report application/pdf.
+5. In admin -> Delivery -> select a live/hybrid lecture. Verify R2 bucket usage and object count display; click Refresh storage and check timestamp changes. If it fails, inspect the livekit-recording storageStats action logs for ListObjects permission.
+6. Remember: browser OS screenshot capture cannot be reliably blocked. The watermark and removal of standard viewer controls are deterrents, not a guarantee against capture.
+## Follow-up handoff — January 1, 2027: Drive resource MIME sanitizer lint correction and Development v12
+
+- The first Quality attempt for the Ad test 9 Paper MIME-detection patch found one ESLint `no-control-regex` violation in the filename sanitizer. TypeScript and tests had passed; lint failed before build.
+- Replaced the control-character regular expression with a character-code filter, preserving filename sanitization semantics.
+- Corrected branch commit: `dbb55ba0580c6b1c8eccb7b2f17c95b0a7ae8c6c`.
+- GitHub Quality #1425 (run ID `53172156248`) PASSED migration validation, TypeScript, 33 unit tests, ESLint and production build.
+- Redeployed the exact corrected `supabase/functions/lecture-recording-playback/index.ts` to Development project `wjsudutyvsssfhrdqvbr`: **v12 ACTIVE**. Re-fetched active function source and verified MIME sniffing, 1 KiB stream peek, safe inline PDF handling, and corrected sanitizer are active.
+- Production remains untouched. No frontend/Cloudflare deployment is needed. Final user acceptance is pending re-opening Ad test 9 → Paper; verify a PDF response logs as `application/pdf` instead of `application/octet-stream`.
+
+## Latest handoff update — January 1, 2027: Ad test 9 “Paper” Google Drive study material opens as a download
+
+### User report and evidence
+- User attached a mobile screen recording showing the published lecture resource `Paper` under `Ad test 9`. Tapping `Open material` caused Android Chrome to show `Downloading file…`, briefly left a blank tab/page, then returned to the Learning page.
+- Development DB query found the exact resource:
+  - Lecture: `Ad test 9`
+  - Resource title: `Paper`
+  - Scope: `lecture`; kind: `study_material`; status: `published`
+  - Provider: `google_drive`
+  - A valid Drive file URL is stored in the protected source record.
+  - `file_name` and `mime_type` are blank; size is not supplied.
+- Supabase Development logs for this exact resource ID show repeated `GET 200` responses from `lecture-recording-playback?driveResourceId=…` on Android Chrome / desktop Chrome. Response `content-type` was `application/octet-stream`, not a viewable document MIME type. The protected route itself is reachable and returning bytes; generic binary content type caused Chrome to download instead of preview.
+
+### Fix
+- Updated `supabase/functions/lecture-recording-playback/index.ts`:
+  - Added Drive response filename parsing for `Content-Disposition` (including UTF-8 filename form).
+  - Added a bounded 1 KiB stream peek that preserves the original response stream and does not buffer the entire file.
+  - Added signature detection for PDF, PNG, JPEG, GIF, WebP, MP4, MP3, OGG, FLAC and WAV.
+  - When Drive returns `application/octet-stream`, the relay now assigns a detected safe MIME type and appropriate filename extension. A PDF is delivered as `application/pdf` with `Content-Disposition: inline`, allowing Android/desktop browser PDF preview instead of automatic download.
+  - Keeps inline rendering limited to safe browser-preview types (PDF, text/plain, image, audio, video). Unknown binaries and active-content formats remain attachments; HTML is still rejected as a preview page, avoiding serving untrusted HTML from the app's origin.
+  - Range handling, status codes, content length/range, no-store, authentication, and the `get_authorized_drive_source` resource permission check remain unchanged. The original Drive URL and file ID are still not exposed to the browser.
+- No source record, Drive URL, or sharing permissions were changed.
+
+### Development deployment and verification
+- Supabase Development project: `wjsudutyvsssfhrdqvbr`.
+- Deployed `lecture-recording-playback` from the feature branch as **v11 ACTIVE**. Re-fetched active function source and confirmed MIME sniffing, body peek, inline PDF handling and resource route implementation are present.
+- Production Edge Function was not changed.
+- No Cloudflare frontend deployment is required for this backend-only response header fix; existing protected Service Worker resource URL continues to work.
+- Latest Edge Function source commit: `ce2c3b8a3da4805fe30b4eb38c2d49400b7209f6`.
+
+### Acceptance test
+1. Refresh the Learning page (to make sure the current app session is active).
+2. Open Ad test 9 → Lecture resources → Paper → Open material.
+3. The file should open in the browser's PDF/document viewer rather than show a download notification.
+4. Check Supabase Development function logs for the exact `driveResourceId` route. A PDF should now report `content-type: application/pdf` and HTTP 200/206.
+5. If the detected upstream file is not a PDF (e.g. a native Google Docs/Sheets/Slides object or unsupported archive), the browser may still download it. The relay deliberately avoids rendering active HTML or unsafe Office content inside the Statistics Lover origin; native Google Workspace preview/export would require the appropriate Drive API integration.
+## Latest handoff update — January 1, 2027: temporary R2 delete / force delete and lecture editor defaults
+
+### Temporary class recordings UI
+- In `src/features/admin/DeliveryManagementPage.tsx`, the Temporary class recordings card now shows the existing `Download MP4` action plus one `Delete` action for each ready, non-deleted MP4.
+- Removed the long LiveKit/R2/Drive explanatory paragraph from this card.
+- If a valid saved Google Drive Watch link exists for the selected lecture, Delete directly invokes the normal guarded delete action. The backend independently verifies the saved provider and Drive file URL before deleting the R2 object.
+- If no saved valid Google Drive link exists, Delete does not delete immediately. It shows an inline confirmation panel with two explicit choices:
+  1. `Provide Drive link` scrolls/focuses the Watch recording source input so staff can paste and save the link.
+  2. `Force delete` asks for a second destructive confirmation and invokes the separate `forceDeleteTemporary` backend action.
+- Cancel closes the inline panel.
+- Existing behavior is retained: saving a valid Google Drive Watch source automatically iterates through all ready temporary R2 copies for that lecture and deletes them. Any deletion failures remain visible in the success notice so staff can retry.
+- The source input remains in its protected source editor; no Drive URLs are exposed to students by this change.
+
+### Force-delete backend guard
+- `supabase/functions/livekit-recording/index.ts` now accepts `forceDeleteTemporary` in addition to the existing `deleteTemporary`.
+- Both operations pass the same authentication, lecture scope, `canManageLecture` assignment/admin authorization, ready-status, and file-path checks.
+- Normal `deleteTemporary` still requires an existing saved `google_drive` Watch source with a `https://drive.google.com/file/d/` reference.
+- `forceDeleteTemporary` bypasses only that Drive-link prerequisite; it does not bypass authentication, lecture assignment, or ready-recording checks.
+- Both actions are idempotent for an already-deleted row. The R2 object is removed and `temporary_deleted_at` is set.
+- Development Supabase project `wjsudutyvsssfhrdqvbr`: `livekit-recording` deployed as v20 ACTIVE. Re-fetched deployed source and verified force action listed, normal Drive prerequisite retained, lecture authorization retained, and ready-file gate retained.
+- Production Edge Function was not changed.
+
+### Delivery workspace cleanup
+- Removed the selected-lecture note: “Links stay in the protected source table…”
+- Removed the entire `Private video storage / Upload lecture video` card from `DeliveryManagementPage.tsx`.
+- Also removed that page's upload/remove handlers, upload state, and unnecessary private-video-asset lookup when selecting a lecture. The shared byte-formatting helper remains imported for temporary R2 file size display.
+- This is a UI/workspace removal only; existing private Storage objects and their database asset records were not deleted.
+
+### New lecture defaults
+- In `src/features/admin/ContentManagementPage.tsx`, the `newLecture()` form defaults are now:
+  - Delivery mode: `hybrid`
+  - Duration: `60` minutes
+- Existing lectures and edit forms retain their saved values; only newly created lectures get the defaults.
+
+### Verification and rollout
+- GitHub Quality #1421 (run ID `53169243663`) PASSED:
+  - Supabase migration-version validation
+  - TypeScript
+  - 33 unit tests
+  - ESLint
+  - Production build
+- Application changes are on `feature/integrated-live-classroom-attendance`; PR #99 remains OPEN / DRAFT / UNMERGED.
+- Latest app commit before this documentation update: `b5e0b3d772ff63b88972c79f711965ee9684170d`.
+- Development Edge Function is v20 ACTIVE. No database schema migration was needed.
+- No Production deployment, Production function change, or R2 asset deletion was performed as part of this implementation.
+- A new Cloudflare frontend build is needed to verify the admin UI on the user's device. The Development Edge Function action is already deployed.
+
+### Acceptance checks after Cloudflare rebuild
+1. Select a Hybrid/Live lecture with a ready temporary MP4 and no saved Drive link. Tap Delete; confirm the inline prompt offers Provide Drive link and Force delete.
+2. Choose Provide Drive link, paste the Google Drive file URL in Watch recording, save. Verify the existing automatic cleanup marks the temporary MP4 as deleted from R2 and the card displays the deleted state.
+3. On another test recording without a Drive link, choose Force delete and confirm. Verify R2 object deletion and `temporary_deleted_at` update; confirm the action is rejected for a non-ready recording or unauthorized user.
+4. Verify the long LiveKit explanation and Selected lecture security note are gone and the Private video storage card is absent.
+5. Create a new lecture and verify Hybrid / 60 minutes are preselected. Open an existing lecture and verify its delivery mode/duration remain unchanged.
+## Latest handoff update — January 1, 2027: Drive fullscreen exit before playback + keyboard parity
+
+### User-reported problems and evidence
+- User showed screenshots of the protected Drive lecture player in its loading state. When the student exited fullscreen before the first `playing` event, the app stayed on the inline Class recording / loading surface instead of returning to the Learning page. Once playback had started, exit correctly returned to the course.
+- User also reported that keyboard shortcuts worked on the local/R2 saved recording player but did nothing on the Drive lecture player.
+
+### Fix 1 — Return to course even before playback starts
+- In `src/features/courses/LecturePlayerPage.tsx`, removed the `playbackStartedRef` condition from both standard Fullscreen API exit and WebKit `webkitendfullscreen` handlers.
+- The exit rule is now: once the browser has confirmed native fullscreen entry (`nativeFullscreenEnteredRef` true), exiting that native fullscreen session navigates back to the prior Learning history entry exactly once, regardless of whether the media has started or is still buffering.
+- Fullscreen entry is still distinguished from failure: a rejected request never sets the entered flag; the player simply releases its launch surface and remains usable inline. The duplicate-exit guard remains.
+- Supports both document `fullscreenchange` and native iOS/WebKit `webkitbeginfullscreen` / `webkitendfullscreen` events. Initial active state is also synchronized after listeners attach.
+
+### Fix 2 — Keyboard controls parity
+- Added the local recording player's shortcuts to `LecturePlayerPage`:
+  - Space / K: play or pause.
+  - Left / Right: seek 5 seconds.
+  - J / L: seek 10 seconds.
+  - Up / Down: increase/decrease volume in 5% steps.
+  - M: mute/unmute.
+  - F: enter/exit native fullscreen; includes WebKit `webkitExitFullscreen()` support.
+- The handler ignores editable controls, buttons, modifier-key combinations and contenteditable elements so normal form/button interactions aren't intercepted.
+
+### Verification and rollout
+- GitHub Quality #1399 (run ID `53153739134`) PASSED:
+  - Supabase migration-version validation
+  - TypeScript
+  - 33 unit tests
+  - ESLint
+  - Production build
+- Latest app commit: `19d6f2a257050e778b99310d175cd1180617a92c`.
+- PR #99 remains OPEN / DRAFT / UNMERGED.
+- No Supabase/Edge Function/R2/Production changes were made.
+- A new Cloudflare frontend deployment is required for the user to verify both fixes on Android. This session did not deploy Cloudflare; do not claim the fixes are live yet.
+
+### Acceptance after Cloudflare rebuild
+1. Open a protected Google Drive lecture and tap Watch once.
+2. While the video is still loading/buffering in native fullscreen, exit fullscreen. The app must return to the same Learning page entry and restore its prior scroll position.
+3. Repeat after playback begins. Behavior should be identical.
+4. On laptop Drive player, test Space/K, Left/Right, J/L, Up/Down, M and F (including F exit).
+5. Test native fullscreen exit on Android WebKit/Chrome; no duplicate navigation should occur.
+## Latest handoff update — January 1, 2027: restore Drive player parity with the working local/R2 fullscreen flow
+
+### User report / root cause
+- User confirmed the saved local/R2 recording player now behaves correctly, but Google Drive lecture recordings were behaving differently and asked for parity.
+- Traced the regression to the provider-specific navigation refactor: `openLectureVideo` had accidentally stopped passing `enterNativeFullscreen: true` in its router state. The R2 `openClassRecording` path still passed the flag. As a result, `LecturePlayerPage` computed `shouldEnterFullscreen = false`, so it did not run the same one-tap native fullscreen launch as the R2 player.
+- During that same refactor, the Drive URL setup was still sequential after the lecture context RPC, increasing the time the video sat without a source.
+
+### Fixes
+- Corrected `src/features/courses/LearningPage.tsx`:
+  - R2 saved recording navigation continues to pass `enterNativeFullscreen: true`, with no Drive-only provider field.
+  - Google Drive and private uploaded video navigation now pass `enterNativeFullscreen: true` plus `watchProvider` (`google_drive` or `supabase_storage`) to the lecture player.
+- Updated `src/features/courses/LecturePlayerPage.tsx`:
+  - Reads the provider-specific route intent so Drive/private video gets the exact same one-tap native fullscreen launch as R2.
+  - Starts `loadStudentLecturePlayerContext` and the appropriate secure playback URL preparation concurrently (`Promise.all`) instead of waiting for the access-context RPC before initializing the protected Drive Service Worker route.
+  - Source is attached only after the lecture access context validates the selected watch action. The source remains the same-origin `/__sl-drive-playback/lecture/<id>` relay; no Google Drive URL is exposed.
+  - If the route is opened directly without Watch navigation state, the existing secure playback URL fallback is preserved.
+  - When playback actually starts, the launch surface is released just as it is for the local recording player.
+  - On lookup errors, the launch state is cleared so the error UI is not hidden.
+- The fullscreen exit / browser fallback behavior and per-history-entry return position are preserved. No changes to local/R2 fullscreen logic or protected Drive backend/security checks.
+
+### Verification and rollout
+- GitHub Quality #1394 (run ID `53151293496`) PASSED: Supabase migration-version validation, TypeScript, 33 unit tests, ESLint, production build.
+- Latest app commit: `f6c62cf3f777c631d3adcf767c6842f8cbf3afa5`.
+- PR #99 remains OPEN / DRAFT / UNMERGED.
+- No Supabase/Edge Function/R2/Production changes.
+- Fresh Cloudflare frontend deployment is required to test the parity fix on Android; this session did not deploy the Cloudflare Worker.
+
+### Acceptance
+1. Tap a local/R2 Watch recording and confirm the already-working flow is unchanged.
+2. Tap a Google Drive Watch recording once. It should now pass the fullscreen launch flag and request native fullscreen the same way as local/R2.
+3. Confirm Drive media source initialization starts in parallel with the lecture-context check, then attaches only after server-side student access is confirmed.
+4. Play for at least 30 seconds, exit native fullscreen, and confirm return to the same Learning page position.
+5. Repeat for a private uploaded lecture. Production remains untouched.
+## Latest handoff update — January 1, 2027: suppress old player layout flash during one-tap fullscreen handoff
+
+### Evidence from user screen recording
+- Reviewed uploaded `1000384527.mp4` (14.33 seconds, 1906x944). It showed the Learning page remaining visible during the first transition, a native fullscreen/loading attempt, a brief intermediate inline "Class recording" page with a black video/loading spinner, then a return to the Learning page. The visible issue is a flash of the normal inline player/page chrome while the browser is negotiating native fullscreen and the protected media source is still initializing.
+- This is not a stale CSS stylesheet alone: both the saved R2 route and protected Drive/local lecture route mounted their normal page layout immediately, while their video element attempted native fullscreen from a new route and waited for an asynchronous protected media URL.
+
+### Shared launch-state fix
+- Removed obsolete `src/features/courses/playerFullscreen.ts` global pending-gesture singleton. The fullscreen intent is now carried explicitly in router navigation state, avoiding shared module state that could be consumed by the wrong route or stale after an interrupted navigation.
+- `LearningPage.tsx` passes `enterNativeFullscreen: true` in route state for both:
+  - saved R2 recording navigation to `/recording/:recordingId`;
+  - Drive/private lecture video navigation to `/learn/:batchId/lecture/:lectureId`.
+- Both destination components read the route intent synchronously on initial render and set an explicit `fullscreenLaunchPending` state.
+- While native fullscreen is being requested, normal page chrome is hidden immediately:
+  - `RecordingPlayerPage`: header, ambient background, status/footer and custom overlay are hidden; the video stage fills the screen over a black launch surface with a centered loading message.
+  - `LecturePlayerPage`: toolbar, lecture heading and metadata are hidden; the protected video stage fills the viewport over a black launch surface.
+- The launch surface is released only when native fullscreen is confirmed (standard Fullscreen API or WebKit begin-fullscreen event) or the browser rejects/does not support the request. If fullscreen is rejected, the responsive inline player remains usable. WebKit gets a bounded 2.2-second fallback to avoid leaving the page hidden if no fullscreen event arrives.
+- This removes the flash of the old inline layout without using an arbitrary fixed-duration fade or exposing protected sources.
+
+### Avoid false navigation on source initialization
+- Added a playback-started guard to both players. If the browser exits fullscreen during initial source attachment before playback has begun, the app no longer mistakes this setup exit for the student pressing Back and immediately navigates to the course.
+- After playback has actually started, an intentional native fullscreen exit still returns to the previous Learning history entry and restores its saved scroll position.
+- Added an initial fullscreen-state synchronization after event listeners register for the R2 player, covering a WebKit begin-fullscreen event that may arrive before React's effect subscribes.
+
+### Quality and rollout
+- Latest application commit: `6cd3f2a72a310b71a6d80c8bfdf9151d2e64a8d2`.
+- GitHub Quality #1386 (run ID `53149352080`) PASSED: Supabase migration-version validation, TypeScript, 33 unit tests, ESLint and production build.
+- PR #99 remains OPEN / DRAFT / UNMERGED. No database, Edge Function, R2 or Production changes were made.
+- A fresh Cloudflare frontend build is required to confirm the transition on the user's Android phone. This session did not deploy Cloudflare; do not claim that the fix is already live.
+
+### Acceptance test after latest Cloudflare rebuild
+1. On the Learning page, tap a saved R2 `Watch recording` button once. The intermediate page header/player layout should not flash; only the fullscreen video launch surface should be visible until native fullscreen takes over.
+2. Repeat on a Google Drive watch link and a private uploaded lecture video. All use the same route-state transition.
+3. Confirm successful playback, then exit native fullscreen after playback has started. It should return to the same Learning page and scroll position.
+4. In a browser that denies programmatic fullscreen, the launch surface should give way to the redesigned inline player after the fullscreen request fails or the bounded WebKit fallback expires; playback must remain available.
+## Latest handoff update — January 1, 2027: one-tap native fullscreen for protected Google Drive lecture videos
+
+### Requested parity with saved R2 class recordings
+- User asked to apply the exact one-tap fullscreen and return-to-same-course-position behavior to protected Google Drive videos, not only R2 class recordings.
+- LearningPage now preloads both RecordingPlayerPage and LecturePlayerPage route modules before the student taps Watch.
+- All student lecture-video navigation links that point to the dedicated lecture player now use openLectureVideo(event, lectureId): private uploaded video and Google Drive Watch links for both Hybrid and recorded lectures.
+- openLectureVideo handles a normal primary click, arms the shared native-video fullscreen gesture, and synchronously navigates with flushSync to /learn/<batchId>/lecture/<lectureId>, storing the previous Learning pathname/search in route state.
+- Shared gesture helper in src/features/courses/playerFullscreen.ts is now provider-neutral:
+  - armNativeVideoFullscreenFromGesture()
+  - consumeNativeVideoFullscreenGesture()
+  Existing recording-page function names remain as aliases so R2 saved recordings keep the same behavior.
+
+### Protected Drive player lifecycle
+- LecturePlayerPage now renders and attaches its HTML5 video element immediately, while secure player context / service-worker stream initialization is still loading. This allows the real video element to receive the original Watch click's fullscreen request without waiting for the asynchronous student authorization and protected stream URL.
+- The video src is still attached only after loadStudentLecturePlayerContext and loadStudentDriveRecordingPlayback complete. No Drive file ID/source URL is exposed, and the authenticated same-origin Service Worker / Edge Function path is unchanged.
+- The video ref consumes the one-time gesture and invokes video.requestFullscreen() or WebKit webkitEnterFullscreen() directly. Native controls remain enabled; rejected fullscreen falls back to the protected inline player.
+- Standard fullscreenchange plus WebKit begin/end video fullscreen events are observed. The initial fullscreen state is synchronized after listeners are attached to account for mobile WebKit event timing.
+- On native video fullscreen exit, LecturePlayerPage navigates back through browser history to the previous Learning page entry. Its inline Back to course button uses the same history-aware handler. PageReturnRestoration continues to restore the exact history-entry scroll position once the asynchronously loaded Learning page reaches the saved document height.
+
+### Verification / rollout
+- GitHub Quality #1379 (run ID 53147037567) PASSED: Supabase migration version validation, TypeScript, 33 unit tests, ESLint and production build.
+- Latest app feature branch commit: b9c638a0f01485e80fad6afcb59697522b3d51a3.
+- PR #99 remains OPEN / DRAFT / UNMERGED. No Supabase migration, Edge Function, R2, or Production changes were made for this frontend-only parity fix.
+- A fresh Cloudflare frontend build is required for Android/mobile browser acceptance. This session did not deploy the Cloudflare Worker; do not claim the change is live yet.
+
+### Acceptance check after Cloudflare rebuild
+1. From the Learning page, tap a Google Drive Watch recording button exactly once.
+2. The route should mount the video synchronously and enter native video fullscreen directly (same behavior as saved R2 recording), without showing the intermediate inline player first.
+3. Wait for the protected same-origin stream to load and autoplay. Confirm the browser-native timeline and controls work.
+4. Exit native fullscreen using its Back/close control. The app should navigate back to the same Learning page history entry and restore the exact lecture list / Watch recording card position.
+5. Repeat for a private uploaded lecture video. If a target mobile browser refuses requestFullscreen() on a video element with its source attached asynchronously, it should remain in the protected inline player; capture that browser/device behavior before deciding on any platform-specific fallback.
+
+## Latest handoff update — January 1, 2027: enter native video fullscreen on Watch and return to the same Learning page position
+
+### User's observed flow
+- User shared four mobile screenshots. Existing Watch tap requested fullscreen on `document.documentElement`, which showed the entire recording route in portrait (screenshot 1). A second tap/double tap on the video entered the browser's native video fullscreen (screenshot 2), which is the desired initial screen.
+- Exiting native fullscreen returned to the Learning page, but scroll/history restoration could land at a different lecture-list position (screenshot 3 rather than desired screenshot 4). The standalone RecordingPlayerPage also had a hard-coded Dashboard back link.
+
+### Native fullscreen on the original Watch gesture
+- Updated `src/features/courses/playerFullscreen.ts` with `armRecordingVideoFullscreenFromGesture()` / `consumeRecordingVideoFullscreenGesture()`. The R2 Watch click now arms a one-time native-video fullscreen request instead of requesting fullscreen on the document root.
+- `src/features/courses/LearningPage.tsx` preloads `RecordingPlayerPage` when the Learning page module loads. On the R2 class recording Watch link, it handles a normal left click, calls the arm helper, and uses `flushSync(() => navigate('/recording/<id>', ...))` so the destination component and its real `<video>` element mount synchronously while the click's transient browser activation is still available.
+- `RecordingPlayerPage.tsx` consumes the one-time request in the video ref callback, enables native video controls, and calls `video.requestFullscreen()` (or WebKit `webkitEnterFullscreen()`) directly on the video element. This targets the browser-native video fullscreen UI rather than the whole-page portrait fullscreen used before. If the browser rejects the request, native controls are switched off again and the redesigned inline player remains usable; no original Drive URL or auth/security path changes.
+- Standard `fullscreenchange` and WebKit `webkitbeginfullscreen` / `webkitendfullscreen` events are tracked. Native fullscreen exit calls the back-navigation handler, which pops the recording route and returns to the prior Learning page history entry. The inline fallback's **Back to course** button uses the same history-aware navigation, with the saved return route as a fallback.
+- Native controls are enabled in React state as well as on the DOM element, so a state update after fullscreen entry does not remove the browser controls.
+
+### Correct course-list return position
+- Added history-entry keyed scroll storage to `PageReturnRestoration` in `src/App.tsx`, using `location.key` rather than one global route scroll record. The old single global record was overwritten by the recording route and could lose the Learning page's scroll position.
+- Browser `history.scrollRestoration` is set to manual for SPA navigation; each history entry's X/Y is saved in sessionStorage on scroll and pagehide, restored when returning to that exact entry.
+- The restoration waits until the page's document height is sufficient for the saved Y position, using ResizeObserver and animation-frame checks, since LearningPage loads its lecture list asynchronously. A 10-second fallback restores to the maximum available position if the target remains unreachable.
+- This is intended to put the student back at the same course/batch lecture cards (including the Watch recording buttons) after exiting fullscreen.
+
+### Verification
+- GitHub Quality #1372 (run ID `53144892112`) PASSED:
+  - Supabase migration version validation
+  - TypeScript
+  - 33 unit tests
+  - ESLint
+  - Production build
+- Latest app branch commit: `39a599383d9f97e66f153e7af0b818f588fb0693`.
+- PR #99 remains OPEN / DRAFT / UNMERGED. No Supabase backend, R2, or Production changes were made in this UI/navigation task.
+- A fresh Cloudflare frontend deployment is required to verify the native video fullscreen gesture and return-scroll behavior on the user's Android phone. No Cloudflare deploy was performed from this session.
+
+### Acceptance test after Cloudflare rebuild
+1. Open the same batch page and scroll to the lecture list showing Ad test 8/9 Watch recording.
+2. Tap Watch recording once. It should open the browser's native video fullscreen directly without the intermediate portrait page/double tap.
+3. Wait for the saved R2 MP4/HLS recording to load and start; verify native fullscreen controls work.
+4. Press the native fullscreen Back/close control or Android Back once. It should exit playback and return to the same Learning page entry and saved lecture-list scroll position.
+5. If the browser blocks fullscreen on a source-less video element during the click commit, it should gracefully show the responsive inline player rather than break playback/navigation. Record this browser-specific behavior before considering the flow universally supported.
+## Latest handoff update — January 1, 2027: responsive saved-recording player redesign
+
+### User request and screenshot findings
+- Reviewed the user screenshot of the mobile Saved class / Class recording page. The old UI placed a large control card below the video; the Speed/Quality row exceeded the available mobile width and the controls stayed visible all the time.
+- User requested a redesigned player for mobile/desktop, automatic fullscreen immediately when the student clicks Watch recording, controls that hide after 5 seconds like a normal video, and keyboard support.
+
+### New Watch-click fullscreen behavior
+- Added `src/features/courses/playerFullscreen.ts` exporting `requestPlaybackFullscreenFromGesture()`. It synchronously requests fullscreen on `document.documentElement` in the original Watch link click handler, before React Router navigation. This retains the browser's transient user activation; attempting fullscreen later after the player loads would usually fail because the gesture has expired.
+- Wired it to all four student Watch navigation links in `src/features/courses/LearningPage.tsx`: R2 class recording, private uploaded video and Google Drive lecture recording links.
+- If document-level fullscreen is unsupported or rejected (some iOS/browser custom-tab cases), the request failure is swallowed and route navigation continues into the same redesigned inline player. Do not promise automatic fullscreen on browsers that block document-level fullscreen; browser policy controls this.
+
+### RecordingPlayerPage redesign
+- Rebuilt `src/features/courses/RecordingPlayerPage.tsx` as a video-first player:
+  - responsive player stage with compact translucent gradient control overlay at the bottom;
+  - timeline, time labels, -10 / play-pause / +10, mute, Speed and Quality controls fit within the video frame rather than in a separate oversized panel;
+  - mobile uses compact grid controls and safe-width selects; desktop keeps a horizontal transport/options bar;
+  - fullscreen mode entered from the Watch click hides the page header and expands the recording to the full viewport;
+  - no separate custom Full screen button remains on this page.
+- Controls automatically fade out after 5 seconds while playing. Any pointer movement, touch, click or keyboard activity reveals them and restarts the timer. When paused, ended, loading or errored, controls stay visible.
+- Preserved playback-resume storage, private MP4 / HLS loading, adaptive HLS quality options, original single-MP4 1080p label and signed playback security.
+- Added native video fullscreen as the keyboard `F` action / double-click fallback; if the page entered document fullscreen from Watch, F exits it. No orientation lock is added.
+- Keyboard shortcuts:
+  - Space / K play-pause
+  - Left / Right seek 5 sec
+  - J / L seek 10 sec
+  - Up / Down volume
+  - M mute
+  - F native fullscreen / exit
+  - keyboard handling skips form controls/buttons so select and button keyboard operation remains intact.
+- Added responsive desktop/mobile CSS and fullscreen root sizing in `src/styles/live-classroom.css`. The fullscreen state is detected via `document.fullscreenElement === document.documentElement`.
+
+### Verification
+- GitHub Quality #1349 (run ID `53142061555`) PASSED:
+  - Supabase migration version validation
+  - TypeScript
+  - 33 unit tests
+  - ESLint
+  - Production build
+- Current app branch: `feature/integrated-live-classroom-attendance`. PR #99 remains OPEN / DRAFT / UNMERGED.
+- No backend, Supabase, R2 or Production changes were made in this player UI task.
+- A fresh Cloudflare frontend build is still required for real-device acceptance. This session has no Cloudflare deployment connector, so do not say the new player is already live.
+
+### Acceptance test after the latest Cloudflare rebuild
+1. From a Learning page tap **Watch recording** on an internal R2 recording. Confirm it enters fullscreen immediately where the browser permits document-level fullscreen.
+2. Confirm video loads and starts; if autoplay is blocked, one-tap play remains available.
+3. Wait 5 seconds while playing: the control overlay must fade away. Move the mouse / tap the screen: controls return.
+4. Pause: controls remain visible.
+5. Test Space/K, Left/Right, J/L, Up/Down, M and F on laptop keyboard.
+6. Test mobile portrait and landscape: timeline, transport, speed, quality and mute remain inside the viewport with no horizontal overflow.
+7. Repeat Watch click for a Drive/private uploaded lecture. The gesture handler is wired to these route links too; document fullscreen may be denied by some mobile browser policies, in which case the player should stay inline and usable.
+## Latest handoff update — January 1, 2027: native mobile video fullscreen; remove custom button and forced orientation
+
+- User clarified that the custom fullscreen control was the problem: it rotates the phone briefly, then returns to portrait; entering fullscreen and using the phone's Auto-rotate setting produces the desired landscape behavior.
+- Removed the Statistics Lover custom fullscreen button from `src/features/courses/LecturePlayerPage.tsx`, including its click handler, Android page-level fullscreen bridge, CSS fixed-viewport fallback, and custom fullscreen classes.
+- Removed all page-level programmatic orientation locking/unlocking (`screen.orientation.lock('landscape')` and `unlock()`). The page no longer attempts to override device orientation.
+- Fullscreen is now delegated to the native browser/player controls on the HTML5 `<video controls>` element. External iframe providers retain their own `allowFullScreen` controls. Mobile orientation is left to Android/iOS/browser and the device's Auto-rotate setting.
+- Kept viewport/resize/orientation change observation only to refresh responsive player sizing; it does not change orientation.
+- Removed custom fullscreen button CSS, stage fullscreen CSS and fixed viewport fallback styles from `src/styles/drive-player.css`. Video native controls and the video layout remain.
+- Latest app commit: `6dba2d740fe43690a9f304bb9347bfdc08204557` plus CSS cleanup commit `856bf938d2bd48afce2a446085c98505b6169731`.
+- GitHub Quality #1339 (run ID `53139687286`) PASSED: Supabase migration version validation, TypeScript, 33 tests, ESLint and production build.
+- Current feature branch: `feature/integrated-live-classroom-attendance`; PR #99 remains draft/unmerged. No backend or Production changes.
+- Latest Cloudflare frontend deployment has not been performed from this session; rebuild Cloudflare from the latest feature branch before checking the phone behavior. To test automatic rotation, use the native fullscreen icon in the video controls and leave the device's Auto-rotate setting enabled. With Auto-rotate disabled, native fullscreen may remain portrait by design.
+## Latest handoff update — January 1, 2027: faster protected Drive playback and reliable mobile fullscreen
+
+### User report and screen recording
+- Reviewed uploaded `1000384478.mp4` (11.95-second mobile screen capture, Android browser/custom tab). The player page appeared quickly, but the video surface stayed on a blank/initial play state for several seconds before the file rendered/played. The custom Statistics Lover fullscreen button was not visible over protected Drive/private-video sources.
+- Identified an existing conditional that rendered the player overlay (which contains the custom fullscreen button) only for non-Drive/non-Supabase providers. This hid the custom mobile fullscreen control for the protected HTML5 video player.
+
+### Playback performance changes
+- Applied Development migration `20270101115500_optimize_protected_drive_authorization`; matching source file `supabase/migrations/20270101115500_optimize_protected_drive_authorization.sql`.
+- Added service-role-only SQL resolver `public.get_authorized_drive_source(target_user,target_lecture,target_resource)`. One SQL query now validates active profile, source provider, lecture/resource publication and release windows, module/subject publication, nonarchived batch, and active/completed enrollment with access start/end dates. It returns the original provider reference only to service_role. Verified execution permissions: authenticated=false, anon=false, service_role=true.
+- Updated `supabase/functions/lecture-recording-playback/index.ts` to replace the former chain of sequential REST lookups with one `admin.rpc('get_authorized_drive_source', ...)` call for each lecture/resource media request. Authentication still uses the current Supabase user JWT; authorization still runs again on every initial and Range/seek request.
+- Added race-based upstream source selection: `drive.usercontent.google.com` and `drive.google.com/uc` are tried concurrently; the first valid file-byte response wins and the slower request is aborted. The function continues forwarding Range/If-Range and 200/206/416 plus Content-Range/Accept-Ranges, with `private, no-store` response behavior. This reduces sequential fallback delay without weakening auth or caching safeguards.
+- Development `lecture-recording-playback` deployed as v7 ACTIVE; deployed source re-fetched and verified to use both optimized lecture/resource RPC paths, parallel upstream selection, Range forwarding and manual JWT authentication. No bearer ticket or original Google URL is returned to the browser.
+
+### Player-page startup optimization
+- Applied Development migration `20270101120500_optimize_lecture_player_context`; matching source file `supabase/migrations/20270101120500_optimize_lecture_player_context.sql`.
+- Added authenticated RPC `public.get_student_lecture_player_context(target_batch,target_lecture)`. It returns only the selected published/released lecture's title, duration, module/subject/batch/course titles and current watch action. It uses `private.is_active_user()` and `private.has_batch_access()`; Google Drive `action_url` remains blank. Verified authenticated can execute, anon cannot.
+- `src/features/courses/LecturePlayerPage.tsx` no longer loads the student's full enrollment list plus every subject/module/lecture plus all batch delivery actions merely to open one recording. It uses the single focused player-context RPC and only requests the private Storage asset lookup when no configured Drive/external watch action exists.
+- Drive video uses `preload="auto"` once the student has entered its dedicated player page; private-storage videos retain metadata preload. The source remains behind the same-origin Service Worker route and protected backend.
+
+### Mobile fullscreen changes
+- The Statistics Lover custom fullscreen overlay is now rendered for all media providers, including Google Drive relay and private R2/Storage HTML5 videos. The custom button is shown on touch devices independent of whether the browser reports Element Fullscreen API support.
+- Added a mobile CSS fullscreen fallback: if `stage.requestFullscreen()` is unavailable or rejects, the video stage becomes a fixed, full visual-viewport layer with safe-area-aware controls, scroll lock, native video timeline, and Escape-to-exit behavior. When the browser supports fullscreen, the existing real fullscreen path remains preferred. The Android APK native fullscreen bridge is preserved.
+- New class styles are in `src/styles/drive-player.css`: `.lecture-player-stage-video` and `.lecture-player-stage-mobile-fullscreen`. Custom fullscreen control is placed at the video top-right to avoid covering the native bottom controls.
+
+### Verification and rollout
+- Final GitHub Quality run #1331 (run ID `53137753416`) PASSED migration-version validation, TypeScript, 33 unit tests, ESLint and production build.
+- Development database migrations applied: `20270101115500_optimize_protected_drive_authorization`, `20270101120500_optimize_lecture_player_context`.
+- Development Edge Function: `lecture-recording-playback` v7 ACTIVE.
+- Latest tested frontend app commit: `c24029df9e0b555bdc6364c8f044618947a73cad`; PR #99 remains OPEN / DRAFT / UNMERGED.
+- The user’s test clip was from an existing Cloudflare build before these new frontend changes. A fresh Cloudflare Worker deployment from the latest feature branch is needed before mobile fullscreen and focused player-start improvements are visible. This session has no connected Cloudflare deployment action; do not claim Cloudflare frontend deployment or end-to-end mobile playback verification.
+- Vercel Preview quota had previously blocked a fresh Preview; do not use an older Vercel URL to validate these changes. Production remains untouched.
+
+### Acceptance checks after rebuilding Cloudflare frontend
+1. Open the same Hybrid/Recorded lecture on Android and confirm the focused player page opens, video begins loading promptly, and the spinner/blank stage does not remain for several seconds.
+2. Confirm playback and seek/Range work after startup; speed/native timeline unaffected.
+3. Tap the Statistics Lover fullscreen button on mobile: the video stage should fill the available visual viewport, and controls remain usable. Exit using the button or Escape.
+4. Repeat on a phone browser where Element Fullscreen API is available and one where it is unavailable/blocked; the native Android app bridge should still work.
+5. Re-test a non-enrolled account and an expired enrollment; requests must still be denied, including Range requests.
+## Deployment status refinement — January 1, 2027
+
+- Vercel latest READY Preview checked during all-Drive-source work: `https://statistics-lover-i36kq7mj9-statistics-lover.vercel.app`, commit `a35acbde9e6a149eb2c95f6e99072b9e88e1c16c`. This is the early migration-only commit and does not include the student resource player, unified PWA route or global AuthProvider session lifecycle. Do not use it for acceptance testing.
+- Fresh Preview deployment requested for latest branch/docs head `6d7835d8cecf16caf176db338300c18049c6e66a`, but Vercel returned HTTP 402 `api-deployments-free-per-day` (>100 deployments in 24 hours; retry after 86400 seconds). The API rejected the explicit `target=preview` parameter (Preview is the default when target is omitted); corrected request with target omitted reached the same 402 quota response. No repeated attempts after the quota error and no billing/team settings changed.
+- Vercel CLI fallback unavailable because this runtime has no local repo checkout or authenticated CLI. No current Cloudflare build was created or verified.
+- For browser acceptance, first deploy the current feature branch to a fresh Preview after the Vercel quota resets, or rebuild the connected Cloudflare Worker from the latest branch. Do not promote this branch to Production without separate approval.
+
+## Final refinement — January 1, 2027: PWA rollout versioning and global auth lifecycle
+
+- The unified Drive route is now versioned in `public/sw.js` as cache version `statistics-lover-static-v18`. Its protected playback worker handshake is version 2. An old worker that acknowledges version 1 is rejected; `loadStudentDrivePlaybackRoute` requests an update and waits for a new controller before handing the route to a student. This avoids stale installed PWA workers missing the new `/resource/<uuid>` route.
+- Protected Drive session synchronization is now centralized in `src/features/auth/AuthProvider.tsx`, which updates the worker on Supabase token refresh and clears it on sign-out, regardless of which app page is currently mounted. Duplicate page-level auth listeners were removed from `LearningPage.tsx` and `LecturePlayerPage.tsx`.
+- Latest app commit: `2c321f54dbd04269b3af9332edf767c62264307b`.
+- Final Quality run #1312 (run ID `53135186519`) PASSED migration version check, TypeScript, 33 unit tests, ESLint and production build.
+- Development database migration `20270101114842_mask_drive_learning_resource_urls` remains applied. Development Edge Function `lecture-recording-playback` v6 remains ACTIVE. No backend function code changed after v6 deployment.
+- Latest frontend code is still on the feature branch / PR #99 (draft, unmerged). A fresh Preview/Cloudflare build is required for browser acceptance; Production remains untouched.
+
+## Latest handoff update — January 1, 2027: apply protected Drive delivery to every structured student Drive source
+
+### Coverage inventory
+- Repository/database inventory found two structured Google Drive source types used by students:
+  1. `lecture_delivery_sources` — Recorded/Hybrid lecture watch links.
+  2. `learning_resource_sources` — batch/subject/module/lecture study material, notes, PYQ and reference files.
+- Both now use the same authenticated Drive gateway. Staff management pages continue to read/write the original provider references under staff/assigned-teacher RLS.
+- Schema search also found generic `in_app_notifications.action_url` and `announcements.body`. Development currently contains zero Drive URLs in either field. They are not structured Drive source records. Should a Drive URL be manually embedded in free-form announcement/notification text in future, that is a separate free-text handling requirement and must not be treated as protected by the source-table gateway.
+- Development source counts at verification time: 1 Google Drive learning resource, 2 Google Drive lecture delivery sources. Counts are metadata only; no source URLs were returned during the check.
+
+### Learning Resources changes
+- Applied Development migration `20270101114842_mask_drive_learning_resource_urls`. Matching repository file: `supabase/migrations/20270101114842_mask_drive_learning_resource_urls.sql`.
+- Replaced `private.get_batch_learning_resources(uuid)` and its public SECURITY INVOKER wrapper so `action_url` is an empty string for `google_drive` provider records. Non-Drive external resource URLs retain existing behavior.
+- Verified the RPC function definition masks Drive URLs. Verified `learning_resource_sources` has RLS enabled with two SELECT policies limited to content_manager/admin/owner and assigned teachers; no student SELECT policy exists.
+- `src/features/courses/learningService.ts` now resolves Google Drive resource rows into same-origin protected playback routes using the resource UUID, not the Drive URL/file ID. The route path is `/__sl-drive-playback/resource/<resource-uuid>`.
+- `src/features/courses/LearningPage.tsx` syncs the Supabase student access token with the existing PWA worker on auth changes. Resource links still open in a new tab, but the page URL is now same-origin and has only the resource UUID.
+
+### Unified service worker and backend
+- Existing `public/sw.js` handles both:
+  - `/__sl-drive-playback/lecture/<lecture-uuid>` → Edge Function query `driveLectureId`
+  - `/__sl-drive-playback/resource/<resource-uuid>` → Edge Function query `driveResourceId`
+- It attaches the current Supabase user JWT/publishable key, forwards Range/If-Range, uses no-store caching, and never sends a Drive URL/file ID to the browser. It continues to use the existing root PWA worker; no second worker is installed.
+- Development `lecture-recording-playback` was deployed as v6 ACTIVE. The new `driveResourceId` route:
+  - reads the resource/source row server-side;
+  - requires a Google Drive provider source and parses the file ID only on the server;
+  - checks resource status is published, release time has passed, batch is not archived, and the user has an active/completed enrollment with a currently valid access window;
+  - forwards Range/If-Range and streams 200/206/416 responses to the client without buffering the entire file;
+  - uses stored MIME type/file name where valid, falling back to upstream metadata;
+  - does not return the Google URL, file ID or signed Drive URL.
+- Existing lecture route remains active and continues to check lecture/module/subject/batch publication, release, student enrollment and access dates.
+
+### Verification and rollout
+- GitHub Quality run #1306 (run ID `53134607889`) PASSED migration validation, TypeScript, 33 unit tests, ESLint and production build.
+- Development database verification:
+  - `get_batch_delivery_actions` masks Drive URLs.
+  - `get_batch_learning_resources` masks Drive URLs.
+  - `lecture_delivery_sources` RLS enabled; SELECT staff/teacher policies only.
+  - `learning_resource_sources` RLS enabled; SELECT staff/teacher policies only.
+  - zero Drive URLs currently in `in_app_notifications.action_url` and `announcements.body`.
+- Active Development Edge Function: `lecture-recording-playback` v6.
+- Latest app branch commit before this context update: `0dbb78ca94f58aa21fa43742ed88f911d380f1de`; PR #99 remains OPEN / DRAFT / UNMERGED.
+- Production remains untouched. A fresh frontend Preview/Cloudflare build is still required before end-to-end browser acceptance.
+
+### Important remaining Google Drive limitations
+- The gateway hides original Drive URLs from the Statistics Lover frontend, but Google Drive files remain directly accessible to anyone who already has the original link while Google sharing is set to “Anyone with the link”. Development has no Google Drive OAuth/service-account credential configured. True source-level privacy requires adding a server-side Google identity, granting it access and changing source file permissions to Restricted.
+- Ordinary uploaded Drive files (PDF, image, MP4, etc.) are streamed through the gateway. Native Google Docs/Sheets/Slides or Drive downloads that return an HTML confirmation page need Google Drive API OAuth/export handling; no frontend fallback to the original Drive URL is allowed.
+- Free-form URLs pasted into announcements or notifications are not structured resource sources. There are currently no Drive links in those fields; if these become a sharing method, they need their own server-resolved file registry and must not render raw Drive hyperlinks.
+
+## Latest handoff update — January 1, 2027: hide Google Drive URLs from students and proxy protected playback
+
+### Security issue and scope
+- User noticed that the student's Google Drive recording URL was returned in the frontend and visible in browser developer tools. The old student RPC `get_batch_delivery_actions` returned `lecture_delivery_sources.provider_reference` as `action_url`; the student player embedded `drive.google.com/file/d/.../preview`.
+- The intent of this fix is to keep the Drive URL and Google file ID server-side, and enforce Statistics Lover authentication/enrollment/release checks for every video request, including seek/Range requests.
+- Important limit: Development currently has no Google Drive OAuth/service-account credentials configured (Vault lists only `livekit_recording_reconciler_token`). Existing Drive file shares appear to be link-accessible. The new proxy hides the original URL in the Statistics Lover frontend and gates Statistics Lover playback, but cannot make the Google Drive object itself private while it remains shared as “Anyone with the link”. Someone who already knows or independently obtains the old Google URL can still access it directly at Google. To achieve source-level privacy, configure Google Drive OAuth/service-account credentials server-side, grant that identity access to the file, and change the Drive file to Restricted. Do not claim that this Google-side restriction has been completed.
+
+### Database protection — Development
+- Applied Development migration version `20270101111646`, `mask_drive_links_from_student_delivery_rpc`, to project `wjsudutyvsssfhrdqvbr`. Matching committed migration: `supabase/migrations/20270101111646_mask_drive_links_from_student_delivery_rpc.sql`.
+- Replaced `private.get_batch_delivery_actions` so Google Drive actions return an empty `action_url`; non-Drive providers keep their existing URL behavior. The source `provider_reference` stays server-side.
+- Replaced public SECURITY INVOKER wrapper `public.get_batch_delivery_actions` to delegate to the private function.
+- Verified database function definition masks Drive URLs.
+- Verified `public.lecture_delivery_sources` has RLS enabled. SELECT policies are `lecture_delivery_sources_read_staff` (content_manager/admin/owner) and `lecture_delivery_sources_read_teacher` (assigned-teacher lecture access); no student SELECT policy exists. The Data API SELECT grant to authenticated remains constrained by those RLS policies.
+
+### Same-origin student playback architecture
+- Student-facing `LecturePlayerPage` no longer builds or embeds a Google Drive URL. It recognizes the masked Google Drive action from the delivery RPC, initializes the authenticated player route, and renders an HTML5 `<video>` element using a same-origin URL of the form `/__sl-drive-playback/<lecture-uuid>`. The URL contains only the lecture ID, not the Google Drive URL/file ID or a bearer playback ticket.
+- Integrated the route into the existing app-wide PWA service worker `public/sw.js` (cache version now `statistics-lover-static-v17`). A redundant second `public/drive-stream-sw.js` worker was deleted to avoid conflicting root scopes.
+- The existing PWA worker stores the signed-in session (access token, publishable key, Supabase URL, expiry) in same-origin IndexedDB. It intercepts only the exact same-origin protected playback path, attaches the current Supabase JWT and publishable key, forwards `Range` / `If-Range`, and fetches the Edge Function using `cache: no-store`. It does not expose any Google Drive URL or file ID to the browser. It supports `SET_DRIVE_SESSION`, `CLEAR_DRIVE_SESSION`, and a version handshake `PING_DRIVE_SESSION_WORKER`.
+- `learningService.ts` registers/updates the existing `/sw.js`, verifies that the page is controlled by the current version, sets the session before video playback, and returns the same-origin lecture route. It waits for the controller-change event when the old PWA worker is still active.
+- `LecturePlayerPage.tsx` synchronizes the worker session on Supabase Auth state changes and clears it on sign-out. Auth sync failures during worker upgrades are caught; the video initializer performs the strict version handshake and setup before returning a player URL.
+- Existing Drive source continues to be configured by staff in `lecture_delivery_sources`; staff UI still has the link for editing. RLS prevents ordinary students from querying the underlying source table directly.
+
+### Authenticated server-side proxy — Development
+- Updated `supabase/functions/lecture-recording-playback/index.ts` and deployed Development function `lecture-recording-playback` v5 ACTIVE (`verify_jwt=false` because the handler manually validates a Supabase user JWT through `/auth/v1/user` for every GET/HEAD request).
+- The Drive proxy route accepts only `driveLectureId` (lecture UUID) plus a valid signed-in Supabase JWT. It loads the current Google Drive source on the server, extracts the file ID server-side, and checks:
+  - source is a saved Google Drive `watch` action and within its availability window;
+  - lecture is published, Recorded/Hybrid, and past its release time;
+  - module and subject are published; batch is not archived;
+  - the authenticated user has an active/completed enrollment in the batch and their enrollment access window is currently valid.
+- These checks run on every request, including every HTTP Range/seek request. The function forwards Range and If-Range headers to Google Drive and passes 200/206/416 plus Content-Length, Content-Range, ETag, Last-Modified and Accept-Ranges through to the HTML5 video player. Upstream response streaming is returned without downloading the entire MP4 into Edge memory. Response is `private, no-store`; the endpoint does not return a signed Google URL or a bearer ticket.
+- Existing private R2 MP4 and HLS playlist playback behavior remains in the same function; Drive playback uses its separate `driveLectureId` route.
+- Deployed code was fetched from the active function after rollout and verified: v5 ACTIVE; no `driveTicket` path; requires `authenticate(req,...)`; Drive route present; Range forwarding code present. A direct unauthenticated HTTP request could not be exercised with the available web/runtime tools, so do not claim a full negative HTTP test; code path and active deployed source were verified.
+
+### Quality and branch
+- GitHub Quality run #1294 (run ID `53132185963`) PASSED all steps: Supabase migration version validation, TypeScript, 33 unit tests, ESLint and production build.
+- One intermediate Quality run #1293 flagged only `let registration` as prefer-const; corrected to `const`, then full Quality #1294 passed.
+- Latest app branch commit: `96157e456ce6d45d29fccb6cbd0aa79058efea7b`. PR #99 remains OPEN / DRAFT / UNMERGED.
+- No Production DB/function/config changes were made.
+- The latest frontend changes still require a fresh current Preview/Cloudflare rebuild before end-to-end student playback testing. Vercel Preview has repeatedly been blocked by its daily deployment quota; do not share an older Preview as if it contains this code. Cloudflare frontend rebuild is not verified here.
+
+### Acceptance test when the latest frontend is deployed
+1. As a student, open a Recorded lecture with saved Drive link. Player should load through `/__sl-drive-playback/<lecture-id>`, with no Google domain or Drive file ID in the frontend request URL.
+2. In DevTools Network, confirm only same-origin `/__sl-drive-playback/<lecture-id>` and Supabase `lecture-recording-playback?driveLectureId=<lecture-id>` are visible. Do not expect a Drive file ID or Google source URL.
+3. Confirm initial playback, seek forward/backward (Range/206), speed and fullscreen.
+4. Sign out or use a different non-enrolled account and retry the same player route; it must return unauthorized/forbidden and not stream video.
+5. Revoke enrollment or expire access, then retry Range request; backend should deny it.
+6. Confirm the Google Drive file is still link-accessible at Google until OAuth is configured and Drive sharing is changed to Restricted. The player proxy does not itself revoke the original public Drive URL.
+7. Test a large Drive video that may trigger Google's confirmation/download page; if proxy returns “Google Drive returned a confirmation page,” add Drive OAuth/Google Drive API file download rather than exposing/falling back to the iframe.
+
+## Latest handoff update — January 1, 2027: Recording player controls and Drive embed refinements
+
+### User-reported issues and implemented fixes
+- Reviewed the uploaded `1000384434.mp4` screen recording. It showed that the saved-recording page remained paused after opening, fullscreen was targeting only the video stage (leaving timeline and Speed/Quality controls outside it), and PiP was exposed.
+- `src/features/courses/RecordingPlayerPage.tsx` now attempts audible autoplay as soon as media metadata is ready. It automatically resumes the last saved position on that device. When the browser blocks audible autoplay, a clear **Tap to start playback** overlay is shown rather than pretending playback started.
+- Added keyboard shortcuts at the document level while avoiding form controls/editable elements:
+  - Space / K: play or pause
+  - Left / Right: seek 5 seconds
+  - J / L: seek 10 seconds
+  - Up / Down: volume
+  - M: mute
+  - F: fullscreen
+- Removed the Picture-in-Picture control and its action.
+- Fullscreen now targets the entire recording-player card, not just the video. The timeline, play/seek buttons, Speed and Quality controls remain visible in fullscreen on desktop and touch devices. The fullscreen layout respects mobile safe areas and remains scrollable if the control row is taller than the viewport.
+- Speed selector retains 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75× and 2× settings.
+- Quality handling now clearly distinguishes the media type:
+  - Adaptive HLS uses its actual levels and supports Auto / available resolutions.
+  - Current LiveKit R2 recordings are one MP4 rendition produced with a 1920×1080 Egress canvas. The UI labels the available quality **Original · 1080p max** instead of showing an empty Auto-only menu. There are no lower-quality variants to switch to until a multi-rendition transcoding pipeline is introduced; do not claim quality switching for this single-MP4 source.
+- `src/features/courses/LecturePlayerPage.tsx` no longer blocks mobile users with the **Desktop playback required** screen. Google Drive sources are embedded in the app preview player for mobile/desktop. Existing Drive links are normalized into a `/file/d/<id>/preview?autoplay=1` iframe URL when the link contains a recognized Drive file ID.
+- Existing protected student enrollment/release checks and the earlier Drive-over-private-upload precedence are unchanged.
+
+### Verification
+- Latest application commit: `bbe5f8ba5bd45af63ace0f41100fb32df4ffbd71`.
+- Vercel Preview deployment was attempted for the completed branch head `05d3ad81bea826eeca43005c341bd2b051a41120` (includes application commit `bbe5f8ba5bd45af63ace0f41100fb32df4ffbd71`) but returned HTTP 402 `api-deployments-free-per-day`: more than 100 deployments in 24 hours, retry after 24 hours. The latest pre-existing READY Preview is `https://statistics-lover-dmlnko7d6-statistics-lover.vercel.app` on earlier commit `ee62e7a7a834dff79868554b4dd211c119286b66`; it predates the final Drive embed/mobile gate removal and final fullscreen stylesheet, so do not use it for end-to-end acceptance. There is no local Vercel CLI or local repository checkout available for the CLI fallback. No billing/team settings were changed.
+- GitHub Quality run #1263 (run ID `53129139876`) PASSED:
+  - Supabase migration version check
+  - TypeScript
+  - 33 unit tests
+  - ESLint
+  - Production build
+- This is still on `feature/integrated-live-classroom-attendance`. PR #99 remains OPEN / DRAFT / UNMERGED. No Production deployment or merge was performed.
+- Vercel Preview status should be checked against the exact commit before sharing a test URL; an older Preview must not be represented as having these updates.
+## Latest handoff update — January 1, 2027: Hybrid live-to-recording access and automatic R2 cleanup
+
+### User requirements
+- Remove the **Live adapter / Join live class** card from the staff **Live & Recorded Access** page. The built-in LiveKit classroom is used for internally scheduled Live/Hybrid lectures; keep only the **Watch recording** configuration card.
+- For internal **Hybrid** lectures: students see **Join live classroom** until the meeting ends. After it ends, that action is replaced by:
+  - **Recording is processing…** until LiveKit Egress has fully finalized and the MP4 is verified in private R2.
+  - **Watch recording** to the existing private class-recording player while no valid Google Drive replacement is saved.
+  - Once a valid Google Drive watch link is saved, students switch to the existing protected Drive player/link. The temporary R2 MP4 is automatically deleted.
+- For internal **Live-only** lectures: students see **Join live classroom** while it is active/scheduled; after the meeting ends, show **Class ended** and never offer a recording player.
+- For **Recorded** lectures: staff continue to paste/save the Google Drive watch link; the existing enrolled/release/availability rules for Drive access remain in place.
+- No Production environment or Production data/config changes.
+
+### Frontend changes on the feature branch
+- Removed the entire **Live adapter / Join live class** source card from `src/features/admin/DeliveryManagementPage.tsx`, and removed its unused join form state/initialization. The existing Watch recording card remains for Recorded/Hybrid.
+- Restricted `canWatch` on staff configuration to Recorded or Hybrid; Live-only cannot be configured with a Drive recording link through this page.
+- When staff saves a Google Drive Watch recording source, the UI immediately enumerates every ready temporary R2 MP4 for that lecture and calls the existing protected `deleteTemporary` action for each one. It displays the count deleted and warns when any copy could not be deleted; saving the same link again retries failures.
+- Removed the manual **Delete temporary copy** action from the staff recording list. The MP4 remains downloadable so staff can upload it to Google Drive first.
+- Updated the R2 help text: students can watch the temporary R2 MP4 until the Drive link is saved; saving the link switches the student path and automatically deletes the completed R2 copies.
+- `src/features/courses/learningService.ts` adds `loadBatchLiveClassroomAccess(batchId)` and `StudentLiveClassroomAccess`.
+- `src/features/courses/LearningPage.tsx` now resolves controls by delivery mode and class state:
+  - Live-only: Join while active; **Class ended** when ended, no watch action.
+  - Hybrid: Join while active; after end, prefer saved Drive watch action, otherwise R2 recording ID, otherwise show processing or Class ended.
+  - Recorded: existing private upload and saved Drive watch behavior remains.
+  - Classroom status and delivery sources refresh every 15 seconds while the learning page is open.
+- Added subtle styles for ended/processing labels in `src/styles/delivery.css`.
+- `src/features/courses/RecordingPlayerPage.tsx` now accepts either the existing HLS playlist response or a JSON MP4 response. MP4 is played from an authenticated, short-lived signed R2 URL in the existing player.
+- `src/features/courses/LearningPage.tsx` now suppresses the separate private-upload action when a saved Watch source exists. `src/features/courses/LecturePlayerPage.tsx` resolves saved Google Drive (or other configured Watch sources) before any internal uploaded-video asset, ensuring Drive wins for Recorded/Hybrid when configured.
+- The signed MP4 URL is not exposed in the learning RPC; it is issued by the authenticated playback function only when the student opens the player.
+
+### Database and private playback implementation
+- Development Supabase project: `wjsudutyvsssfhrdqvbr`.
+- Applied migration `20270101102139_hybrid_live_classroom_access` to Development and committed matching file `supabase/migrations/20270101102139_hybrid_live_classroom_access.sql`.
+- New RPC `public.get_batch_live_classroom_access(target_batch)` (security-invoker wrapper over a restricted private security-definer function) returns class-ended state and an R2 recording ID only for eligible enrolled users, published subject/module, nonarchived batch, release window passed, ended Hybrid class, ready MP4, and no saved valid Google Drive watch link.
+- Verified Development DB: RPC exists, private definition contains the `temporary_deleted_at` guard and Google Drive priority, and the `statistics-lover-livekit-recording-reconciler` pg_cron job is active.
+- Updated Development Edge Function `lecture-recording-playback` to v3 ACTIVE:
+  - For a ready R2 MP4, preserves authenticated user, enrollment, lecture release, subject/module/batch checks.
+  - Student temporary MP4 playback is Hybrid-only, only after the class has ended, and is denied once a valid Google Drive source exists or the MP4 has been deleted.
+  - Issues a signed inline R2 URL (7-hour expiry) and returns an MP4 response object; it does not make the R2 bucket public.
+  - Existing HLS/Supabase Storage playback path remains unchanged.
+- Updated Development Edge Function `livekit-recording-reconciler` to v5 ACTIVE:
+  - Sweeps already-ready temporary MP4 objects independently of active sessions; if a valid Google Drive Watch source exists, deletes the R2 object and marks `temporary_deleted_at`.
+  - Also performs the same cleanup immediately when a processing recording is finalized as ready.
+  - This covers both cases: Drive link saved before Egress finishes, or Drive link saved after the MP4 is already ready / admin page has been closed.
+  - This is idempotent: an already-marked temporary copy is skipped.
+- Existing Development `livekit-recording` remains v16 ACTIVE; its protected `deleteTemporary` action still verifies the stored Drive URL before removing R2.
+- No Production function deployments, schema changes, or data changes.
+
+- Vercel status checked after the code changes: the latest READY Preview returned is `https://statistics-lover-ibsd31ody-statistics-lover.vercel.app`, deployment commit `174b0ce51d19fe144da054f4dcb82a01024ff79c`. This is an early intermediate commit and does **not** contain the completed LearningPage, staff-page, MP4 player, or reconciler changes; do not use it for acceptance testing. The current completed application code is `135fea06fb1861b385c51c0badf4bb2062877736` (plus the context-only docs commit). Vercel has not created a Preview for the completed app changes due the daily deployment limit; Cloudflare rebuild is not verified.
+### Verification and rollout status
+- GitHub Quality run #1257 (run ID `53126257633`) PASSED after the final Drive-source precedence adjustment. It covers migration validation, TypeScript, 33 unit tests, ESLint and production build. Quality #1252 also passed for the earlier Hybrid access implementation.
+- GitHub Quality run #1252 (run ID `53125851106`) PASSED:
+  - Supabase migration version check
+  - TypeScript
+  - 33 unit tests
+  - ESLint
+  - Production build
+- The preceding Quality run #1250 caught two unused TypeScript declarations left after removing the Live Adapter card; those were removed and the subsequent full run passed.
+- Latest application branch head: `135fea06fb1861b385c51c0badf4bb2062877736`. PR #99 is still OPEN / DRAFT / UNMERGED.
+- Current Development function versions: `lecture-recording-playback` v3 ACTIVE, `livekit-recording-reconciler` v5 ACTIVE, `livekit-recording` v16 ACTIVE. Cron reconciler is active.
+- Vercel daily deployment quota was previously exceeded (>100 deployments / 24h). No new Preview for this latest branch head was created in this task; the most recent previously READY Preview is older and must not be represented as containing these changes. Cloudflare frontend rebuild is also not available/verified in this session.
+- Acceptance test after a current frontend Preview/Cloudflare build is available:
+  1. Test Hybrid while live: only **Join live classroom** appears.
+  2. End class: live button disappears; until Egress completes the UI shows processing.
+  3. Once R2 MP4 is ready, student opens **Watch recording** and watches in the private recording player.
+  4. Save a Google Drive link; student learning page refresh switches immediately to Drive, R2 copy is deleted, and a stale R2 playback request is rejected.
+  5. Save Drive link before Egress finalizes; reconciler deletes the R2 object after the file becomes ready.
+  6. Live-only after ending shows **Class ended** with no recording link.
+  7. Recorded lecture continues to use the saved Drive link and existing release/enrollment checks.
+- Keep PR #99 draft/unmerged and Production untouched unless the user explicitly approves a separate rollout.
+
+## Latest handoff update — January 1, 2027: teacher permissions, mute-all, hand-raise notifications, playback CTA removal and logo
+
+- User requested three teacher/student classroom UI improvements:
+  1. Collapse Teacher **Student permissions** by default and place a **Student permissions** toggle in the top control row beside screen-view selection / **Show everyone**. Expand the full per-student camera/microphone permission list on click.
+  2. Add **Mute everyone** beside **Allow mic for everyone**. Mute must stop active student microphone tracks and revoke microphone publish permission, while preserving each student's camera permission. Students can raise hand again to request microphone access.
+  3. Remove the **Enable audio & video** button from both teacher and student views; keep normal automatic LiveKit track attachment/playback.
+  4. Replace the classroom header's text-only SL badge with the user's supplied circular-gradient SL logo, small at top-right.
+- Committed user's supplied logo as `public/brand/statistics-lover-live-logo.webp` (160x160 transparent WEBP, ~7.2KB). UI displays 64px desktop, 54px tablet, 46px mobile. Added via Git blob/tree commit `00b47459e5765314d1b51ce9ab1ebc2178fda420`.
+- UI implementation on `src/features/courses/LiveClassroomPage.tsx`:
+  - Student permissions section is collapsed by default and now appears only when teacher has connected students. Toggle is in the same view-selection row and shows a pending microphone request count. Expanded panel retains individual camera/microphone grants/revokes.
+  - Teacher sees a toast notification when a student raises hand/request microphone, with student name, explicit request detail, dismiss button and 8-second auto-dismiss. Duplicate notifications for one pending request are suppressed; cancel/approval resets suppression.
+  - Added **Mute everyone** action to teacher permissions. UI confirms before acting and reflects changed per-student permissions.
+  - Removed **Enable audio & video** CTA and its explicit manual playback-unlock handler from both roles. Remote audio/video continues to attach/play automatically; playback blocks are no longer surfaced by that obsolete button.
+  - Logo now appears at the header's top-right using the supplied image file.
+- Added `muteLiveClassroomMicrophonesForAll` to `src/features/courses/liveClassroomRecordingService.ts`.
+- Updated Development Edge Function `supabase/functions/livekit-recording/index.ts` (current ACTIVE v16 in Development project `wjsudutyvsssfhrdqvbr`):
+  - Existing `setAllStudentMicrophones` action supports `enabled:true` (existing allow-all behavior) and `enabled:false` (new mute-all behavior).
+  - Mute-all lists connected participants for this classroom, filters eligible enrolled students by the existing scheduled access window, retrieves each student's published tracks, mutes active MICROPHONE tracks with LiveKit `MutePublishedTrack`, sets `microphoneAllowed=false` and removes only microphone from allowed publish sources. If camera was allowed, camera publishing remains allowed.
+  - Only the assigned teacher/admin can invoke the action; it is scoped to the requested lecture room and active session.
+  - The frontend action updates local metadata-derived overrides and subscriptions immediately after a successful server response.
+- GitHub Quality run #1232 (the first run for UI implementation) initially failed TypeScript due incorrectly escaped JSX template literals. Corrected in commit `8119f76f9e9299017cdc2ab3545ca0b44e844340`.
+- Quality run #1231 on that correction passed migration validation, TypeScript, 33 SVG/unit tests but ESLint caught an impure `Date.now()` in the notification ID generator. Replaced with a component-local monotonically increasing ref sequence in commit `d4761ecdf3e47f2bc13539510b58d00165c28542`.
+- GitHub Quality run #1232 final result: PASSED migration validation, TypeScript, 33 unit tests, ESLint and production build.
+- Development backend deployment verified: `livekit-recording` v16 ACTIVE. Deployed source contains the mute-all action; source logic preserves camera permissions while disabling microphone. No production backend or database changes were made.
+- Latest branch code commit: `d4761ecdf3e47f2bc13539510b58d00165c28542` (the next docs commit changes context only). PR #99 remains open, draft and unmerged.
+- Vercel Preview build of commit `d4761ec...` was attempted and rejected HTTP 402 `api-deployments-free-per-day` (>100 deployments / 24h; retry after 24h). Last READY Preview is `https://statistics-lover-gdxwkdkrd-statistics-lover.vercel.app`, deployment commit `8119f76...`; it contains the UI changes but predates the one-line notification-ID ref-counter lint correction. Do not claim this Preview is built from the latest branch head. Cloudflare deployment is not connected/verified in this session.
+- Remaining acceptance after deployment quota clears / Cloudflare rebuild: (1) verify Teacher permissions collapsed and opens on click; (2) allow mic for everyone; (3) use Mute everyone and verify student microphones are muted/locked while camera grants remain; (4) have a student raise hand and verify immediate teacher toast; (5) confirm neither role sees Enable audio & video; (6) confirm supplied logo is small and top-right. Verify with two devices for request/mute behavior.
+- User has said all other classroom/recording functionality is working well and only wants UI improvements for the current phase. Keep recording lifecycle, attendance, media permission architecture and screen-share quality baseline unchanged unless explicitly asked.
+
+# CURRENT PROJECT HANDOFF — January 1, 2027, 3:08 PM IST
+
+## Current working mode and user intent
+
+- User has confirmed that the Live Classroom experience and recording flow are working well. The next requested work should focus on **UI changes only**.
+- Treat existing recording, attendance, LiveKit, permission, storage and session lifecycle behavior as accepted baseline. Do not refactor or alter these areas during UI-only requests unless the user explicitly asks or a UI change cannot be done safely without it.
+- Make requested UI changes in small, scoped commits, run the full Quality workflow, and report exactly which environment has been updated.
+- Do not ask the user to repeat requirements already captured in the recent project context or conversations.
+- Do not deploy Production, merge PR #99, or change Production data/config without explicit user approval.
+
+## Repository and branch
+
+- Repository: `ashukla1707-beep/statistics-lover`
+- Active feature branch: `feature/integrated-live-classroom-attendance`
+- Pull request: [PR #99](https://github.com/ashukla1707-beep/statistics-lover/pull/99)
+- PR state: OPEN, DRAFT, UNMERGED.
+- Latest branch head: `70da06987fe148b1c9593a88b924e5051195e4e2`.
+- Latest GitHub Quality workflow: #1219, run ID `53094310224`, PASSED. Migration version check, TypeScript, 33 unit tests, ESLint and production build all passed.
+- Current Vercel Preview from this exact commit is READY:
+  - URL: `https://statistics-lover-ccy38dope-statistics-lover.vercel.app`
+  - Branch alias: `https://statistics-lover-git-feature-integrated-4c4e1c-statistics-lover.vercel.app`
+  - Deployment ID: `dpl_HPFdvDmVZaV5ezokXPacDVWgzweD`
+  - Commit: `70da06987fe148b1c9593a88b924e5051195e4e2`
+- The current Vercel preview contains the latest branch code (including the screen-share clarity changes). A separate Cloudflare deployment action is not connected in this session; while the exact Cloudflare Workers preview hostname is allowed by the Development LiveKit origin check, do not claim Cloudflare has rebuilt from this branch unless verified.
+- Do not confuse the currently READY Vercel Preview with Production.
+
+## Live Classroom recording — accepted implementation
+
+### Successful end-to-end test evidence
+
+- **Ad test 3:** LiveKit `EGRESS_COMPLETE`; recording row `ready`; 447 seconds; 160,083,115 bytes; `egress_ended` webhook received. This test verified the Cloudflare preview origin and successful MP4 finalization.
+- **Ad test 4:** LiveKit `EGRESS_COMPLETE`; recording row `ready`; 383 seconds; 115,216,265 bytes; `egress_ended` webhook received; no failure reason. User downloaded and reviewed this video and confirmed that overall recording looked good. User reported shared-screen content was blurred until around 3:15, then became clear; a follow-up screen-share quality improvement has since been implemented.
+- Earlier Ad test / Ad test 2 (and older tests) ended `EGRESS_ABORTED` with `End reason: StopEgress API` and no recoverable MP4. These are historical failures and do not represent the current lifecycle implementation.
+
+### Recording lifecycle and reliability
+
+- Development Supabase project: `wjsudutyvsssfhrdqvbr`.
+- Active Development functions:
+  - `livekit-recording` v15
+  - `livekit-webhook` v12
+  - `livekit-recording-reconciler` v4
+  - `livekit-token` v14
+- Server-side reconciler is scheduled every minute using `pg_cron` + `pg_net`; job `statistics-lover-livekit-recording-reconciler` is active.
+- Reconciler authenticates using a private random token in Supabase Vault with service-role-only hash validation. It only acts on ended/cancelled/expired sessions.
+- Recording stop checks LiveKit `ListEgress`; sends `StopEgress` only for `EGRESS_ACTIVE`; waits during `EGRESS_STARTING` and `EGRESS_ENDING`; room deletion is deferred until the completion webhook / terminal finalization.
+- Webhook stores LiveKit Egress status and diagnostics and verifies the completed MP4 in private Cloudflare R2 before status becomes `ready`.
+- Recording template signals `START_RECORDING` only after its LiveKit connection is established and the render layout has committed; the old unconditional 8-second fallback was removed.
+- Exact Cloudflare Workers origin allowed in Development: `feature-integrated-live-classroom-attendance-statistics-lover.hiddenlovewithstatistics.workers.dev`. Do not broaden to wildcard `workers.dev`. The production Vercel hostname and approved Vercel Preview hostname pattern remain allowed.
+- Recording UI indicator polls server state every 3 seconds while a class is connected and displays `● Recording · private draft` after the backend confirms recording. Status moves to finalizing/ready after completion.
+
+### Accepted recording composition
+
+- Teacher screen-share is the full-frame background.
+- When teacher camera is ON, the camera appears as a small 16:9 picture-in-picture overlay in the **bottom-right** corner, approximately 24% width with max width 420px.
+- When teacher camera is OFF/muted/unpublished while screen sharing continues, remove the camera overlay and record the shared screen only.
+- When screen-share is OFF and teacher camera is ON, teacher camera is full-frame.
+- Preserve this behavior in future UI changes.
+
+### Camera and screen-share quality settings
+
+- Teacher camera capture requests 1920x1080 at 30 FPS; camera publishing target is up to 4 Mbps / 30 FPS.
+- Student camera capture requests 1280x720 at 30 FPS.
+- LiveKit adaptive stream, dynacast and simulcast remain enabled.
+- Teacher screen-share capture requests 1920x1080 at 30 FPS with `contentHint: 'detail'`.
+- Screen-share primary publishing preset: `ScreenSharePresets.h1080fps30` (1080p/30, preset encoding); explicit fallback simulcast layer: `ScreenSharePresets.h720fps15`; degradation preference favors maintaining resolution.
+- Recording template explicitly requests `VideoQuality.HIGH` and 30 FPS for teacher screen-share publication before subscribing.
+- Teacher browser logs `LIVE_CLASSROOM_VIDEO_QUALITY` (capture dimensions, FPS, outbound stats, packet loss, quality limitation and connection quality).
+- Recording template logs `RECORDING_TEMPLATE_SCREEN_QUALITY` every 15 seconds and on subscription (receiver dimensions, FPS, decoded/dropped frames, packet loss, jitter, bytes received and current bitrate).
+- These are requested/configured targets, not guaranteed results; actual video quality still depends on device capability, source/display capture, network bandwidth and LiveKit adaptation.
+- User wants this quality baseline preserved while proceeding with UI-only improvements. Do not make unrequested bitrate changes.
+
+## Multiple simultaneous classes
+
+- Current implementation has one LiveKit room and a distinct recording row / unique MP4 object path per classroom session. Recording duplicate protection is scoped to a session rather than globally.
+- Ending one class targets that session's Egress ID and room.
+- Architectural support is in place for independent simultaneous classes, but a concurrent multi-class end-to-end load test has not yet been recorded. Do not state concurrency capacity as proven; LiveKit Egress account/processing limits still apply.
+
+## Production and safety boundaries
+
+- Production has not been changed for the recording improvements described above.
+- PR #99 remains draft and unmerged.
+- Keep all new changes on the feature branch unless the user explicitly requests otherwise.
+- Before changing backend behavior, check whether the request can be satisfied with UI-only work.
+- Preserve question bank independence and previously established batch/course lifecycle behavior; these are separate project requirements captured in the historical context below.
+
+## Immediate next-step instruction
+
+- The user now wants to make UI changes. Ask only for the first specific UI change or act directly on the screenshot/instructions they provide.
+- Keep the accepted Live Classroom/recording functionality stable. For each UI change: inspect the exact component, make a narrow change, run Quality checks, update this context file, and do not deploy Production without approval.
+
+---
+
+## Latest handoff update — January 1, 2027: improve initial screen-share recording clarity
+
+- User reported in Ad test 4 that the shared-screen portion was blurry through roughly 3:15 of the MP4, then became clear. This suggests the incoming/forwarded screen-share quality may have started on a lower layer or low effective resolution and later adapted upward. Existing Ad test 4 logs do not retain receiver-side frame dimensions at that timestamp, so the exact cause is not proven.
+- Updated teacher publisher settings in `src/features/courses/LiveClassroomPage.tsx`:
+  - Primary screen-share encoding now uses LiveKit `ScreenSharePresets.h1080fps30.encoding` (1080p/30 profile, 5 Mbps).
+  - Adds one explicit 720p/15 fallback simulcast layer (`ScreenSharePresets.h720fps15`) rather than relying on unspecified default screen-share layers.
+  - Sets `degradationPreference: 'maintain-resolution'` for screen-share publishing so text/detail resolution is favored over frame rate when bandwidth is constrained.
+  - Keeps the 1920x1080 / 30 FPS capture request and `contentHint: 'detail'`. Existing local sender diagnostics continue to log outbound dimensions, FPS, bytes, packet loss and quality limitation reason.
+- Updated `src/features/courses/RecordingTemplatePage.tsx`:
+  - Recording room remains `adaptiveStream: false` (the recording compositor is full-frame, not a thumbnail).
+  - Before subscribing to teacher screen-share publications, explicitly requests `VideoQuality.HIGH` and 30 FPS. Reasserts this on TrackSubscribed.
+  - Added `RECORDING_TEMPLATE_SCREEN_QUALITY` receiver diagnostics every 15 seconds and on initial subscription, including received width/height, FPS, frames decoded/dropped, packet loss, jitter, bytes received and current bitrate. Intervals are cleared when screen-share track ends or recording template disconnects/unmounts.
+- LiveKit docs: `RemoteTrackPublication.setVideoQuality(VideoQuality.HIGH)` requests the highest supported simulcast layer, while the server may still fall back under insufficient bandwidth; receiver stats are needed to see the actual received dimensions. Screen-share publish options support custom simulcast layers and degradation preference. See https://docs.livekit.io/reference/client-sdk-js/classes/RemoteTrackPublication.html, https://docs.livekit.io/reference/client-sdk-js/interfaces/TrackPublishOptions.html and https://docs.livekit.io/transport/media/advanced/.
+- Commits: `cf87bd198f7d63a64c7e5956c0ec606f674f12e7` (recorder high quality subscription + receiver stats), `95f4438bcc5a6192c407d4bc43da2f3d9d4a44a5` (teacher screen-share encoding + fallback layer).
+- GitHub Quality run #1218 PASSED migration validation, TypeScript, 33 unit tests, ESLint and production build.
+- These app/template changes are committed on `feature/integrated-live-classroom-attendance` / PR #99. A Cloudflare deployment/rebuild has not been executed or verified from this session; don't claim the change is live until Cloudflare Preview serves this branch head.
+- Next acceptance: create a new recording with a teacher sharing equation-heavy slides from the beginning. Inspect `LIVE_CLASSROOM_VIDEO_QUALITY` (teacher outbound) and `RECORDING_TEMPLATE_SCREEN_QUALITY` (recording receiver) from the start. Confirm received frame dimensions stay 1920x1080 where bandwidth permits, or at least 1280x720 fallback; compare first 3:15 and later MP4 sections. If the sender is already 1080p but receiver remains at 720p/low bitrate with packet loss/jitter, the remaining issue is network/LiveKit forwarding, not Egress MP4 encoding. If sender capture itself is low resolution, investigate display/capture source.
+
+## Latest handoff update — January 1, 2027: teacher camera picture-in-picture bottom-right
+
+- User shared a reference screenshot marking the bottom-right corner of the shared-screen recording as the target camera location.
+- Updated `src/styles/recording-template.css`: teacher camera overlay now uses `right: 2.4%`, `bottom: 4%`, `width: min(24%, 420px)`, max-height 30%, 16:9, object-fit cover. Shared screen stays full-frame.
+- Existing template behavior is unchanged: camera ON + shared screen => camera PiP at bottom-right; camera OFF/muted/unpublished + shared screen => screen-only; camera ON with no shared screen => camera full-frame.
+- Commit: `32b1935801226a848de626a3abf02db2db7d5d95` on feature branch / PR #99. Quality workflow #1215 is running; don't describe it as passed until the result is confirmed.
+- Cloudflare preview rebuild remains unverified. Production untouched.
+
+## Latest handoff update — January 1, 2027: teacher camera quality and recording composition
+
+- User requested improved video quality and a recording layout where the teacher's screen share is the full-frame background, with the teacher camera as a small top-left picture-in-picture only while the camera is on. When the teacher camera is off, record the shared screen by itself.
+- Updated `src/features/courses/LiveClassroomPage.tsx`:
+  - Teacher camera capture now requests 1920x1080 at 30 FPS; student camera capture requests 1280x720 at 30 FPS. These are requested capture settings, not guarantees: actual capability and network adaptation may result in lower negotiated resolution.
+  - Room publish defaults now set camera encoding up to 4 Mbps / 30 FPS, while preserving LiveKit simulcast, adaptive stream, and dynacast. Screen-share encoding remains up to 8 Mbps / 30 FPS; capture is still 1920x1080 with `contentHint: 'detail'`.
+  - Added `LIVE_CLASSROOM_VIDEO_QUALITY` diagnostics on camera/screen publication, network-quality changes, and every 15 seconds during teacher sessions. They log browser capture width/height/frame rate, outbound sender stats where available, and LiveKit connection quality. No tokens or personal data are logged.
+  - Diagnostics interval is cleared on disconnect, leave, and unmount.
+- Updated `src/features/courses/RecordingTemplatePage.tsx`: screen share remains full-frame. If teacher camera is present and unmuted, it is rendered as a picture-in-picture overlay; the overlay is removed on teacher camera mute/unpublish and restored on unmute. If camera is off while screen sharing continues, only the screen share remains. If there is no screen share but camera is on, camera continues full-frame.
+- Updated `src/styles/recording-template.css`: camera overlay moved from bottom-right to top-left, width `min(22%, 400px)`, 16:9, above the shared-screen layer.
+- Current branch commits for this work: `7c7b948be2606171b3ab7bb69d19fa84c5333784` (camera capture/diagnostics), `185fef1058c54f4f72f87045cb7477c6847593c9` (camera mute behavior), `26ff0e41fdb1e565692e283f8ab97e71ff527960` (overlay position), and `66e405a50750c30b51ff76db2b1a60bbfa701336` (TypeScript participant typing correction).
+- GitHub Quality run #1213 passed migration validation, TypeScript, 33 unit tests, ESLint and production build. The first run #1212 caught a base-vs-remote participant type mismatch in mute handlers; this was corrected, and #1213 passed.
+- These code changes are committed on `feature/integrated-live-classroom-attendance` / PR #99. Cloudflare preview deployment is not verified from this session; do not claim the updated UI/layout is live until the preview has rebuilt from the latest feature branch commit.
+- No Supabase backend/Production changes were made for this iteration. Production remains untouched.
+- Acceptance test after preview rebuild: (1) share screen with teacher camera on; verify top-left overlay appears and recording captures both; (2) turn teacher camera off while screen share continues; verify overlay disappears while full-screen share continues; (3) turn teacher camera back on; overlay returns; (4) stop sharing while camera remains on; camera becomes full-frame; (5) inspect console `LIVE_CLASSROOM_VIDEO_QUALITY` capture/sender stats and compare a downloaded MP4 for text sharpness and camera clarity. Network and device capability may still constrain the actual source below the requested 1080p; use diagnostics to identify this.
+
+## Latest handoff update — January 1, 2027: reflect confirmed recording state in teacher UI
+
+- During live Cloudflare preview test "Ad test 3", Development database showed recording row status `recording` and provider status `EGRESS_ACTIVE`; `egress_started` webhook was received HTTP 200. However, the screen continued displaying the StartEgress response message "LiveKit accepted the recording request..." because local `recordingStatus='starting'` took precedence over the database-backed `classState.recordingState`.
+- Root cause: `LiveClassroomPage.tsx` refreshes classroom state periodically via `getLiveClassroomState`, and `livekit-token` returns active recording status from `live_classroom_recordings`, but the UI did not copy this server-confirmed state to the display state and its render logic preferred stale local state.
+- Fixed `src/features/courses/LiveClassroomPage.tsx`: on state refresh, sync non-null server `recordingState` into local recording state and corresponding message; while room is connected, poll every 3 seconds rather than every 15 seconds, so "● Recording · private draft" appears shortly after Egress is confirmed active. Outside an active call, existing 15-second schedule polling remains.
+- Code commit: `1f4a38502fad9fb4ac1a95ac7e06e534fe832c54`. GitHub Quality workflow #1208 has passed migration validation, TypeScript and 33 tests; ESLint/build are running/awaiting completion at handoff time.
+- No backend changes were needed for this UI mismatch: the Development row already transitioned to `recording` with `EGRESS_ACTIVE`. "Ad test 3" remained active at the time checked; it had an `egress_started` event and no `egress_ended` yet. Do not stop the user's current class merely to test the indicator.
+- There is no Cloudflare deployment tool connected in this session. The source change is on feature branch/PR #99; confirm whether the user's Cloudflare preview rebuilds automatically from that branch before claiming the UI fix is live. Vercel deployment quota previously blocked a fresh deployment. Production untouched.
+
+## Latest handoff update — January 1, 2027: approve exact Cloudflare Workers preview origin
+
+- User will test LiveKit recording from the Cloudflare Workers preview, not Vercel.
+- Updated `supabase/functions/livekit-recording/index.ts` origin validation to allow the exact preview hostname `feature-integrated-live-classroom-attendance-statistics-lover.hiddenlovewithstatistics.workers.dev`, while retaining `statistics-lover.vercel.app` and the existing Statistics Lover Vercel Preview hostname pattern.
+- Deliberately did not allow all `workers.dev` hosts. Template URL must still be HTTPS, use the exact same origin as the request, and have pathname `/recording-template` with no query or fragment.
+- Deployed to Development Supabase project `wjsudutyvsssfhrdqvbr`: `livekit-recording` v15 ACTIVE. Fetched the deployed function after rollout and confirmed the exact Cloudflare hostname is present in the active code.
+- Git commit: `654b2886ce6a07b37c24d6d44473893bc680bd01`. PR #99 remains open, draft and unmerged. Production unchanged.
+- Next acceptance: open the stated Cloudflare Workers preview, run a fresh short class, verify the recording start request passes origin validation, template connects and emits `START_RECORDING`, Egress becomes `EGRESS_ACTIVE`, then use End class / scheduled disconnect and verify `EGRESS_COMPLETE`, non-zero MP4 in R2, recording status `ready`, and playable download. This host allowlist change is deployed; no new end-to-end MP4 acceptance has been completed yet.
+
+## Latest handoff update — January 1, 2027: LiveKit Egress start/stop ordering and recording-template readiness
+
+- Follow-up investigation of the new Vercel Preview "Ad test" confirmed the start endpoint returned HTTP 200 and LiveKit emitted `egress_started`, but the Egress then ended as `EGRESS_ABORTED` immediately after the teacher's End class action. The historical record's generic failure reason was `End reason: StopEgress API`; the previous webhook persisted `details` but omitted LiveKit's `error` and `error_code`, so it discarded the most useful abort diagnostics.
+- Root cause class identified from LiveKit's Egress lifecycle contract: accepting `StartEgress` is not the same as `EGRESS_ACTIVE`. The earlier implementation treated an Egress ID as active immediately and could send `StopEgress` without checking provider state; End class also deleted the room in the same request, racing the template startup/finalization path. The recording template's 8-second fallback could emit `START_RECORDING` even when its LiveKit room connection had failed or was still disconnected.
+- Updated `supabase/functions/livekit-recording/index.ts`: map LiveKit Egress states; `ListEgress` by room and ID before stop; stop only on `EGRESS_ACTIVE`; leave `EGRESS_STARTING` and `EGRESS_ENDING` to complete; do not delete a room while an active/processing recording exists; mark stop requests as `EGRESS_STOP_REQUESTED` to prevent repeat stop calls during the transition. Start response remains `starting` unless LiveKit confirms active.
+- Updated `supabase/functions/livekit-recording-reconciler/index.ts`: the one-minute worker uses `ListEgress`, waits through `EGRESS_STARTING`, sends Stop only for `EGRESS_ACTIVE`, waits through `EGRESS_ENDING`, then checks R2 and closes the room only once the recording is terminal. It retains the existing Vault-held bearer token, session-ended scope restriction, retry behavior, file verification and explicit terminal failure handling.
+- Updated `supabase/functions/livekit-webhook/index.ts`: preserve provider `error` and `error_code` (camelCase and snake_case) in the structured diagnostic log and recording failure reason; if provider reports EGRESS_COMPLETE but the MP4 is not yet visible, leave the row in `processing` for the reconciler's finalization grace period rather than failing prematurely; delete the room only after the `egress_ended` event.
+- Updated `src/features/courses/RecordingTemplatePage.tsx`: removed the unconnected 8-second START fallback; after successful LiveKit connection, the template waits two animation frames so the waiting/presenter layout is committed before emitting `START_RECORDING`. Added safe readiness/connection diagnostics without logging recording tokens.
+- Development rollout: Supabase project `wjsudutyvsssfhrdqvbr` has `livekit-recording` v14 ACTIVE, `livekit-webhook` v12 ACTIVE, `livekit-recording-reconciler` v4 ACTIVE, and unchanged `livekit-token` v14 ACTIVE. The one-minute `statistics-lover-livekit-recording-reconciler` cron job and Vault secret remain active. Manual reconciler call with the valid Vault token returned HTTP 200; invalid token was rejected HTTP 401. No new DB schema migration was needed for this iteration.
+- GitHub Quality run #1204 on branch head `a377141080a39b91a6701188e78e14bde9d0d2b7` PASSED migration check, TypeScript, 33 unit tests, ESLint and production build. An earlier run #1203 failed only because an unused variable remained; it was removed and the final run passed.
+- Vercel Preview deployment of the latest app/template commit was attempted, but Vercel rejected it with HTTP 402 `api-deployments-free-per-day` (>100 deployments per 24 hours; retry-after 24h). The last READY Preview `https://statistics-lover-ayq8pz4mw-statistics-lover.vercel.app` was built from older commit `1f2f1272fb72b4fece3dc5d16e16254bf5e75e50` and does not include the final template readiness change; do not use it for acceptance. Production remains untouched.
+- Acceptance still pending: create a fresh Vercel Preview after the quota resets, run a new short recording, verify `START_RECORDING` is emitted only after template connection, end class, confirm LiveKit is queried and stop is sent only from `EGRESS_ACTIVE`, receive `egress_ended`, verify non-zero MP4 in R2, and play the downloaded file. Include a second test where the browser disconnects before scheduled end to verify the server-side reconciler. Prior "Ad test" rows ended as EGRESS_ABORTED with no MP4 and are not recoverable.
+- PR #99 remains open, draft and unmerged. No Production code, deployments, data or credentials have been changed.
+
+## Latest handoff update — January 1, 2027: server-side LiveKit recording finalization
+
+- Root cause confirmed after the Vercel Preview test "ad test 2": the classroom session was finalized by the database lifecycle job, but that job did not stop LiveKit Egress. When the teacher/browser had already left, no browser-side stop request was sent, leaving the recording row in `recording` with an Egress ID indefinitely.
+- Added `supabase/functions/livekit-recording-reconciler/index.ts`. It only processes classrooms whose session is ended/cancelled or whose scheduled end has passed. It stops lingering Egress jobs, retries transient/already-stopped cases safely, checks the expected MP4 object in R2, moves verified files to `ready`, and fails stale missing-file/ID cases with an explicit reason rather than leaving them stuck.
+- Added migration `20261231202141_livekit_recording_reconciler.sql`: installs `pg_net`, adds a service-role-only token-hash validator, stores a generated 256-bit bearer token in Supabase Vault, and schedules `statistics-lover-livekit-recording-reconciler` every minute. The worker endpoint uses `verify_jwt=false` only because it performs its own Vault-backed bearer-token validation; the validator RPC is not executable by anon/authenticated.
+- Development rollout: Supabase project `wjsudutyvsssfhrdqvbr`; Edge Function `livekit-recording-reconciler` v1 ACTIVE; one-minute cron job active; Vault secret name `livekit_recording_reconciler_token`. Existing `livekit-recording`, `livekit-token`, and `livekit-webhook` remain in Development. Production was not modified.
+- Verification: manual invocation through `net.http_post` returned HTTP 200 with `checked: 1`, `stopRequested: 1`, `errors: []` for the old ended test. LiveKit then delivered `egress_ended`; webhook returned HTTP 200. That historical recording ended as `EGRESS_ABORTED` and no MP4 exists in R2, so it cannot be recovered. The reconciler correctly changed it from indefinitely stuck `recording` to terminal `failed` with the provider's failure reason. This proves stop delivery and webhook handling, not successful MP4 generation.
+- Files added on `feature/integrated-live-classroom-attendance`: `supabase/functions/livekit-recording-reconciler/index.ts` and migration above. PR #99 remains open, draft and unmerged. No Production deployment, database change, or credential change has been made.
+- Remaining acceptance: build a fresh Vercel Preview from the latest branch head, run a short new class, let the scheduled end occur while the browser can be closed, and verify that the cron stops Egress promptly, `egress_ended` is received, the recording becomes `ready`, the MP4 exists in R2 with non-zero size, and the downloaded MP4 plays. Do not treat the historical `ad test 2` as a successful recording test.
+
 # Statistics Lover — Project Handoff Context
+
+## Latest handoff update — January 1, 2027: teacher cannot hear approved student microphone
+
+- Follow-up user test confirmed: fullscreen now preserves teacher audio/video/screen sharing when expanded; teacher media also remains healthy when granting student mic/camera. Remaining symptom: teacher sees the student's camera but cannot hear the student's microphone.
+- Hardened the teacher-side approval check against event-order/stale-snapshot races. It now prioritizes the authenticated server action's immediate local permission result and the participant metadata updated by the server before consulting the remote LiveKit `ParticipantPermission` snapshot. Student join tokens keep `canUpdateOwnMetadata: false`, so students cannot self-approve by editing that metadata.
+- Teacher audio sink elements are now mounted for every remote classroom student, not conditionally hidden by a potentially stale microphone permission snapshot. The teacher-side subscription reconciler still subscribes only to microphone publications whose server-managed permission is approved, and unsubscribes when that permission is revoked.
+- Fix commit: `4cbf8a7cf205c7b9c16be5027cbb268c6d9671ef` (`Make approved student audio subscription resilient to permission event timing`). GitHub Quality run #1181 (run ID `53020986938`) PASSED migration validation, TypeScript, SVG unit tests, ESLint and production build.
+- Matching Vercel Preview is READY: `https://statistics-lover-9kcbk550e-statistics-lover.vercel.app`, deployment `dpl_41R8xszHVxuTP4vpHm6JAQkhR8Xo`, built from the fix commit above. This frontend-only fix does not require a new Supabase deployment; Development remains `livekit-recording` v10, `livekit-token` v13, `livekit-webhook` v10 (all ACTIVE).
+- Separate-device acceptance remains pending: teacher grants mic; student explicitly unmutes; teacher hears the student in both standard and fullscreen views; revoking mic stops that student's audio; teacher camera/mic/screen share remain unaffected. User must validate with a newly joined session against this exact Preview. Do not create a test class automatically.
+- PR #99 remains open, draft and unmerged. Production remains unchanged.
+
+
+## Latest handoff update — December 31, 2026: Live Classroom fullscreen audio and teacher media-permission reliability
+
+- Confirmed fullscreen audio regression: the student immersive shared-screen branch previously replaced the normal classroom layout and unmounted every remote `ParticipantAudio` player. The remote audio sinks now live in a persistent, off-screen container outside the normal/immersive layout switch, so entering or exiting shared-screen fullscreen does not remove remote audio playback elements.
+- Added role-aware room subscription reconciliation. Student clients continue to explicitly subscribe only to teacher camera/microphone/screen-share plus approved peer microphones; teacher clients now explicitly subscribe to a student's microphone once permission is granted and unsubscribe it when revoked. The `TrackPublished` handler also subscribes to an approved student microphone that is published after the permission change.
+- Teacher permission actions now immediately run subscription reconciliation after the server response, including the bulk microphone-grant action. This avoids depending only on LiveKit's event timing or auto-subscribe behavior.
+- Development `livekit-recording` permission updates now explicitly retain `can_subscribe: true` and `can_publish_data: true` while changing only student publishing sources; no student permission update is intended to modify the teacher participant.
+- Fix commits on `feature/integrated-live-classroom-attendance`: `b68c144083297bbd50f2152fe6047aac9625d7aa` (frontend audio lifecycle and subscriptions), `f8123beabd2d0f32a9c561d1fb4b02810db40933` (persistent audio sink CSS), `2f0851e30e227ccb079a588d8b7253d5ca4cd416` (Development Edge Function permission preservation).
+- GitHub Quality run #1176 (run ID `53015851433`) PASSED migration validation, TypeScript, SVG unit tests, ESLint and production build for the classroom fixes. Supabase Development `livekit-recording` v10 is now verified ACTIVE; `livekit-token` v13 and `livekit-webhook` v10 remain ACTIVE. A matching Vercel Preview is READY at `https://statistics-lover-agle2w5sl-statistics-lover.vercel.app` (deployment `dpl_BnM2aQxYZydgJmr9k1cg558z1G7T`, built from application commit `2f0851e30e227ccb079a588d8b7253d5ca4cd416`). The documentation-only commits after that app commit do not change the Preview's application code. A separate-device acceptance test is still required before declaring audio/video/screen-share end-to-end verified. Production remains unchanged.
+- PR #99 remains open, draft and unmerged. Do not merge, mark ready, or deploy Production without explicit approval.
+
+
+## Latest handoff update — December 31, 2026: Live Classroom live-permission and late-join reliability
+
+- Root cause found in student media permissions: the Development `livekit-token` student claim used `canPublish: true` with `canPublishSources: []`. In LiveKit, an empty source list means all track sources are allowed; it does not mean none. The UI had been hiding the controls based on metadata, while the underlying token did not enforce the intended lock.
+- Development `livekit-token` v13 is now ACTIVE. Teacher/admin joins retain publishing. Student joins now set `canPublish: false` while keeping `canPublishData: true` so students can still use raise-hand/media request data messages. Student track publishing is denied at the LiveKit layer until an explicit teacher grant.
+- Development `livekit-recording` v9 is now ACTIVE. Both individual camera/microphone grants and **Allow mic for everyone** now send `can_publish: true` together with the exact `can_publish_sources` list. Revoking the final permitted source sends `can_publish: false`; revoking one source while another remains retains only the still-approved source.
+- Student client permission state now reads LiveKit's authoritative `participant.permissions` first, rather than relying only on metadata timing. The LiveKit protocol source enum is mapped explicitly for camera and microphone when rendering allowed/locked state. `ParticipantPermissionsChanged` updates student controls and re-runs approved-microphone subscriptions without requiring a room rejoin.
+- Student audio continues to use one dedicated remote audio element per speaker; the new permission state means approved student microphone publications can be subscribed and rendered immediately. Browser autoplay recovery remains through **Enable class sound** when LiveKit reports playback is blocked.
+- For shared-screen delivery, student clients explicitly subscribe to teacher camera/microphone/screen-share tracks on join, reconnect and on a new teacher track publication. Screen-share UI now remains present while subscription warms up and retries one failed teacher screen-share subscription once. Permission updates preserve the active screen selection.
+- GitHub Quality run #1169 passed migration check, TypeScript, all 33 unit tests, ESLint and production build for commit `3fdc90d4638ea8b671c40063103d9882bad0a752`.
+- Supabase Development Edge Functions are verified ACTIVE: `livekit-recording` v9 and `livekit-token` v13; `livekit-webhook` remains v10. Production is unchanged.
+- Vercel has no Preview deployment matching this branch head. The latest user test was launched from an older Preview, so it did not contain the client changes in commit `3fdc90d...`; do not use that old URL to accept the new audio/permission/screen fixes. Vercel's API reported the daily deployment limit and 24-hour retry window.
+- PR #99 remains open, draft and unmerged. Do not merge, mark ready or change Production without explicit user approval. Next acceptance after a matching Preview exists: verify student joins with mic/camera locked; grant mic or camera while connected and confirm controls unlock without rejoin; confirm remote audio is audible; join a student after the teacher begins sharing and confirm the share appears; ensure access requests don't disrupt the share.
+
+
+## Latest handoff update — December 31, 2026: Live Classroom End class and student media permissions
+
+- Root cause of the teacher's End class failure: the authenticated owner request passed the app's teacher/admin authorization check; LiveKit returned `permissions denied` for `RoomService/DeleteRoom`. LiveKit requires the `roomCreate` video grant for DeleteRoom; `roomAdmin` alone is insufficient.
+- Development Edge Function `livekit-recording` v8 is now ACTIVE. Its End class token includes both `roomAdmin` (room moderation) and `roomCreate` (DeleteRoom). The session row is now updated only after LiveKit confirms room deletion, so a failed deletion does not leave the database session marked cancelled while participants remain connected.
+- The repository source action allow-list now includes `endSession`, `setStudentMedia` and `setAllStudentMicrophones`, matching Development.
+- Teacher UI adds **Allow mic for everyone**. The server validates the assigned teacher/admin/owner, active session, batch enrolment and access window, and grants microphone publishing permission only to currently connected eligible students. Students must still turn their own microphone on. Individual Allow/Revoke mic and camera controls remain available.
+- Student UI replaces separate raise-hand buttons with one request for whichever media they still need. A single request can ask for microphone and camera together; teacher approval remains independent for each media type.
+- Changes are in PR #99 on `feature/integrated-live-classroom-attendance`. GitHub Quality run #1157 is validating the code change. Vercel refused a matching Preview due to its 24-hour daily deployment limit; do not use an older Preview for this UI acceptance.
+- Supabase Development `livekit-recording` v8 is verified ACTIVE. Production remains unchanged. PR #99 stays open, draft and unmerged.
+- Next acceptance after a matching Preview is available: verify End class successfully disconnects all room participants and finalizes correctly; use Allow mic for everyone; request mic+camera from a student; approve/revoke each independently; confirm all student controls remain locked until granted.
+
+
+## Latest handoff update — December 31, 2026: student classroom UI polish
+
+- Student meeting view no longer renders the recording-privacy banner or the explanatory note about hidden peer cameras. Recording-state disclosure remains visible only to authorized teachers/admins.
+- The teacher's shared-screen tile now supports double-click/double-tap and a dedicated **Expand screen** control. Student immersive mode displays only the shared screen, using the screen's full available viewport with `object-fit: contain`; students can exit with **Exit screen view** or Escape. Browser Fullscreen API is attempted when supported; the CSS viewport overlay remains the fallback.
+- UI changes are in `src/features/courses/LiveClassroomPage.tsx` and `src/styles/live-classroom.css`, documented in `docs/INTEGRATED_LIVE_CLASSROOM.md`, on the existing draft PR #99 feature branch.
+- GitHub Quality run #1150 passed migration checks, TypeScript, unit tests, ESLint and production build for final UI commit `9245865585f5070d7f1257ae8c5c1840c7ffa01a`, including the fullscreen viewport-containment adjustment.
+- The matching Vercel Preview has not been created for the latest UI commit because the Vercel project reported its daily deployment rate limit. Do not use an older Preview to validate the new UI. Preview/visual acceptance remains pending.
+- Development Supabase `livekit-recording` is v7; its action allow-list now accepts both `endSession` and `setStudentMedia`. `livekit-token` remains v12 and `livekit-webhook` v10. Production is unchanged.
+- PR #99 remains open, draft and unmerged. Next acceptance after a matching Preview is available: check that students see neither internal notice, then test screen expand/double-tap, screen-only view, exit control and Escape on mobile and desktop. Do not create another class until the UI is accepted.
+
+
+## Latest handoff update — December 31, 2026: teacher-only video and teacher-approved student audio
+
+This update supersedes older recording notes later in this file where they conflict.
+
+- Live classroom recording target: actual teacher screen-share content as the main 16:9 canvas, with the teacher camera inset; teacher camera fills the canvas when no screen share is active. Request 1920×1080/30fps high-detail screen sharing and 8 Mbps MP4 video encoding. Actual capture sharpness still depends on browser/display capture and network delivery.
+- Student cameras must never be included in the MP4. The teacher microphone is always included. Student microphones are blocked by default and are added to the recording only for the specific student approved by the teacher; the student then explicitly unmutes. The teacher can revoke that student's permission, which mutes an active mic and removes microphone publishing permission.
+- Student UX: raise hand / request to speak. Teacher UX: per-student **Allow microphone** and **Revoke microphone** controls. Server checks teacher assignment/admin authority, active room participation, student identity/role and batch enrollment before changing LiveKit permissions. Student clients cannot edit their trusted role or microphone permission metadata.
+- The recording template subscribes to teacher camera/microphone/screen-share and only those student microphone tracks with trusted server metadata `microphoneAllowed=true`. It never subscribes to student cameras or screen-share audio.
+- These changes are committed on `feature/integrated-live-classroom-attendance` in draft PR #99. GitHub Quality run #1113 passed migration check, TypeScript, unit-test step, ESLint and build. Vercel did not create a Preview for the latest commit because the project reported a build-rate limit. The current per-student audio changes have not yet been deployed to Supabase Development; do not deploy the API lockdown without the matching frontend Preview because it would temporarily prevent student microphones in the existing UI.
+- The latest head remains in draft PR #99, unmerged. Production Supabase and Vercel remain untouched. A fresh multi-participant acceptance test is still required before claiming the custom recording and permission flow works end-to-end.
+
+## Earlier handoff update — December 31, 2026: LiveKit MP4 recording workflow
+
+This update supersedes older recording notes later in this file where they conflict.
+
+- Active implementation branch for the integrated live classroom: `feature/integrated-live-classroom-attendance`.
+- PR #99 remains open, draft and unmerged. Do not merge, mark ready, or deploy Production without explicit approval. Production Supabase and Production Vercel remain untouched.
+- User decision: **LiveKit creates a single MP4 file; staff download it to their computer, upload it manually to Google Drive, then paste the Drive link into the lecture's existing Watch recording field.** No Google OAuth, Gmail integration, or automatic Drive upload is wanted for this workflow.
+- Temporary recording storage: private Cloudflare R2 bucket. LiveKit Egress writes an MP4 object; the signed download URL is issued only to staff authorized for that lecture. The UI and backend both require a saved Google Drive file link for that lecture before the temporary R2 object can be deleted.
+- The Watch recording link field is now available for Live-only lectures that have the integrated classroom. Saving the Google Drive link uses existing protected delivery-source checks. Students still need active batch access, and lecture publication/release and delivery availability checks remain in force. Google Drive file sharing must also allow the intended students to view it.
+- Supabase Development migration `live_classroom_recordings_r2_mp4` applied: adds `file_path` and `temporary_deleted_at`, and allows a file-path recording without an HLS playlist.
+- Historical initial deployment versions were `livekit-recording` v2 and `livekit-webhook` v9; later Development rollout reached `livekit-recording` v5, `livekit-token` v11 and `livekit-webhook` v10 before this per-student microphone update. The current per-student permission code remains branch-only until Preview validation.
+- Supabase Development Edge Function Secrets `R2_ENDPOINT`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` are configured. R2 S3 region is `auto`. Never paste these keys into chat, Git, browser code or Vercel frontend configuration.
+- The private Development R2 bucket and secrets are configured. End-to-end MP4 and fresh teacher-only template acceptance still need testing. Set a short lifecycle expiration (for example, 14 days) as a backup for temporary files staff do not manually delete.
+- No R2 recording/download/Drive-link student acceptance test has been completed yet. Do not describe the flow as end-to-end verified until it has been tested.
+- Supabase Development migration `allow_live_lecture_recording_links` is also applied. It updates the student-safe delivery RPC so a published Live-only lecture can expose its saved Google Drive Watch link, while preserving enrollment, publication/release and availability-window guards.
+- The previous Supabase HLS bucket/playback code remains as legacy support but is not the target for new classroom recordings. The existing separate lecture-video upload feature remains unchanged.
+
 
 > **Purpose:** This is the canonical continuity file for future ChatGPT conversations.  
 > Before making changes in a new chat, read this file and then verify the current `develop` branch head and latest deployment status.
@@ -12,7 +1061,7 @@
 - Do not use `main` as the source of truth for ongoing feature work unless explicitly requested.
 - Current verified branch heads (2026-10-04): `develop` = `5c85c41383ce22708a1e188492642f997390fce6`; `main` = `a7cf2408b6b4d74d47f0b5d584c7dc7cd1e45381`. `develop` is newer and remains the canonical implementation branch.
 - Current handoff base before this documentation commit: `5c85c41383ce22708a1e188492642f997390fce6`
-- Current focus: **Razorpay Test Mode activation + external production configuration, while Android 1.0.41 / versionCode 42 remains the authoritative APK baseline for device validation.**
+- Current focus at the 2026-12-31 handoff: **Integrated Live Classroom end-to-end attendance verification** on `feature/integrated-live-classroom-attendance`; attendance finalization is still pending a clean 6-minute student connection test. Batch lifecycle policy remains agreed but implementation is pending. The earlier Razorpay and Android checkpoints below remain historical/contextual unless separately resumed.
 
 ## Deployment
 
@@ -2700,6 +3749,512 @@ Owner's explicit desired lifecycle:
 - Do not touch Production Supabase or deploy Production without separate release approval.
 
 
+### Teaching checkpoint — integrated live classroom (2026-12-30)
+
+- New architecture decision: live classes are hosted inside Statistics Lover with LiveKit; Google Meet and Apps Script are not dependencies for this classroom flow.
+- Database migration `supabase/migrations/20261230233000_integrated_live_classroom_attendance.sql` creates server-only session, participant and webhook-event tables; sessions are derived automatically from scheduled live/hybrid lectures.
+- Supabase Cron runs `private.refresh_live_classroom_sessions()` every minute. Join opens 15 minutes before lecture start; scheduled end finalizes attendance.
+- Attendance rules: at least 50% of scheduled class duration = Present; same threshold with first join more than five minutes late = Late; otherwise Absent. Reconnect intervals accumulate. Manual source records are protected from automatic overwrite.
+- LiveKit Edge Functions are deployed in Supabase Development. `livekit-token` has gateway `verify_jwt=false` and performs its own mandatory bearer-token validation through Supabase Auth `/auth/v1/user`, then checks enrollment/staff access server-side. `livekit-webhook` has gateway `verify_jwt=false` and manually validates the signed LiveKit webhook JWT/checksum.
+- Student route: `/learn/:batchId/live/:lectureId`; it is linked from scheduled live/hybrid lectures in the learning space.
+- Current feature branch: `feature/integrated-live-classroom-attendance`, based on `develop`. Do not merge or deploy to Production without explicit approval.
+- LiveKit Cloud setup has since been completed in Development; see the 2026-12-31 latest handoff section below for project, secrets, webhook and real connection evidence.
+- The previous Google Meet attendance importer has not been removed, but the in-app classroom path does not depend on it.
+
+
+---
+
+## LATEST HANDOFF — LIVE CLASSROOM CONNECTED; AUTOMATIC ATTENDANCE TEST DEFERRED (2026-12-31)
+
+### Scope, branch and release boundary
+- Active feature branch: `feature/integrated-live-classroom-attendance`.
+- Recording-feature implementation baseline: `dd3ccb0b288639fb4d93ec154ac7e875e35cf25a` (includes the migration idempotency fix). Later commits update documentation/handoff only; check the live PR head for the current branch SHA.
+- PR #99: https://github.com/ashukla1707-beep/statistics-lover/pull/99
+  - Title: `feat: integrated live classroom with scheduled automatic attendance`.
+  - Base: `develop`; head: `feature/integrated-live-classroom-attendance`.
+  - State: **open, draft, not merged**.
+  - Keep draft/open until end-to-end attendance acceptance and quality checks are complete. Do not merge or deploy Production without explicit user approval.
+- Production Vercel, Production Supabase and `main` have not been changed by this work.
+- PR #99 description was updated on 2026-12-31 to document Egress recording, required S3 secrets and remaining acceptance. It remains draft/open.
+
+### Frontend implementation
+- `src/features/courses/LiveClassroomPage.tsx` provides the authenticated in-app classroom at `/learn/:batchId/live/:lectureId`, with LiveKit room connection, participant tiles, camera/microphone controls, polling for scheduled state, and disconnect at scheduled end.
+- `src/features/courses/LearningPage.tsx` exposes the internal classroom route for live/hybrid lectures with a schedule and duration. It suppresses the legacy external `join` delivery action when an internal classroom is available.
+- `src/features/admin/DeliveryManagementPage.tsx` was changed in commit `7aa302d4e1c90ecef690af0f84a34c457fe86d23`:
+  - When a Live/Hybrid lecture has scheduled time and duration of at least 10 minutes, the admin page identifies Statistics Lover Live Classroom as enabled.
+  - Google Meet/external URL fields are not required for that lecture.
+  - Admin can remove a previously saved external join URL without deleting the classroom.
+  - Recording adapter remains a separate feature.
+- The initial confusion where the student action opened Google Meet was resolved: the test lecture's live adapter was an external Google Meet source. The internal route is now selected for eligible live lectures.
+
+### Frontend authentication correction
+- The original classroom request received 401 errors because the browser's stored Supabase access token referred to a stale/deleted Auth session.
+- Supabase Edge Function SDK-based verification attempts were not sufficient. The verified working backend approach is described below.
+- `src/features/courses/liveClassroomService.ts` was changed in commit `c550adcad40675bbb9f3c4424e0532e86c8d9e76` to:
+  - call `supabase.auth.refreshSession()` before schedule checks and join-token requests;
+  - explicitly pass the refreshed bearer access token to `functions.invoke('livekit-token')`;
+  - surface the returned function error rather than hiding useful response details.
+- Vercel Preview deployment for this frontend commit:
+  - Deployment ID: `dpl_DRSbeEj9AsHZioKoCxio9oXvUuEm`.
+  - URL: https://statistics-lover-ljnn36cek-statistics-lover.vercel.app
+  - State: **READY**.
+  - Source commit: `c550adcad40675bbb9f3c4424e0532e86c8d9e76`.
+  - The above READY deployment is an older baseline and does **not** contain the new recording UI, screen-share controls or recording player. New Vercel Preview creation is blocked by the team's daily free deployment limit; do not claim the latest code is deployed.
+- An alias also reported by Vercel: `statistics-lover-git-feature-integrated-4c4e1c-statistics-lover.vercel.app`. Verify the URL being tested when diagnosing a stale frontend.
+
+### Supabase Development backend and permissions
+- Supabase Development project: `wjsudutyvsssfhrdqvbr`.
+- Applied repository migrations:
+  1. `supabase/migrations/20261230233000_integrated_live_classroom_attendance.sql`
+  2. `supabase/migrations/20261230234000_livekit_webhook_rpc.sql`
+- The Development database has `pg_cron` installed and active. Cron job `statistics-lover-live-classroom-lifecycle` runs every minute and calls `private.refresh_live_classroom_sessions()` to open join windows and finalize sessions. This supersedes earlier batch-lifecycle audit notes that reported no `pg_cron` installation at that earlier point; there is a live-classroom cron job now, but no batch auto-archive job has been implemented.
+- The session trigger automatically creates/updates `live_classroom_sessions` for eligible scheduled live/hybrid lectures.
+- Backend auth/debug sequence and fixes:
+  - `livekit-token` v3/v4 initially returned 401. Logs showed `Auth session missing!`.
+  - Direct call to Supabase Auth `/auth/v1/user` using the request's bearer token was added. Version 7 is the active Development deployment.
+  - Once user authentication passed, service-role DB queries exposed missing table grants. Development had denied SELECT on `public.user_roles` and then `public.profiles`.
+  - Both grants were applied and verified in Development:
+    - `GRANT SELECT ON TABLE public.user_roles TO service_role;`
+    - `GRANT SELECT ON TABLE public.profiles TO service_role;`
+  - These grants were also added to `supabase/migrations/20261230233000_integrated_live_classroom_attendance.sql`; corresponding branch commits are `3e1d771c63d4b572f9b4ffa0377bf64becd5c77` and `638469ed3afaa705eea338f01d577f1c99b0a495`.
+  - Verified Development service-role SELECT privileges are present for `user_roles`, `profiles`, `enrollments`, `teacher_assignments`, `live_classroom_sessions`, `lectures`, `modules` and `subjects`.
+- Active Edge Function versions at the end of this handoff:
+  - `livekit-token`: **version 9**, `verify_jwt=false`; function itself requires a Bearer token, validates it with Supabase Auth `/auth/v1/user`, checks lecture/session scope and enrollment or assigned staff access, and issues a scoped LiveKit token.
+  - `livekit-webhook`: **version 8**, `verify_jwt=false`; function itself validates the LiveKit-signed JWT/checksum, supports the raw Authorization JWT format sent by LiveKit (and optional Bearer prefix), and persists webhook events using the service-role RPC.
+- Never disable the function's own bearer validation or weaken enrollment/teacher/admin authorization. The gateway is bypassed only because the function performs its own validation.
+- Error status history is diagnostic: if the classroom fails again, inspect current `function_edge_logs` and `function_logs` before changing code. The last resolved backend blocker was service-role SELECT on `profiles`.
+
+### LiveKit Cloud setup — completed in Development
+- LiveKit Cloud project: **Statistics Lover Development**.
+- Region selected in the LiveKit project setup: European Union (Frankfurt); Agent observability disabled.
+- Service account API key created: `Statistics Lover Development Server`; key and secret were saved securely by the owner and must never be pasted into chat or committed.
+- Supabase Development Edge Function secrets are configured:
+  - `LIVEKIT_URL`
+  - `LIVEKIT_API_KEY`
+  - `LIVEKIT_API_SECRET`
+- LiveKit webhook created:
+  - Name: `Statistics Lover Automatic Attendance`.
+  - URL: `https://wjsudutyvsssfhrdqvbr.supabase.co/functions/v1/livekit-webhook`.
+  - Signing key: `Statistics Lover Development Server`.
+- Signed test webhook previously returned HTTP 200 and persisted an event in `live_classroom_webhook_events`. The initial synthetic test had `session_id=null`, which was expected because its room did not match a real scheduled classroom.
+
+### Verified end-to-end media/webhook connection
+- The real Development test lecture is titled **Attendance test**.
+- Current test lecture ID: `58719fb3-af48-47e2-afc6-3089f7e12807`.
+- Test batch ID: `e85b1c01-db59-42d0-9c1e-aa3ed2d2f2ec`.
+- Current classroom session ID: `a4729bfc-8c3b-4bce-9430-7f7df29c11e3`.
+- LiveKit room name: `sl-58719fb3af4847e2afc63089f7e12807`.
+- Verified browser flow:
+  - Student reaches Statistics Lover's internal Live Classroom rather than Google Meet.
+  - Browser requested camera permission; owner allowed it.
+  - Classroom rendered a Live state and one participant.
+  - The local camera track was published.
+- Database/webhook evidence for the real room:
+  - `room_started`
+  - `participant_joined`
+  - `track_published` (camera/microphone publications)
+  - `track_unpublished`
+  - `participant_left`
+  - `room_finished`
+  - Participant is linked to an enrollment.
+  - A completed connection interval accumulated **87 seconds** and the participant is disconnected.
+- This proves token issuance, LiveKit connection/media publication and real room webhook persistence. It does **not** yet prove automatic attendance finalization or the Present/Late/Absent calculation.
+
+### Current attendance test state — deliberately deferred
+- Owner initially configured the test lecture as a 20-minute Live lecture. The first actual connection happened at `2026-12-30 18:55:15 UTC` and ended; recorded duration was 87 seconds.
+- To create a clean threshold test, the Development lecture was changed to a 10-minute duration and rescheduled to:
+  - Scheduled start: `2026-12-30 19:13:04.280712+00 UTC` = **2026-12-31 00:43:04.280712 Asia/Kolkata**.
+  - Join window opens: `2026-12-30 18:58:04.280712+00 UTC` = **2026-12-31 00:28:04.280712 Asia/Kolkata**.
+  - Scheduled end: `2026-12-30 19:23:04.280712+00 UTC` = **2026-12-31 00:53:04.280712 Asia/Kolkata**.
+  - Session row was synchronized to those values after updating the lecture.
+- The authenticated test account is an active student enrollment in the test batch.
+- Last database check (UTC `2026-12-30 19:08:51.52195`, Asia/Kolkata `2026-12-31 00:38:51.52195`):
+  - Session status: `open`; it had not yet reached the scheduled start.
+  - Participant total connected seconds: 87; disconnected.
+  - Enrollment link: present.
+  - `lecture_attendance` rows for the test lecture: **0**.
+  - `finalized_at`: null.
+- The owner's message “Done” after the 6-minute instruction was checked against the database. It still showed only the earlier 87-second connection, which predated the new 00:43 scheduled start; therefore do not count that interval toward the new test.
+- Owner explicitly chose to do the attendance threshold test later. **Do not keep polling or ask the owner to reconnect now.**
+- When the owner resumes:
+  1. Verify the current lecture/session timestamps and status before asking for a join.
+  2. Join as the active enrolled student after the scheduled start (not only during the early join window).
+  3. Stay connected for at least **6 minutes** of the 10-minute scheduled duration; the attendance threshold is 50% (5 minutes), so 6 minutes gives a margin.
+  4. Leave after the 6-minute connection, then allow the scheduled session to end and the cron finalizer to run. Do not manually mark attendance or force-finalize during the acceptance test.
+  5. Verify participant `total_connected_seconds`, session `finalized_at`, and the `lecture_attendance` row for the lecture/enrollment. Expected result: `present`, `attendance_source` indicates automatic live-classroom marking, and `auto_marked_at` is populated.
+  6. Separately verify reconnect intervals accumulate and manual attendance marks are not overwritten.
+- Do not claim automatic attendance is complete until this is verified. Current accepted milestone is successful real LiveKit join + media publication + webhook interval accounting only.
+
+### Teacher screen sharing + automatic class recordings — implementation added; E2E pending (2026-12-31)
+
+#### Frontend and staff workflow
+- `src/features/courses/LiveClassroomPage.tsx` adds a staff-only **Share screen / Stop sharing screen** button using LiveKit `setScreenShareEnabled`. The share track is displayed as a separate large tile; screen-share audio is attached when the browser publishes it.
+- When an assigned teacher/admin joins the room, the page schedules recording start for the lecture's scheduled start. If the teacher joins after the scheduled start, recording starts immediately.
+- At the scheduled end, the teacher's page calls the stop endpoint before disconnecting. Other participants are disconnected at the scheduled end too; LiveKit room-composite Egress is tied to room lifecycle and also ends when the room ends.
+- A recording-state notice is returned by `livekit-token` and periodically refreshed so all classroom participants can see when recording is active. The teacher/admin sees that the output is still a private draft.
+- `src/features/admin/DeliveryManagementPage.tsx` adds **Private class recordings → Review & publish** for a selected live/hybrid lecture. It lists status/duration/segment count/errors, lets assigned staff preview Ready recordings, publish them to enrolled students, or unpublish them later.
+- `src/features/courses/RecordingPlayerPage.tsx` adds authenticated HLS playback at `/recording/:recordingId`, using `hls.js` 1.7.5 where required and native HLS where supported.
+- `src/features/courses/LearningPage.tsx` shows **Watch class recording** only when the database discovery function returns the latest Ready + Published recording for that lecture.
+- All recordings begin with `visibility='draft'`. No recording is auto-published.
+
+#### Backend, private storage and finalization
+- Repository migration: `supabase/migrations/20261231200000_live_classroom_recordings.sql`.
+- Supabase Development migration was successfully applied and registered as `20261230193224 / live_classroom_recordings` (the migration tool assigned the database version timestamp).
+- Migration creates:
+  - private Storage bucket `lecture-recordings` (public=false; 45 MiB per-object limit; HLS segments are separate objects);
+  - `public.live_classroom_recordings` with egress ID, lecture/session scope, HLS paths, lifecycle status, visibility, duration/size/segment metrics and publish metadata;
+  - staff-only RLS read policy using `private.can_manage_lecture_video`;
+  - student-safe discovery RPC returning only latest ready/published recordings for active batch access and published/released live/hybrid content;
+  - service-role-only egress webhook RPC that stores events idempotently and transitions Egress completion to `processing`.
+- Recording format is room-composite HLS using LiveKit Egress `StartEgress`, default `grid` template, six-second segments and Supabase Storage S3-compatible output. The default LiveKit composite template includes camera and screen-share tracks.
+- The `livekit-recording` Edge Function authenticates the user's Supabase bearer token itself, enforces admin/owner/assigned-teacher authorization, starts/stops Egress and handles publish/unpublish. Only Ready recordings may be published.
+- The `livekit-webhook` Edge Function (participant webhook path preserved) now processes `egress_started`, `egress_updated`, `egress_ended`. On successful Egress end it downloads the HLS playlist and at least one media segment through service-role Storage; the recording becomes `ready` only if both exist. Otherwise it becomes `failed` with a recorded diagnostic. Numeric and symbolic Egress completion values are accepted.
+- The `lecture-recording-playback` Edge Function authenticates users, permits staff preview of drafts, enforces published lecture + enrollment/access window + non-archived batch for student playback, and returns an HLS playlist whose media URIs are rewritten to short-lived signed URLs. Raw object paths are never public.
+- The bucket remains private. The service-role key and S3 keys never enter browser code. Supabase Storage S3 access keys bypass Storage RLS and have broad bucket access; keep them only in server-side Edge Function Secrets.
+
+#### Development rollout status
+- New migration table/bucket/policy/RPC were verified in Supabase Development. Bucket `lecture-recordings` is confirmed private, file_size_limit 47,185,920 bytes, and the service-role webhook RPC grant is present.
+- Edge Functions deployed in Supabase Development:
+  - `livekit-token` **v9** (self-validates Supabase JWT; exposes `canManageRecording` and active recording state).
+  - `livekit-webhook` **v8** (signed participant + Egress lifecycle events).
+  - `livekit-recording` **v1** (start/stop/publish/unpublish).
+  - `lecture-recording-playback` **v1** (private staff/student HLS playback).
+  - All four use gateway `verify_jwt=false` only because they validate the bearer token themselves, or for the signed LiveKit webhook; authorization logic remains in the function.
+- **Outstanding external requirement:** Supabase Storage S3 credentials have not yet been generated/added. Add four Development Edge Function Secrets:
+  - `SUPABASE_S3_ACCESS_KEY_ID`
+  - `SUPABASE_S3_SECRET_ACCESS_KEY`
+  - `SUPABASE_S3_ENDPOINT` (copy exact endpoint from Supabase Storage → S3 Configuration)
+  - `SUPABASE_S3_REGION` (copy exact region from that same dashboard panel)
+- The current Supabase Development project region is `ap-northeast-2`, but prefer the exact S3 region shown in the dashboard. Endpoint generally follows `https://<project-ref>.storage.supabase.co/storage/v1/s3`; copy the project's exact displayed value.
+- Existing LiveKit webhook destination is `https://wjsudutyvsssfhrdqvbr.supabase.co/functions/v1/livekit-webhook`. Ensure its LiveKit event subscription includes `egress_started`, `egress_updated`, `egress_ended` as well as participant/room events.
+- Until those S3 secrets are present, `livekit-recording` deliberately returns HTTP 503 with setup guidance and does not create an Egress recording. No real Egress upload, playlist verification, staff preview, student playback or publication has yet been E2E tested.
+- Vercel Preview creation for these latest frontend changes is blocked by the team's daily Free-plan API deployment limit (`api-deployments-free-per-day`, retryAfter 86400 seconds). The last READY Preview remains deployment `dpl_DRSbeEj9AsHZioKoCxio9oXvUuEm` at https://statistics-lover-ljnn36cek-statistics-lover.vercel.app, source commit `c550adcad40675bbb9f3c4424e0532e86c8d9e76`; it does **not** contain the new recording UI. Do not claim the latest recording UI is deployed.
+- GitHub Quality run `52823437183` for the early recording implementation failed only at lint due synchronous setState in `RecordingPlayerPage`. That issue was fixed. Quality run `52824264872` for the later code/migration change was in progress at the time of the last check; verify its final result and run again if needed.
+- PR #99 remains open/draft/unmerged. Its original PR body has stale setup text; update it with the recording feature and S3 credential prerequisite before review. Do not mark ready or merge without explicit user approval.
+
+### Current next actions
+1. Ask the owner to generate Supabase Storage S3 keys in **Development** and add the four `SUPABASE_S3_*` Edge Function Secrets. Never ask them to paste the raw values into chat.
+2. Verify LiveKit webhook subscription includes all three Egress event types.
+3. Wait for/check GitHub Quality on latest branch head; fix any remaining failure. Vercel Preview build cannot currently be created due the free daily deployment quota.
+4. Once S3 secrets and a Preview are available, test a scheduled live lecture: assigned teacher joins, screen share, automatic Egress start, private HLS upload, Egress stop/end webhook, playlist+segment verification, Ready draft, staff preview, manual publish, enrolled-student playback, and unpublish denial.
+5. Resume the separately deferred automatic attendance threshold/reconnect/manual-override acceptance only when owner returns to it; do not conflate successful Egress with attendance verification.
+6. Keep PR #99 draft/open and Production untouched until the owner explicitly approves release.
+
+---
+
+## LATEST HANDOFF — RECORDING START RETRY FIX; END-TO-END TEST DEFERRED (2026-12-31 02:44 IST)
+
+This is the newest status and supersedes earlier recording notes above wherever they conflict.
+
+### Branch, PR and safety boundary
+- Repository: `ashukla1707-beep/statistics-lover`.
+- Active branch: `feature/integrated-live-classroom-attendance`.
+- PR #99 remains **open, draft and unmerged**: https://github.com/ashukla1707-beep/statistics-lover/pull/99
+- Production Vercel, Production Supabase and `main` have not been changed. Do not merge, mark ready or deploy Production without explicit owner approval.
+- Latest code/documentation commits:
+  - `6b2cb60bdaa4263fd829f5b3f95519128de260d8` — first recording-start retry implementation.
+  - `70a7d6b7e9e31faa38066c8ccf3747bb5306237c` — removes unused retry variable that failed lint.
+  - `3fa314c838c696a1d92182e329ebb62ef8d4313e` — documents retry behavior and test procedure.
+- `PROJECT_CONTEXT.md` is being updated in this handoff. Verify branch head before any future edits.
+
+### Root-cause finding and fix
+- The recording start path in `src/features/courses/LiveClassroomPage.tsx` originally scheduled one browser timer and made one call to `startLiveClassroomRecording(lectureId)` at the scheduled lecture time.
+- The backend intentionally responds with state `waiting` if the start request reaches it before the scheduled timestamp. The frontend previously treated that response as a terminal state and did not retry. This can leave a live lecture unrecorded when browser timer precision, tab scheduling or clock differences cause the request to arrive a little early.
+- The frontend now:
+  - schedules the first request slightly after the scheduled start;
+  - rechecks the scheduled timestamp before invoking the backend;
+  - retries when the backend returns `waiting`;
+  - retries while the authorized staff member remains connected and before the scheduled end;
+  - stops scheduling retries after room disconnect or lecture end;
+  - displays waiting/starting/recording/failed state and an explanatory message.
+- The unused variable introduced in the first patch was removed in commit `70a7d6b` after CI lint identified it.
+- Documentation in `docs/INTEGRATED_LIVE_CLASSROOM.md` was updated to describe the retry behavior and the expected test.
+- This is a client-side resilience fix. It does **not** prove automatic recording end-to-end, and it does not make recording start server-side if no authorized staff member remains connected. Do not describe the recording feature as fully fixed/verified until a new scheduled meeting confirms all backend and storage events.
+
+### Quality verification
+- GitHub Quality run **1055** (run ID `52840696937`) was for commit `6b2cb60`; it failed at lint because `attemptCount` was assigned but unused. Migration check, TypeScript and all 33 unit tests passed in that run; build was skipped after lint failure.
+- GitHub Quality run **1057** (run ID `52840733988`) is for corrected commit `70a7d6b`. At last check:
+  - migration check: passed;
+  - TypeScript: passed;
+  - SVG unit tests: passed (33 tests);
+  - lint: passed;
+  - build: in progress.
+- GitHub Quality run **1059** (run ID `52840751001`) is for documentation commit `3fa314c`; it was in progress at last check.
+- On resumption, check the final conclusions for runs 1057 and 1059. Do not infer a successful CI run while the build is pending.
+
+### Vercel Preview quota
+- Preview deployment for commit `6b2cb60` completed successfully:
+  - Deployment ID: `dpl_CbVvGjC1rHzo6gj3ay5ZJwTRizt5`
+  - State: **READY**
+  - URL: https://statistics-lover-9hcrsnjcy-statistics-lover.vercel.app
+  - Branch alias: https://statistics-lover-git-feature-integrated-4c4e1c-statistics-lover.vercel.app
+  - Source commit: `6b2cb60bdaa4263fd829f5b3f95519128de260d8`.
+- This deployment includes the initial retry implementation but **not** the follow-up unused-variable cleanup in `70a7d6b` or the documentation-only commit `3fa314c`.
+- A manual deployment request for the corrected commit was rejected by Vercel with HTTP 402: `api-deployments-free-per-day`; Vercel reported the team's daily API deployment quota had been exceeded and a 24-hour retry period. No Vercel setting or billing plan was changed.
+- Do not claim the final corrected code is deployed. When resuming, check whether Git integration has created a deployment for the later commit; otherwise wait until quota resets or ask the owner to resolve the Vercel quota requirement. Production remains untouched.
+
+### Recording workflow — accepted design and prerequisites
+- The current approved target is **one MP4 per live class**, created by LiveKit Egress and stored temporarily in private Cloudflare R2.
+- Staff download the MP4, upload it manually to Google Drive, paste the Drive file URL into the existing lecture Watch recording field, and only then may staff delete the temporary R2 copy.
+- No Google OAuth, Gmail integration or automatic Google Drive upload is wanted.
+- Supabase Development R2 secrets were previously confirmed by the owner as configured: `R2_ENDPOINT`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. Never request or expose secret values. Verify their presence indirectly through a controlled function invocation/logs if necessary.
+- The private R2 bucket is `statistics-lover-recordings-temp`; public access is disabled. S3 region is `auto`.
+- The current implementation described in the latest branch includes:
+  - `livekit-recording`: authorized start/stop, signed staff download and guarded temporary deletion after a matching saved Google Drive Watch link;
+  - `livekit-webhook`: signed webhook validation and Egress lifecycle handling; successful completion checks that the MP4 object exists and is non-empty before marking Ready;
+  - staff MP4 download/delete controls in `DeliveryManagementPage.tsx`;
+  - existing protected student Drive-link delivery path.
+- The repository migrations for this design are:
+  - `20261231200000_live_classroom_recordings.sql`
+  - `20261231213000_live_classroom_recordings_r2_mp4.sql`
+  - `20261231220000_allow_live_lecture_recording_links.sql`
+- Previous legacy HLS implementation notes elsewhere in this file are historical and are not the target format for the current R2 MP4 workflow.
+- Do not reapply migrations blindly. Inspect Development migration history and current schema before any database changes.
+
+### Previous recording test — negative result
+- Previous test lecture: `R2 MP4 Recording E2E Test`.
+- Lecture ID: `3a49ef55-b3df-48ee-89ca-e4269254be4c`.
+- Batch ID: `e85b1c01-db59-42d0-9c1e-aa3ed2d2f2ec`.
+- Session ID: `185b7886-3eb1-4848-bf3c-b5274bdcf6e2`.
+- Scheduled at `2026-12-30 20:55:00 UTC`; ended/finalized at `2026-12-30 21:05:00.209035 UTC`.
+- Database check found no `live_classroom_recordings` row for the lecture and no matching `live_classroom_webhook_events` Egress events for the session.
+- Therefore automatic recording was **not** evidenced in that test. Do not claim an MP4 was created or stored.
+- Important diagnostic nuance: the frontend recording timer is initiated only after an authorized staff member joins. If the staff member leaves before scheduled start, cleanup cancels the timer. If staff joined early and stayed, the original single request could also have been answered `waiting` and then not retried; the latest code addresses the latter case.
+- Earlier LiveKit media and participant webhook verification for the separate `Attendance test` remains valid but does not prove recording Egress.
+
+### Second test lecture — created, now expired
+- Title: `Live Classroom UI Test 2`.
+- Lecture ID: `be4a92d2-f219-497c-bb26-d244ab8f12a9`.
+- Batch ID: `e85b1c01-db59-42d0-9c1e-aa3ed2d2f2ec`.
+- Session ID: `100a9e91-b857-42ab-9117-22667c12610b`.
+- Room: `sl-be4a92d2f219497cbb26d244ab8f12a9`.
+- Scheduled time was `2026-12-30 21:04:05.187654 UTC` (2026-12-31 02:34:05.187654 IST); the 10-minute lecture/session has since passed. Do not reuse this meeting for a new live test. Check current DB status before creating another test lecture.
+- The earlier direct test URL was:
+  `https://statistics-lover-git-feature-integrated-4c4e1c-statistics-lover.vercel.app/learn/e85b1c01-db59-42d0-9c1e-aa3ed2d2f2ec/live/be4a92d2-f219-497c-bb26-d244ab8f12a9`
+  It points to a now-expired schedule and may also serve an older Preview commit.
+
+### Screen sharing implementation
+- Owner/Admin and assigned teacher screen-sharing controls and selectable/featured shared-screen presentation were added to `LiveClassroomPage.tsx` and its CSS in commits:
+  - `771af186beedc08d3d0890a2d9c70c429e7d2de1`
+  - `966073558a393f655dc2cb540879f0351ba26dc5`.
+- Vercel deployment `dpl_FHtY3oGAp2teE7Dqs9hvR6rpLtyS` for `9660735` is READY. It includes the screen-share layout changes but not later recording retry changes.
+- User previously confirmed Vercel media connectivity worked after the CSP/Permissions-Policy fix in commit `a5373223d9db4052a4a7a56f3605994ad0811e7d`. Keep that fix.
+- Owner/Admin authorization path was inspected: `livekit-token` checks `admin`/ `owner` roles for staffAllowed and returns `canManageRecording`. The Owner role exists in Development. The Owner's actual visible share/record controls still require an authenticated UI test.
+
+### Deferred work — resume later only when owner asks
+1. Check Quality runs 1057 and 1059 to completion.
+2. Check latest Preview deployment for commit `70a7d6b` or later. If missing, respect the Vercel daily deployment API quota; no Production deploy.
+3. Inspect Supabase Development Edge Function logs for `livekit-recording` and `livekit-webhook` around the previous failed test to establish whether the start request was absent, rejected, or failed before Egress.
+4. Confirm the current Development Edge Function versions and current source for `livekit-recording`, `livekit-webhook` and `livekit-token`; earlier handoff sections contain older version numbers and should not be treated as current without checking.
+5. Create a fresh 10-minute Development test lecture only when ready to run a real test. Join as Owner/Admin and remain connected through scheduled start; keep an enrolled Student in the room to verify screen-share viewing. Confirm:
+   - staff sees screen-share controls and can start/stop sharing;
+   - student sees the share and can feature it alongside teacher video;
+   - recording start request is accepted after scheduled start;
+   - recording row and Egress ID exist;
+   - `egress_started`, `egress_ended` (and any update) webhooks are persisted;
+   - MP4 exists and is non-empty in private R2;
+   - recording transitions to Ready and staff can obtain a signed download;
+   - Drive link save is protected and R2 deletion remains blocked until the Drive link is saved.
+6. Keep attendance acceptance separate. Owner explicitly deferred the 6-minute student threshold test; do not poll or ask them to reconnect until they resume it.
+7. Update this file after verified outcomes, not assumptions.
+
+## 2026-12-31 — premium classroom UI and playback controls
+
+User requested a premium meeting-style UI before resuming Live Classroom acceptance testing. The user then asked for video quality, forward/backward controls and a playback timeline. Changes below are on the feature branch only; PR #99 remains draft/unmerged and Production must remain untouched.
+
+### Live Classroom UI
+- src/features/courses/LiveClassroomPage.tsx and src/styles/live-classroom.css were redesigned with a premium dark meeting stage, refined schedule card, responsive control dock and improved shared-screen selection.
+- Existing working controls retained: microphone, camera, staff screen share start/stop, feature shared screen/show everyone, leave classroom.
+- Added a local connection-quality indicator based on LiveKit participant connection quality and RoomEvent.ConnectionQualityChanged. This is a status indicator, not a manual live camera bitrate selector.
+- Screen sharing remains staff-only under the existing canManageRecording permission gate.
+- UI commits:
+  - 8249c1d06d187bd00c633a596d27cdd98bc3adad — Live Classroom structure/control polish.
+  - b84c8e7ca22b16d34aae6419611244d5e4c0d8f8 — premium Live Classroom CSS redesign.
+  - 6b2f4a52d6fcafc6040702e6dfaf009b486bc25c — live connection-quality indicator.
+  - b6b36dd1ae9b304001117ea9b341b7989487aedb — connection-quality styling.
+
+### Private recording playback UI
+- src/features/courses/RecordingPlayerPage.tsx now uses a custom player control surface while retaining the existing authenticated lecture-recording-playback HLS manifest request and private signed segment delivery.
+- Implemented:
+  - timeline seek/scrub with elapsed and total time;
+  - 10-second backward and forward actions;
+  - play/pause;
+  - playback speed choices from 0.5× to 2×;
+  - HLS quality selector with Auto and available manifest levels (for browsers using hls.js; native HLS browsers may expose Auto only);
+  - local resume position saved per recording on the current device, with Resume or Start over choice;
+  - fullscreen and Picture-in-Picture where browser APIs support them.
+- No public playback URL or access policy was changed. Native video download controls are suppressed with controlsList="nodownload" as before.
+- The saved recording schema/service currently does not supply chapter/bookmark metadata. Chapter markers and teacher-created bookmarks are NOT implemented; do not render fake chapters or claim they work.
+- The playback quality selector controls HLS playback rendition only. The live classroom currently shows connection quality but does not expose a manual live camera resolution selector.
+- Playback UI commits:
+  - ed69d95184e424bd8e49948ddc1ac0c6bfa90bcb — advanced recording player controls.
+  - c7d6b3de7dcbe21f1a577be05e94dff03ffe99df — playback control styling.
+  - 82b809b9140c97745f8f60d8c5965f69598bbc82 — keep Auto quality selection state stable.
+
+### Validation still required
+- GitHub Quality workflow must complete on the latest branch head. Do not call this code tested until migration check, TypeScript, tests, lint and build pass.
+- Verify the new Preview deployment corresponds to the latest commit before asking the user to review it.
+- Browser test on HLS.js and native HLS paths: quality selector, seeking, ±10s, speed, resume, fullscreen and PiP.
+- Test responsive control layout on desktop/mobile.
+- Existing live screen share, MP4/R2 recording, Drive handoff and attendance acceptance tests remain pending. User has not yet resumed the real classroom tests.
+
+
+### Follow-up validation note — 2026-12-31
+- Vercel build for 6b2f4a5 initially failed because RecordingPlayerPage stage ref was typed as HTMLElement while the rendered element was a div. Fixed in a3df86919b010dcc9dd50c943ae7e709b0dcfae1; Vercel Preview deployment dpl_D2h9XEqLmJ7eaG5i4zTAQfoQTZxE is READY for that code.
+- GitHub Quality run 1079 typecheck and 33 tests passed, but ESLint flagged synchronous resume-state initialization inside an effect. Fixed by reading the saved position in lazy useState initializers in 2a4135b795ec4736d2ccf2096aad9b4cc3c2aa5c.
+- Quality run 1082 is pending/running for 2a4135b. The latest Preview deployment dpl_B2XZBAz6rgUxwpK3AVvhfofbKQRw is BUILDING for the same commit. Do not treat it as passed until complete.
+- The READY preview at a3df869 includes the main playback features but predates the small lint cleanup commit 2a4135b. The next deployment should supersede it.
+
+
+## LATEST HANDOFF — TEACHER-ONLY HIGH-QUALITY CLASS RECORDING (2026-12-31)
+
+### Owner requirement
+- The owner does not want a meeting-grid recording containing student tiles. The recording should show only the teacher teaching and the screen the teacher shares.
+- The recording layout should use the shared screen as the dominant full-canvas content and the teacher camera as a small inset. When no screen is shared, the teacher camera fills the video.
+- Capture the selected teacher's microphone and, only when the teacher explicitly approves it, the microphone of the student asking a question. Student cameras and all other student tracks must remain excluded from the recording.
+- Screen text, formulae and diagrams must remain readable; do not stretch or upscale a low-resolution source.
+
+### Implemented on PR #99 feature branch (not yet end-to-end retested)
+- Added `src/features/courses/RecordingTemplatePage.tsx` and `src/styles/recording-template.css`, exposed at the public `/recording-template` route for LiveKit Egress custom RoomComposite rendering.
+- The token endpoint now signs trusted participant metadata: `recordingRole=teacher` for authorized staff (assigned teachers/admin/owner/content manager) and `recordingRole=student` for enrolled students. This role is server-derived, not user-editable metadata.
+- The template connects with `autoSubscribe: false`; it subscribes only to camera, microphone and screen-share tracks from the selected teacher/presenter, plus microphone tracks for students whose trusted `microphoneAllowed` metadata is true. It never subscribes to student cameras or screen-share tracks. Its audio output attaches the selected teacher's microphone and each explicitly approved student microphone.
+- The template composes teacher screen share as the main image (contain/no crop) and teacher camera as a small lower-right inset. If the teacher is not sharing, the camera fills the recording stage.
+- The classroom publisher requests 1920×1080/30fps screen capture, `contentHint: detail`, no screen-share audio and 8 Mbps screen-share encoding.
+- Egress now uses custom template URL from the current trusted Statistics Lover Vercel origin, `teacher-lecture` layout, 1920×1080/30fps output, 8 Mbps video and 192 kbps audio. Only the known Statistics Lover Vercel app/deployment hosts are accepted for the template URL.
+- The older two successful MP4s in Development predate this template and were created using the old grid layout. Do not imply those files were retroactively changed.
+
+### Required acceptance test in a fresh Development class
+1. Start a fresh Development live lecture with one assigned teacher and at least two students.
+2. Join all participants, verify the classroom still shows normal student tiles during the live meeting, and start teacher screen sharing.
+3. Confirm the resulting MP4 includes the teacher's shared screen as the main canvas, teacher camera as inset, and teacher microphone audio only. Confirm no student video or student audio is present.
+4. Inspect actual MP4 metadata/dimensions and visually check readable text, formulas and diagrams at 1080p. Compare source screen quality with the resulting MP4; do not claim 4K or source-quality passthrough because this is a composed 1080p output.
+5. Re-test a lecture with no screen sharing to confirm the teacher camera fills the recording.
+6. Verify R2 ready/download, manual Drive upload/link save and guarded temporary deletion as before.
+
+### Safety and rollout boundary
+- PR #99 stays open, draft and unmerged. Do not change Production or merge without explicit owner approval.
+- The branch changes have not yet completed GitHub Quality or a fresh custom-template Egress acceptance test. Existing old-layout MP4 rows only prove the previous MP4/R2 flow.
+- LiveKit documents custom RoomComposite templates as the supported way to filter tracks/participants and gives a 1080p/30, 4500 kbps preset as standard. Our current branch uses custom 8 Mbps/30 encoding with 1080p output; actual perceived quality still depends on source capture and network. See LiveKit custom-template and Egress encoding docs.
+
+
+## 2026-12-31 — focused student classroom view and teacher media controls
+
+Owner requested these UI changes before the next real classroom test. They are implemented on PR #99 feature branch only:
+
+- Student view renders the student's own camera tile plus teacher camera and teacher shared screen; other students' camera tiles are hidden from the student layout. Teacher view continues to show room participants.
+- Student camera and microphone publishing are denied by default in the signed LiveKit token. Teacher/admin can grant or revoke camera and microphone independently for each connected, enrolled student. Student-side request controls send camera/microphone requests to the teacher. Approved student microphone audio remains eligible for the teacher-focused recording; student cameras remain excluded from recording.
+- Revoke action mutes an already-published camera or microphone track and removes that source from the student's server-side LiveKit permission.
+- Full-screen action is available in the meeting controls to students and staff.
+- Teacher/admin gets a separate confirmed End class action. The server authorizes the assigned teacher/admin, stops active Egress, ends or cancels the session, deletes the LiveKit room to disconnect participants and prevent further joins. The existing scheduled finalizer completes attendance using the actual end time; attendance is not calculated client-side.
+- New actions on the existing livekit-recording Edge Function: setStudentMedia and endSession. The former setStudentMicrophone action remains backward compatible.
+- UI, server functions and docs are committed to feature/integrated-live-classroom-attendance. Head at the time of the first completed quality run: 53e27f4a67252a3335841a6a241eb79144fb0fb3; additional documentation commits followed.
+- GitHub Quality run #1128 for that implementation head completed successfully: migration version check, TypeScript, unit tests, ESLint and build all passed.
+- Matching Vercel Preview is READY for current PR head `5dcecdf24c37ef52a0e86f05099b9525bda5b5cc`: `https://statistics-lover-j8bsvzehh-statistics-lover.vercel.app` (deployment `dpl_AxzmbKWKHPbAsD4FJCfoLXPd4yid`).
+- Supabase Development project `wjsudutyvsssfhrdqvbr` now has `livekit-recording` v6, `livekit-token` v12 and unchanged `livekit-webhook` v10. Both updated functions are ACTIVE and were read back to confirm `endSession`, `setStudentMedia`, and the default student camera/microphone publishing lock are in the deployed code.
+- GitHub Quality #1140 passed for current branch head `5dcecdf24c37ef52a0e86f05099b9525bda5b5cc`: migration version check, TypeScript, SVG unit tests, ESLint and build all succeeded. The matching Vercel Preview is READY.
+- No fresh live-class end-to-end test has been run with this deployment. Create a new Development test lecture when the owner is ready; the earlier 10-minute test lecture is expired. Because the existing test batch has other enrolled students, avoid finalizing a test session with non-participating students unless the owner accepts the resulting absent records.
+- PR #99 remains draft and unmerged. Production is untouched.
+- Follow-up hardening: student clients explicitly unsubscribe from other students' camera and screen-share publications while retaining approved student microphone subscriptions. An audio-only element plays approved student microphone audio without adding peer video tiles.
+- The documented multi-participant acceptance checklist includes checking no peer camera/screen-share subscriptions, approved audio playback, full screen on mobile/desktop and teacher class termination.
+- Quality #1128 completed successfully on the implementation before the final subscription optimization. A new quality run for the last subscription/CSS/documentation commits has not yet appeared in the Actions lookup; do not claim those final commits are already covered by #1128.
+
+## 2026-12-31 — follow-up Live Classroom playback and mobile controls
+
+- Owner supplied a 22.7-second Android portrait screen recording. It shows the teacher camera tile and teacher screen-share tile present in the layout but rendering initials/placeholders instead of media frames. The mobile control dock is visually oversized relative to the available viewport. This recording is diagnostic evidence of the symptoms; it does not prove which client/browser condition caused the media tracks not to render.
+- Updated `src/features/courses/LiveClassroomPage.tsx` on `feature/integrated-live-classroom-attendance`:
+  - Remote audio elements are explicitly unmuted, attached, and asked to play; a rejected play attempt sets the audio-recovery state.
+  - Added an explicit, user-gesture-triggered **Enable audio & video** action that calls LiveKit `room.startAudio()` and `room.startVideo()`, and tracks audio/video playback-blocked events. This supplies a mobile browser recovery path for autoplay restrictions.
+  - Room microphone capture defaults explicitly request WebRTC echo cancellation, noise suppression and automatic gain control. These are best-effort browser constraints; actual echo suppression remains device/browser dependent, and speaker-to-microphone feedback may still require headphones.
+- Updated `src/styles/live-classroom.css`:
+  - Removed `display:none` from the remote-audio element rule so attached audio remains in the media tree.
+  - Reduced mobile control buttons from 42px minimum height / 0.73rem text to 35px / 0.67rem, with tighter padding and gaps.
+- Implementation commits: `d52328b22797adf3be440e1c7b9b650147d033e5` (media playback/audio capture) and `d8898f0a3c7869f90f51661839aae7813923cd94` (mobile styling).
+- GitHub Quality run #1172 (run ID `53009417953`) completed successfully: migration-version check, TypeScript, SVG unit tests, ESLint and production build all passed.
+- Vercel has not produced a Preview for commit `d8898f0a3c7869f90f51661839aae7813923cd94`; the status check reports the deployment-rate-limit/upgrade gate. Do not reuse an older Preview URL to test these commits. No fresh end-to-end mobile classroom test has been performed with this code yet.
+- These changes remain in PR #99, which is still draft and unmerged. Development backend functions remain as previously deployed; no Production code, configuration, database or deployment was changed.
+## 2027-01-01 — Recording reliability investigation and follow-up (handoff-critical)
+
+This is the latest active task. A new chat should read this section before making changes and continue from the exact branch/commit below.
+
+### Scope and diagnosis
+- Owner asked to fix recording. Investigated the Development recording lifecycle across src/features/courses/RecordingTemplatePage.tsx, supabase/functions/livekit-token/index.ts, supabase/functions/livekit-recording/index.ts, and livekit-webhook.
+- The failed Development test session was observed ending in LiveKit Egress status EGRESS_ABORTED. Its scheduled lecture had two room-start/finish cycles, and LiveKit room lifecycle was a credible failure contributor.
+- The token function did not explicitly create/configure the LiveKit room. LiveKit's default empty-room/departure timeout is 20 seconds; Egress does not itself keep an otherwise-empty room alive. The room could therefore close between participants or during recording/template lifecycle.
+- The custom recording page previously waited for a teacher track subscription or delayed fallback before logging START_RECORDING. This could delay Egress readiness if no eligible teacher track was subscribed promptly. A custom LiveKit template must signal readiness/start using the expected START_RECORDING log marker.
+- These are code-level mitigations based on the observed aborted Egress and lifecycle behaviour. A successful end-to-end MP4 has NOT yet been demonstrated after these changes. Do not describe recording as fully resolved until a new live test verifies it.
+
+### Changes committed
+Branch: feature/integrated-live-classroom-attendance
+PR: #99, target develop, remains OPEN, DRAFT, UNMERGED.
+Latest branch head at handoff: cc9536f8a6a25b856e7571c057b766c21d2acc9e.
+
+1. supabase/functions/livekit-token/index.ts
+   - Added ensureClassroomRoom(...), using the existing LiveKit API key/secret to call LiveKit RoomService CreateRoom.
+   - Explicitly sets empty_timeout and departure_timeout to the remaining scheduled lecture duration plus 300 seconds, with a 300-second minimum.
+   - Handles an already-existing room (HTTP 409 / already-exists) as non-fatal; other failures abort token issuance with a clear error.
+   - Invoked before generating/returning the participant token.
+   - Intended to keep the room available across short participant disconnect/reconnect gaps and the recording window.
+
+2. src/features/courses/RecordingTemplatePage.tsx
+   - Sends START_RECORDING immediately after the recording template successfully connects and reconciles subscriptions; the waiting-for-teacher layout is itself recordable.
+   - Adds an 8-second readiness fallback for a slow room connection.
+   - Cancels the fallback if the connection fails, and surfaces the connection error rather than falsely signalling readiness.
+   - Keeps track subscription handling so eligible teacher tracks and approved student microphone tracks can be added when available.
+   - Watchdog declaration order and lint were corrected in follow-up commits; latest file at branch head is authoritative.
+
+### Commits and CI
+- 526343d6ec14ef9a4f520f3b41f96735825f8f2e — fix: keep live classrooms alive through recording sessions (room retention + first template readiness change).
+- d870d228366b333571da03962016b12fe622c014 — initial recording-template watchdog lint correction; Quality run #1185 failed.
+- 4e3e4e486c7160598c79fb1c2e2796430919916c — follow-up lint correction; Quality run #1186 failed (the next declaration-order correction superseded it).
+- ded9f931076042fedc09fd13aac1e2fbcda13393 — initialize watchdog after readiness callback; Quality run #1187 was still running when superseded.
+- cc9536f8a6a25b856e7571c057b766c21d2acc9e — cancel watchdog on connection failure; latest branch head.
+- GitHub Quality run #1188 (run ID 53024675648) for latest head cc9536f... completed SUCCESS. Confirmed steps: migration-version check, TypeScript, SVG unit tests (33 tests), ESLint, production build.
+
+### Supabase Development state
+Project ID: wjsudutyvsssfhrdqvbr.
+- livekit-token v14 — ACTIVE; deployed after adding room retention.
+- livekit-recording v10 — ACTIVE.
+- livekit-webhook v10 — ACTIVE.
+- Only Development was changed. Do not deploy to Production without explicit owner approval.
+- Existing R2 private bucket/secrets and MP4 storage configuration are described earlier in this file and in docs/INTEGRATED_LIVE_CLASSROOM.md; do not expose secrets or change bucket policy casually.
+
+### Vercel Preview blocker — important
+- Existing available Preview https://statistics-lover-hvpgse0gt-statistics-lover.vercel.app is READY for commit 526343d6ec14ef9a4f520f3b41f96735825f8f2e. It contains the room-retention change but DOES NOT include the latest RecordingTemplatePage.tsx changes from cc9536f.... Do not use it as a complete test of the latest recording fix.
+- Attempt to create a fresh Preview for cc9536f... was rejected by Vercel with HTTP 402 api-deployments-free-per-day: more than 100 deployments in 24 hours; retry after 86400 seconds / capacity reset. Do not repeatedly retry or alter billing/team settings. Owner may need to wait for quota reset or resolve Vercel plan/quota. No Production deployment was attempted.
+- Once Vercel quota allows, create a Preview for exact commit cc9536f8a6a25b856e7571c057b766c21d2acc9e (or later latest branch head), verify READY and exact SHA before sharing URL.
+
+### Exact next actions
+1. Re-read latest branch files and PR #99 before editing; current head may have advanced.
+2. When Vercel Preview capacity is restored, deploy/verify the latest branch head (at handoff cc9536f...) and share only the exact READY Preview URL with matching SHA.
+3. Run a fresh Development test lecture/session with teacher and student on separate devices/browser contexts. Avoid reusing the old aborted session.
+4. Verify:
+   - Recording Egress starts once (not duplicate start attempts) and webhook receives egress_started.
+   - Teacher camera + teacher screen-share are captured as intended; student camera remains excluded.
+   - Student microphone is absent until teacher approval and student explicitly unmutes; approved audio is captured; revoke stops it.
+   - Short participant disconnect/rejoin does not abort or prematurely end the room/recording.
+   - At scheduled end or teacher End class, Egress stops cleanly and webhook receives egress_ended.
+   - R2 HeadObject confirms a non-empty MP4; recording row transitions to ready; download/playback succeeds.
+   - No duplicate Egress jobs, stale recording rows, or EGRESS_ABORTED status.
+5. If it still fails, inspect Supabase Development Edge Function logs and LiveKit Egress events for the exact new session and correlate egress_started, egress_updated, egress_ended, room events, and R2 upload result. Do not guess from the previous session.
+6. Update both PROJECT_CONTEXT.md and docs/INTEGRATED_LIVE_CLASSROOM.md after acceptance. Keep PR #99 draft/unmerged and Production untouched unless owner explicitly says otherwise.
+
+### Handoff boundary
+- Recording code changes are committed; CI passed; Development token function v14 is active.
+- Fresh Preview for latest code is blocked by Vercel API deployment quota.
+- Fresh end-to-end recording acceptance is pending. This is the next task, not a completed feature.
+- Separate Live Classroom audio permission/playback acceptance described above also remains pending where noted in earlier sections.
+
+
+## 2027-01-01 — Live classroom join button duration mismatch
+
+- User reported that the student learning page showed **Join live classroom** for lecture `ad test 1`, but the classroom page returned `This lecture has no scheduled live classroom.`
+- Development root cause was confirmed in the database: lecture `ac6daaf2-c537-427e-82e8-af3e67fc6048` was `live`/ `published`, scheduled for 2027-01-01 01:10 Asia/Kolkata, but had duration 5 minutes. The live-classroom migration intentionally allows session durations only from 10 to 360 minutes; the lecture-level constraint allows 1 to 1440 minutes. The `lectures_sync_live_classroom_session` trigger correctly skipped creating a session because 5 minutes is below its minimum. Meanwhile `LearningPage.tsx` displayed the built-in Join action for any positive duration, unlike `DeliveryManagementPage.tsx`, which already required at least 10 minutes.
+- Immediate Development-only repair: updated this test lecture duration from 5 to 10 minutes, preserving its 01:10 start. Verified a `live_classroom_sessions` row was created with room `sl-ac6daaf2c537427e82e8af3e67fc6048`, join window already open, end time 01:20 Asia/Kolkata, status `open`. No Production data changed.
+- Application fix: `src/features/courses/LearningPage.tsx` now shows its internal LiveKit Join action only when the lecture has a schedule and duration >= 10 minutes, matching the DB/session and Delivery Management rules. This commit is intended to prevent false built-in Join buttons for invalid short sessions. Keep PR #99 draft/unmerged; do not deploy Production.
+- User should refresh the Development Preview and try **Join live classroom** for the repaired test lecture. Existing Vercel daily deployment quota blocker may still prevent a new Preview from latest branch head; do not share a Preview unless its READY deployment matches the latest commit.
+- Further check: inspect the lecture editor's duration input/validation so administrators are warned before saving a live/hybrid lecture shorter than 10 minutes. Keep the minimum aligned with the DB rule unless product requirements explicitly change it.
+
+
 ---
 
 ## LATEST HANDOFF — BATCH LIFECYCLE IMPLEMENTED IN DEVELOPMENT; PR #97 DRAFT (2026-12-30)
@@ -2974,6 +4529,27 @@ The owner-approved next task from the earlier release milestone remains the high
 1. Correct the separate AdminDialog.tsx ref-during-render lint error in a focused change; rerun Quality and confirm typecheck, tests, lint and build all pass.
 2. After Vercel's daily deployment quota permits a new Preview, verify page scrolling with pointer/wheel and touchpad gestures over both ordinary page areas and nested lists, including reaching each list's top and bottom edges.
 3. Keep Production/main untouched unless the owner separately approves a release.
+
+
+---
+
+## PR #99 conflict resolution and merge — January 1, 2027
+
+- Owner asked to resolve the divergence/conflicts preventing PR #99 from merging into `develop`.
+- PR #99's feature branch was `feature/integrated-live-classroom-attendance`; before synchronization its head was `7d4ff7cc49e0a9a6cd4e099272ef261e45844869`.
+- The common ancestor was `6eed36b2f4f7be96adb94fc4c716a78a74fd72ff`; `develop` had advanced to `0bb4d856e52ccd539138c86ff530069dfcae5989`.
+- Only four paths had changed on both sides: `PROJECT_CONTEXT.md`, `src/App.tsx`, `src/features/admin/ContentManagementPage.tsx`, and `src/features/admin/ResourceManagementPage.tsx`.
+- Resolved the source-file changes using a three-way comparison against the common ancestor:
+  - `App.tsx` preserves the newer develop route/application changes and the integrated classroom + protected resource viewer routes.
+  - `ContentManagementPage.tsx` preserves the develop AdminDialog/editor changes and the feature's new-lecture Hybrid / 60-minute defaults.
+  - `ResourceManagementPage.tsx` preserves the develop AdminDialog/editor changes and the feature's opt-in Google Drive download checkbox.
+  - `PROJECT_CONTEXT.md` preserves feature handoff notes and develop-side scroll/admin handoff updates.
+- Synchronized feature branch commit: `ceaede0b55852976937b40ba4eda52e807fda434`. GitHub recalculated PR #99 as mergeable.
+- Pre-merge Quality #1456 (run ID `53181842886`) PASSED migration-version validation, TypeScript, 33 tests, ESLint and production build.
+- PR #99 was merged to `develop` on January 1, 2027. PR URL: https://github.com/ashukla1707-beep/statistics-lover/pull/99
+- Verified merge commit and `develop` HEAD: `6da416eaacc5c88b8a7121e5f442f04db50d8c53`.
+- Post-merge Quality #1458 (run ID `53182149825`) PASSED migration-version validation, TypeScript, 33 tests, ESLint and production build.
+- Production branch, Production Supabase, and Production hosting were not changed by this merge. Development Edge Functions/migration deployments already recorded above remain Development-only.
 
 ### Announcement & Notifications — in-app only (2027-01-01)
 

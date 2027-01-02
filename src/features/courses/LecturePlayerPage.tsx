@@ -1,19 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { useAuth } from '../auth'
-import { loadStudentCourseEnrollments, type StudentCourseEnrollment } from './courseService'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
-  loadBatchDeliveryActions,
-  loadBatchLearningContent,
+  loadStudentLecturePlayerContext,
   loadStudentLectureVideoPlayback,
+  loadStudentDriveRecordingPlayback,
   type LectureDeliveryAction,
-  type StudentLecture,
-  type StudentSubject,
 } from './learningService'
 
 type PlayerContext = {
-  enrollment: StudentCourseEnrollment | null
-  lecture: StudentLecture | null
+  courseTitle: string
+  batchTitle: string
+  lecture: { id: string; title: string; durationMinutes: number | null } | null
   subjectTitle: string
   moduleTitle: string
   action: LectureDeliveryAction | null
@@ -21,108 +18,11 @@ type PlayerContext = {
   loaded: boolean
 }
 
-type FullscreenDocument = Document & {
-  webkitFullscreenElement?: Element | null
-  webkitExitFullscreen?: () => Promise<void> | void
-}
-
-type FullscreenStage = HTMLDivElement & {
-  webkitRequestFullscreen?: () => Promise<void> | void
-}
-
-function getFullscreenElement() {
-  const fullscreenDocument = document as FullscreenDocument
-  return document.fullscreenElement ?? fullscreenDocument.webkitFullscreenElement ?? null
-}
-
-function canUseFullscreen(stage: FullscreenStage | null) {
-  if (!stage) return false
-  return typeof stage.requestFullscreen === 'function' || typeof stage.webkitRequestFullscreen === 'function'
-}
-
-type NavigatorWithUserAgentData = Navigator & {
-  userAgentData?: {
-    mobile?: boolean
-  }
-}
-
-function isStatisticsLoverAndroidApp() {
-  if (typeof navigator === 'undefined') return false
-  return /StatisticsLoverAndroid\//i.test(navigator.userAgent)
-}
-
-type StatisticsLoverNativeBridge = {
-  enterFullscreen?: () => void
-  exitFullscreen?: () => void
-}
-
-function getStatisticsLoverNativeBridge() {
-  return (window as Window & { StatisticsLoverNative?: StatisticsLoverNativeBridge }).StatisticsLoverNative
-}
-
-function isMobileBrowserMode() {
-  if (typeof navigator === 'undefined') return false
-
-  // The Android APK intentionally renders the responsive web UI inside a WebView,
-  // but its recording route provides a desktop-style UA to Google Drive.
-  // Android WebView may still report userAgentData.mobile=true, so app mode must
-  // take precedence over browser mobile detection.
-  if (isStatisticsLoverAndroidApp()) return false
-
-  const mobileFlag = (navigator as NavigatorWithUserAgentData).userAgentData?.mobile
-  if (typeof mobileFlag === 'boolean') return mobileFlag
-
-  return /Android|Mobi|iPhone|iPad|iPod/i.test(navigator.userAgent)
-}
-
 const DRIVE_DESKTOP_WIDTH = 1024
 const DRIVE_DESKTOP_HEIGHT = 576
 
 function isTouchDevice() {
   return typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches
-}
-
-function shouldShowPhoneFullscreen() {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false
-
-  // The Android APK intentionally keeps the Statistics Lover custom fullscreen
-  // control. Android-specific fullscreen CSS lets the Drive iframe occupy the
-  // real fullscreen viewport instead of scaling the old 1024x576 workaround.
-  if (isStatisticsLoverAndroidApp()) return true
-
-  return navigator.maxTouchPoints > 0
-    && window.matchMedia('(hover: none) and (pointer: coarse)').matches
-}
-
-type LockableScreenOrientation = ScreenOrientation & {
-  lock?: (orientation: 'landscape') => Promise<void>
-  unlock?: () => void
-}
-
-async function lockLandscapeOrientation() {
-  // The Android APK owns fullscreen orientation natively. Letting both the
-  // webpage and Activity lock orientation can recreate/reload the WebView.
-  if (isStatisticsLoverAndroidApp()) return
-
-  const orientation = screen.orientation as LockableScreenOrientation | undefined
-  if (!orientation?.lock) return
-
-  try {
-    await orientation.lock('landscape')
-  } catch {
-    // Some mobile browsers do not permit programmatic orientation locking.
-  }
-}
-
-function unlockOrientation() {
-  if (isStatisticsLoverAndroidApp()) return
-
-  const orientation = screen.orientation as LockableScreenOrientation | undefined
-  try {
-    orientation?.unlock?.()
-  } catch {
-    // Ignore browsers that do not support unlocking orientation.
-  }
 }
 
 function syncTouchPlayerScale(stage: HTMLDivElement | null) {
@@ -147,17 +47,79 @@ function queuePlayerScaleSync(stage: HTMLDivElement | null) {
   })
 }
 
+type NativeFullscreenVideo = HTMLVideoElement & {
+  webkitEnterFullscreen?: () => void
+  webkitExitFullscreen?: () => void
+  webkitDisplayingFullscreen?: boolean
+}
+
+function getNativeFullscreenElement() {
+  const fullscreenDocument = document as Document & { webkitFullscreenElement?: Element | null }
+  return document.fullscreenElement ?? fullscreenDocument.webkitFullscreenElement ?? null
+}
+
 export function LecturePlayerPage() {
   const { batchId = '', lectureId = '' } = useParams()
-  const { identity } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const routeState = location.state as {
+    returnTo?: string
+    enterNativeFullscreen?: boolean
+    watchProvider?: 'google_drive' | 'supabase_storage'
+  } | null
+  const returnTo = routeState?.returnTo || `/learn/${batchId}`
+  const shouldEnterFullscreen = routeState?.enterNativeFullscreen === true
+  const [fullscreenLaunchPending, setFullscreenLaunchPending] = useState(shouldEnterFullscreen)
+
+  const navigateBackToCourse = useCallback(() => {
+    const historyIndex = (window.history.state as { idx?: number } | null)?.idx
+    if (typeof historyIndex === 'number' && historyIndex > 0) {
+      navigate(-1)
+    } else {
+      navigate(returnTo, { replace: true })
+    }
+  }, [navigate, returnTo])
+
   const stageRef = useRef<HTMLDivElement>(null)
-  const [isFullscreen, setIsFullscreen] = useState(false)
-  const [canFullscreen, setCanFullscreen] = useState(false)
-  const requiresDesktopSite = isMobileBrowserMode()
-  const showCustomFullscreen = isStatisticsLoverAndroidApp()
-    || (canFullscreen && shouldShowPhoneFullscreen())
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const nativeFullscreenEnteredRef = useRef(false)
+  const nativeFullscreenExitHandledRef = useRef(false)
+  const webkitFullscreenFallbackTimerRef = useRef<number | null>(null)
+
+  const attachVideoElement = useCallback((element: HTMLVideoElement | null) => {
+    videoRef.current = element
+    if (!element || !shouldEnterFullscreen) return
+
+    const video = element as NativeFullscreenVideo
+    nativeFullscreenExitHandledRef.current = false
+    video.controls = true
+
+    const releaseLaunchSurface = () => setFullscreenLaunchPending(false)
+    try {
+      if (typeof video.requestFullscreen === 'function') {
+        void video.requestFullscreen().then(() => {
+          nativeFullscreenEnteredRef.current = true
+          nativeFullscreenExitHandledRef.current = false
+          releaseLaunchSurface()
+        }).catch(() => {
+          nativeFullscreenEnteredRef.current = false
+          releaseLaunchSurface()
+        })
+      } else if (typeof video.webkitEnterFullscreen === 'function') {
+        webkitFullscreenFallbackTimerRef.current = window.setTimeout(() => {
+          if (!nativeFullscreenEnteredRef.current) releaseLaunchSurface()
+        }, 2200)
+        video.webkitEnterFullscreen()
+      } else {
+        releaseLaunchSurface()
+      }
+    } catch {
+      releaseLaunchSurface()
+    }
+  }, [shouldEnterFullscreen])
   const [state, setState] = useState<PlayerContext>({
-    enrollment: null,
+    courseTitle: '',
+    batchTitle: '',
     lecture: null,
     subjectTitle: '',
     moduleTitle: '',
@@ -167,99 +129,262 @@ export function LecturePlayerPage() {
   })
 
   useEffect(() => {
-    if (!identity?.userId || !batchId || !lectureId) return
+    if (!batchId || !lectureId) return
     let active = true
 
-    void loadStudentCourseEnrollments(identity.userId)
-      .then(async (enrollments) => {
-        const enrollment = enrollments.find((item) => item.batch.id === batchId) ?? null
-        if (!enrollment) {
-          if (active) setState((current) => ({ ...current, error: 'This batch is not assigned to your account.', loaded: true }))
+    // Start the protected media route and the student lecture-access query
+    // together. The previous sequence waited for the context RPC before
+    // registering/synchronizing the Drive Service Worker, leaving the video
+    // element empty in native fullscreen for longer than the local R2 player.
+    const contextRequest = loadStudentLecturePlayerContext(batchId, lectureId)
+    const drivePlaybackRequest = routeState?.watchProvider === 'google_drive'
+      ? loadStudentDriveRecordingPlayback(lectureId)
+      : Promise.resolve(null)
+    const privateVideoRequest = routeState?.watchProvider === 'supabase_storage'
+      ? loadStudentLectureVideoPlayback(batchId, lectureId).catch(() => null)
+      : Promise.resolve(null)
+
+    void Promise.all([contextRequest, drivePlaybackRequest, privateVideoRequest])
+      .then(async ([context, drivePlaybackUrl, privateVideoUrl]) => {
+        if (!active) return
+        if (!context) {
+          setState((current) => ({
+            ...current,
+            error: 'This recording is not available for your account right now.',
+            loaded: true,
+          }))
+          setFullscreenLaunchPending(false)
           return
         }
 
-        const [subjects, actions, privateVideoUrl] = await Promise.all([
-          loadBatchLearningContent(batchId),
-          loadBatchDeliveryActions(batchId),
-          loadStudentLectureVideoPlayback(batchId, lectureId).catch(() => null),
-        ])
+        const lecture = {
+          id: context.lectureId,
+          title: context.lectureTitle,
+          durationMinutes: context.durationMinutes,
+        }
 
-        let lecture: StudentLecture | null = null
-        let subjectTitle = ''
-        let moduleTitle = ''
-
-        for (const subject of subjects as StudentSubject[]) {
-          for (const module of subject.modules) {
-            const match = module.lectures.find((item) => item.id === lectureId)
-            if (match) {
-              lecture = match
-              subjectTitle = subject.title
-              moduleTitle = module.title
-              break
+        let action = context.action
+        if (action?.actionKind === 'watch' && action.provider === 'google_drive') {
+          const playbackUrl = drivePlaybackUrl
+            ?? (routeState?.watchProvider === 'google_drive'
+              ? null
+              : await loadStudentDriveRecordingPlayback(lectureId))
+          action = playbackUrl ? { ...action, actionUrl: playbackUrl } : null
+        } else if (!action) {
+          const resolvedPrivateVideoUrl = privateVideoUrl
+            ?? (routeState?.watchProvider === 'supabase_storage'
+              ? null
+              : await loadStudentLectureVideoPlayback(batchId, lectureId).catch(() => null))
+          action = resolvedPrivateVideoUrl
+            ? {
+              lectureId,
+              actionKind: 'watch',
+              provider: 'supabase_storage',
+              actionUrl: resolvedPrivateVideoUrl,
+              label: 'Watch private video',
             }
-          }
-          if (lecture) break
+            : null
         }
 
-        const driveAction = actions.find(
-          (item) => item.lectureId === lectureId && item.actionKind === 'watch' && item.provider === 'google_drive',
-        ) ?? null
-        const action: LectureDeliveryAction | null = privateVideoUrl
-          ? { lectureId, actionKind: 'watch', provider: 'supabase_storage', actionUrl: privateVideoUrl, label: 'Watch private video' }
-          : driveAction
-
-        if (!lecture || !action) {
-          if (active) {
-            setState({
-              enrollment,
-              lecture,
-              subjectTitle,
-              moduleTitle,
-              action: null,
-              error: 'This recording is not available for your account right now.',
-              loaded: true,
-            })
-          }
+        if (!action) {
+          setState({
+            courseTitle: context.courseTitle,
+            batchTitle: context.batchTitle,
+            lecture,
+            subjectTitle: context.subjectTitle,
+            moduleTitle: context.moduleTitle,
+            action: null,
+            error: 'This recording is not available for your account right now.',
+            loaded: true,
+          })
+          setFullscreenLaunchPending(false)
           return
         }
 
-        if (active) {
-          setState({ enrollment, lecture, subjectTitle, moduleTitle, action, error: null, loaded: true })
-        }
+        setState({
+          courseTitle: context.courseTitle,
+          batchTitle: context.batchTitle,
+          lecture,
+          subjectTitle: context.subjectTitle,
+          moduleTitle: context.moduleTitle,
+          action,
+          error: null,
+          loaded: true,
+        })
       })
       .catch(() => {
-        if (active) setState((current) => ({ ...current, error: 'We could not load this recording right now.', loaded: true }))
+        if (active) {
+          setState((current) => ({
+            ...current,
+            error: 'We could not load this recording right now.',
+            loaded: true,
+          }))
+          setFullscreenLaunchPending(false)
+        }
       })
 
     return () => { active = false }
-  }, [batchId, identity?.userId, lectureId])
+  }, [batchId, lectureId, routeState?.watchProvider])
+
+  useEffect(() => {
+    const video = videoRef.current as NativeFullscreenVideo | null
+    if (!video) return
+
+    const handleFullscreenChange = () => {
+      const active = getNativeFullscreenElement() === video || Boolean(video.webkitDisplayingFullscreen)
+      if (active) {
+        nativeFullscreenEnteredRef.current = true
+        nativeFullscreenExitHandledRef.current = false
+        setFullscreenLaunchPending(false)
+        if (webkitFullscreenFallbackTimerRef.current !== null) {
+          window.clearTimeout(webkitFullscreenFallbackTimerRef.current)
+          webkitFullscreenFallbackTimerRef.current = null
+        }
+        return
+      }
+
+      if (nativeFullscreenEnteredRef.current && !nativeFullscreenExitHandledRef.current) {
+        nativeFullscreenEnteredRef.current = false
+        nativeFullscreenExitHandledRef.current = true
+        navigateBackToCourse()
+      }
+    }
+    const handleWebkitBegin = () => {
+      nativeFullscreenEnteredRef.current = true
+      nativeFullscreenExitHandledRef.current = false
+      setFullscreenLaunchPending(false)
+      if (webkitFullscreenFallbackTimerRef.current !== null) {
+        window.clearTimeout(webkitFullscreenFallbackTimerRef.current)
+        webkitFullscreenFallbackTimerRef.current = null
+      }
+    }
+    const handleWebkitEnd = () => {
+      if (!nativeFullscreenEnteredRef.current || nativeFullscreenExitHandledRef.current) return
+      nativeFullscreenEnteredRef.current = false
+      nativeFullscreenExitHandledRef.current = true
+      navigateBackToCourse()
+    }
+
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange)
+    video.addEventListener('webkitbeginfullscreen', handleWebkitBegin as EventListener)
+    video.addEventListener('webkitendfullscreen', handleWebkitEnd as EventListener)
+    handleFullscreenChange()
+
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange)
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange)
+      video.removeEventListener('webkitbeginfullscreen', handleWebkitBegin as EventListener)
+      video.removeEventListener('webkitendfullscreen', handleWebkitEnd as EventListener)
+      if (webkitFullscreenFallbackTimerRef.current !== null) {
+        window.clearTimeout(webkitFullscreenFallbackTimerRef.current)
+        webkitFullscreenFallbackTimerRef.current = null
+      }
+    }
+  }, [navigateBackToCourse])
+
+  const requestNativeFullscreen = useCallback(() => {
+    const video = videoRef.current as NativeFullscreenVideo | null
+    if (!video) return
+    try {
+      if (typeof video.requestFullscreen === 'function') {
+        void video.requestFullscreen().catch(() => undefined)
+      } else {
+        video.webkitEnterFullscreen?.()
+      }
+    } catch {
+      // Keep playback available when this browser does not allow fullscreen.
+    }
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return
+      const target = event.target
+      if (target instanceof HTMLElement) {
+        if (target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(target.tagName)) return
+      }
+
+      const video = videoRef.current as NativeFullscreenVideo | null
+      if (!video) return
+      const key = event.key.toLowerCase()
+      let handled = true
+
+      switch (key) {
+        case ' ':
+        case 'k':
+          event.preventDefault()
+          if (video.paused) {
+            void video.play().catch(() => undefined)
+          } else {
+            video.pause()
+          }
+          break
+        case 'arrowleft':
+          event.preventDefault()
+          video.currentTime = Math.max(0, video.currentTime - 5)
+          break
+        case 'j':
+          event.preventDefault()
+          video.currentTime = Math.max(0, video.currentTime - 10)
+          break
+        case 'arrowright':
+          event.preventDefault()
+          video.currentTime = Math.min(
+            Number.isFinite(video.duration) ? video.duration : video.currentTime + 5,
+            video.currentTime + 5,
+          )
+          break
+        case 'l':
+          event.preventDefault()
+          video.currentTime = Math.min(
+            Number.isFinite(video.duration) ? video.duration : video.currentTime + 10,
+            video.currentTime + 10,
+          )
+          break
+        case 'arrowup':
+          event.preventDefault()
+          video.volume = Math.min(1, video.volume + 0.05)
+          break
+        case 'arrowdown':
+          event.preventDefault()
+          video.volume = Math.max(0, video.volume - 0.05)
+          break
+        case 'm':
+          event.preventDefault()
+          video.muted = !video.muted
+          break
+        case 'f':
+          event.preventDefault()
+          if (getNativeFullscreenElement() === video) {
+            void document.exitFullscreen?.().catch(() => undefined)
+          } else if (video.webkitDisplayingFullscreen) {
+            video.webkitExitFullscreen?.()
+          } else {
+            requestNativeFullscreen()
+          }
+          break
+        default:
+          handled = false
+      }
+
+      if (handled) event.stopPropagation()
+    }
+
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [requestNativeFullscreen])
 
   useEffect(() => {
     const stage = stageRef.current
     if (!stage) return
 
     const handleViewportChange = () => queuePlayerScaleSync(stage)
-    const handleFullscreenChange = () => {
-      const active = getFullscreenElement() === stage
-      setIsFullscreen(active)
-
-      if (!active) {
-        unlockOrientation()
-      }
-
-      queuePlayerScaleSync(stage)
-      window.setTimeout(() => queuePlayerScaleSync(stage), 180)
-      window.setTimeout(() => queuePlayerScaleSync(stage), 420)
-    }
-
     const resizeObserver = typeof ResizeObserver === 'undefined'
       ? null
       : new ResizeObserver(handleViewportChange)
 
-    setCanFullscreen(canUseFullscreen(stage))
     resizeObserver?.observe(stage)
-    document.addEventListener('fullscreenchange', handleFullscreenChange)
-    document.addEventListener('webkitfullscreenchange', handleFullscreenChange)
     window.addEventListener('resize', handleViewportChange)
     window.visualViewport?.addEventListener('resize', handleViewportChange)
     screen.orientation?.addEventListener('change', handleViewportChange)
@@ -267,8 +392,6 @@ export function LecturePlayerPage() {
 
     return () => {
       resizeObserver?.disconnect()
-      document.removeEventListener('fullscreenchange', handleFullscreenChange)
-      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange)
       window.removeEventListener('resize', handleViewportChange)
       window.visualViewport?.removeEventListener('resize', handleViewportChange)
       screen.orientation?.removeEventListener('change', handleViewportChange)
@@ -276,84 +399,11 @@ export function LecturePlayerPage() {
     }
   }, [state.loaded])
 
-  useEffect(() => {
-    if (!isStatisticsLoverAndroidApp()) return
-
-    const handleNativeExit = () => setIsFullscreen(false)
-    window.addEventListener('statisticslover:exit-fullscreen', handleNativeExit)
-
-    if (isFullscreen) {
-      const previousHtmlOverflow = document.documentElement.style.overflow
-      const previousBodyOverflow = document.body.style.overflow
-      document.documentElement.style.overflow = 'hidden'
-      document.body.style.overflow = 'hidden'
-
-      return () => {
-        document.documentElement.style.overflow = previousHtmlOverflow
-        document.body.style.overflow = previousBodyOverflow
-        window.removeEventListener('statisticslover:exit-fullscreen', handleNativeExit)
-      }
-    }
-
-    return () => window.removeEventListener('statisticslover:exit-fullscreen', handleNativeExit)
-  }, [isFullscreen])
-
-  const backPath = useMemo(() => `/learn/${batchId}`, [batchId])
-
-  const toggleFullscreen = async () => {
-    const stage = stageRef.current as FullscreenStage | null
-    if (!stage) return
-
-    if (isStatisticsLoverAndroidApp()) {
-      const bridge = getStatisticsLoverNativeBridge()
-
-      if (isFullscreen) {
-        setIsFullscreen(false)
-        bridge?.exitFullscreen?.()
-      } else {
-        setIsFullscreen(true)
-        bridge?.enterFullscreen?.()
-      }
-      return
-    }
-
-    if (!canUseFullscreen(stage)) return
-    const fullscreenDocument = document as FullscreenDocument
-
-    try {
-      if (getFullscreenElement() === stage) {
-        unlockOrientation()
-
-        if (typeof document.exitFullscreen === 'function') {
-          await document.exitFullscreen()
-        } else {
-          await fullscreenDocument.webkitExitFullscreen?.()
-        }
-        return
-      }
-
-      if (typeof stage.requestFullscreen === 'function') {
-        await stage.requestFullscreen({ navigationUI: 'hide' })
-      } else {
-        await stage.webkitRequestFullscreen?.()
-      }
-
-      await lockLandscapeOrientation()
-      queuePlayerScaleSync(stage)
-      window.setTimeout(() => queuePlayerScaleSync(stage), 180)
-      window.setTimeout(() => queuePlayerScaleSync(stage), 420)
-    } catch {
-      // Keep inline playback available when the browser refuses fullscreen.
-    }
-  }
-
-  if (!state.loaded) return <div className="lecture-player-loading">Loading recording…</div>
-
-  if (state.error || !state.enrollment || !state.lecture || !state.action) {
+  if (state.loaded && (state.error || !state.lecture || !state.action)) {
     return (
-      <main className="lecture-player-page">
+      <main className={`lecture-player-page${fullscreenLaunchPending ? ' is-launching-native-fullscreen' : ''}`}>
         <div className="lecture-player-shell lecture-player-shell-error">
-          <Link className="lecture-player-back" to={backPath}>← Back to course</Link>
+          <button type="button" className="lecture-player-back" onClick={navigateBackToCourse}>← Back to course</button>
           <div className="lecture-player-error">
             <h1>Recording unavailable</h1>
             <p>{state.error}</p>
@@ -363,106 +413,77 @@ export function LecturePlayerPage() {
     )
   }
 
-  if (requiresDesktopSite) {
-    return (
-      <main className="lecture-player-page">
-        <div className="lecture-player-shell lecture-player-shell-error">
-          <Link className="lecture-player-back" to={backPath}>← Back to course</Link>
-
-          <section className="lecture-player-desktop-gate" aria-labelledby="desktop-playback-title">
-            <span className="lecture-player-kicker">Desktop playback required</span>
-            <h1 id="desktop-playback-title">{state.lecture.title}</h1>
-            <p>
-              Open your browser menu and enable <strong>Desktop site</strong>
-              {' '}or <strong>Request Desktop Website</strong>. The page will reload with the desktop Google Drive player.
-            </p>
-            <button type="button" onClick={() => window.location.reload()}>
-              Reload after enabling Desktop site
-            </button>
-          </section>
-        </div>
-      </main>
-    )
-  }
-
   return (
-    <main className="lecture-player-page">
+    <main className={`lecture-player-page${fullscreenLaunchPending ? ' is-launching-native-fullscreen' : ''}`}>
       <div className="lecture-player-shell">
         <div className="lecture-player-toolbar">
-          <Link className="lecture-player-back" to={backPath}>← Back to course</Link>
+          <button type="button" className="lecture-player-back" onClick={navigateBackToCourse}>← Back to course</button>
           <span className="lecture-player-brand">Statistics Lover</span>
         </div>
 
         <header className="lecture-player-heading">
           <div>
             <span className="lecture-player-kicker">Recorded lecture</span>
-            <h1>{state.lecture.title}</h1>
-            <p>{state.subjectTitle} · {state.moduleTitle}</p>
+            <h1>{state.lecture?.title ?? 'Loading recording…'}</h1>
+            <p>{state.subjectTitle || 'Course'} · {state.moduleTitle || 'Recording'}</p>
           </div>
-          {state.lecture.durationMinutes && <span className="lecture-player-duration">{state.lecture.durationMinutes} min</span>}
+          {state.lecture?.durationMinutes && <span className="lecture-player-duration">{state.lecture.durationMinutes} min</span>}
         </header>
 
         <div
           ref={stageRef}
-          className={`lecture-player-stage${isStatisticsLoverAndroidApp() ? ' lecture-player-stage-android' : ''}${isStatisticsLoverAndroidApp() && isFullscreen ? ' lecture-player-stage-app-fullscreen' : ''}`}
+          className="lecture-player-stage"
           role="region"
-          aria-label={`${state.lecture.title} recording`}
+          tabIndex={0}
+          aria-label={`${state.lecture?.title ?? 'Recording'} recording`}
         >
           <div className="lecture-player-media">
-            {state.action.provider === 'supabase_storage' ? (
-              <video
-                src={state.action.actionUrl}
-                title={`${state.lecture.title} recording`}
-                controls
-                playsInline
-                preload="metadata"
-                controlsList="nodownload"
-              />
-            ) : (
+            {state.action && state.action.provider !== 'supabase_storage' && state.action.provider !== 'google_drive' ? (
               <iframe
                 src={state.action.actionUrl}
-                title={`${state.lecture.title} recording`}
+                title={`${state.lecture?.title ?? 'Recording'} recording`}
                 allow="autoplay; fullscreen"
                 allowFullScreen
                 referrerPolicy="no-referrer"
               />
+            ) : (
+              <video
+                ref={attachVideoElement}
+                src={state.action?.provider === 'supabase_storage' || state.action?.provider === 'google_drive'
+                  ? state.action.actionUrl
+                  : undefined}
+                title={`${state.lecture?.title ?? 'Recording'} recording`}
+                controls
+                autoPlay
+                playsInline
+                preload={state.action?.provider === 'google_drive' ? 'auto' : 'metadata'}
+                controlsList="nodownload"
+                crossOrigin="anonymous"
+                onPlaying={() => {
+                  setFullscreenLaunchPending(false)
+                }}
+              />
             )}
+            {!state.loaded && <div className="lecture-player-loading" role="status">Loading your secure recording…</div>}
           </div>
 
-          {state.action.provider !== 'supabase_storage' && <div className="lecture-player-overlay">
-            <div className="lecture-player-corner-controls">
-              {showCustomFullscreen && (
-                <button
-                  type="button"
-                  className="lecture-player-fullscreen"
-                  onClick={toggleFullscreen}
-                  aria-label={isFullscreen ? 'Exit full screen' : 'Enter full screen'}
-                  title={isFullscreen ? 'Exit full screen' : 'Full screen'}
-                >
-                  {isFullscreen ? (
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6" />
-                    </svg>
-                  ) : (
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6" />
-                    </svg>
-                  )}
-                </button>
-              )}
-              <span className="lecture-player-drive-brand-blocker" aria-hidden="true">
-                <img src="/brand/statistics-lover-logo-clean.jpg?v=20261004-5" alt="" draggable={false}/>
-              </span>
+          {state.action && state.action.provider !== 'supabase_storage' && state.action.provider !== 'google_drive' && (
+            <div className="lecture-player-overlay">
+              <div className="lecture-player-corner-controls">
+                <span className="lecture-player-drive-brand-blocker" aria-hidden="true">
+                  <img src="/brand/statistics-lover-logo-clean.jpg?v=20261004-5" alt="" draggable={false}/>
+                </span>
+              </div>
             </div>
-          </div>}
+          )}
         </div>
 
         <div className="lecture-player-meta">
           <div>
-            <strong>{state.enrollment.course.title}</strong>
-            <span>{state.enrollment.batch.title}</span>
+            <strong>{state.courseTitle || 'Statistics Lover'}</strong>
+            <span>{state.batchTitle || 'Loading course…'}</span>
           </div>
-          <small>Access verified for your enrollment · {state.action.provider === 'supabase_storage' ? 'Private video · signed link expires in 60 minutes' : 'Google Drive'}</small>
+          <small>Access verified for your enrollment · {state.action?.provider === 'supabase_storage' ? 'Private video · signed link expires in 60 minutes' : state.action?.provider === 'google_drive' ? 'Protected Google Drive relay · source link hidden' : state.action?.provider ?? 'Checking recording access…'}</small>
         </div>
       </div>
     </main>

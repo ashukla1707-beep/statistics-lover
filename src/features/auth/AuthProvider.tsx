@@ -9,6 +9,7 @@ import {
 } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { isSupabaseConfigured, supabase } from '../../services/supabase/client'
+import { syncStudentDrivePlaybackSession } from '../courses/learningService'
 import type { UserRole } from '../../types/domain'
 import {
   loadAuthIdentity,
@@ -151,6 +152,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       // Supabase client holds an internal auth lock while this callback runs.
       window.setTimeout(() => {
         if (!active) return
+        void syncStudentDrivePlaybackSession(session?.access_token ?? null, session?.expires_at).catch(() => undefined)
         // Only a profile update needs rehydration. Token refresh and repeated
         // signed-in notifications update the token but keep the page mounted.
         void hydrateSession(session, event === 'USER_UPDATED')

@@ -24,6 +24,7 @@ export interface ManagedLearningResource {
   fileName: string
   mimeType: string
   sizeBytes: number | null
+  downloadable: boolean
 }
 
 type ResourceRow = {
@@ -35,10 +36,11 @@ type ResourceRow = {
 type SourceRow = {
   resource_id: string; provider: LearningResourceProvider; provider_reference: string
   action_label: string | null; file_name: string | null; mime_type: string | null; size_bytes: number | null
+  downloadable: boolean | null
 }
 
 const resourceColumns='id,batch_id,scope,subject_id,module_id,lecture_id,kind,title,description,status,release_at,position'
-const sourceColumns='resource_id,provider,provider_reference,action_label,file_name,mime_type,size_bytes'
+const sourceColumns='resource_id,provider,provider_reference,action_label,file_name,mime_type,size_bytes,downloadable'
 const nullable=(value:string)=>value.trim()||null
 
 function validateProvider(provider:LearningResourceProvider, reference:string) {
@@ -67,7 +69,7 @@ export async function listManagedLearningResources(batchId:string):Promise<Manag
       id:resource.id,batchId:resource.batch_id,scope:resource.scope,subjectId:resource.subject_id,moduleId:resource.module_id,
       lectureId:resource.lecture_id,kind:resource.kind,title:resource.title,description:resource.description,status:resource.status,
       releaseAt:resource.release_at,position:resource.position,provider:source?.provider??null,providerReference:source?.provider_reference??'',
-      actionLabel:source?.action_label??'',fileName:source?.file_name??'',mimeType:source?.mime_type??'',sizeBytes:source?.size_bytes??null,
+      actionLabel:source?.action_label??'',fileName:source?.file_name??'',mimeType:source?.mime_type??'',sizeBytes:source?.size_bytes??null,downloadable:source?.downloadable??false,
     }
   })
 }
@@ -75,7 +77,7 @@ export async function listManagedLearningResources(batchId:string):Promise<Manag
 export async function saveManagedLearningResource(input:{
   id:string|null; batchId:string; scope:LearningResourceScope; subjectId:string|null; moduleId:string|null; lectureId:string|null
   kind:LearningResourceKind; title:string; description:string; status:LearningResourceStatus; releaseAt:string|null; position:number
-  provider:LearningResourceProvider; providerReference:string; actionLabel:string; fileName:string; mimeType:string; sizeBytes:number|null
+  provider:LearningResourceProvider; providerReference:string; actionLabel:string; fileName:string; mimeType:string; sizeBytes:number|null; downloadable:boolean
 }) {
   const client=requireSupabase()
   const reference=input.providerReference.trim()
@@ -99,7 +101,7 @@ export async function saveManagedLearningResource(input:{
   }
   const {error:sourceError}=await client.from('learning_resource_sources').upsert({
     resource_id:resourceId,provider:input.provider,provider_reference:reference,action_label:nullable(input.actionLabel),
-    file_name:nullable(input.fileName),mime_type:nullable(input.mimeType),size_bytes:input.sizeBytes,
+    file_name:nullable(input.fileName),mime_type:nullable(input.mimeType),size_bytes:input.sizeBytes,downloadable:input.downloadable,
   },{onConflict:'resource_id'})
   if(sourceError) throw sourceError
   return resourceId

@@ -6,7 +6,7 @@ workers_dev = true
 [vars]
 SUPABASE_URL = "https://wjsudutyvsssfhrdqvbr.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_6zGy-fifxCJKtZhTesyNvw_0YdcuM4M"
-ALLOWED_ORIGINS = "https://statisticslover.in,https://statistics-lover.vercel.app,https://statistics-lover-git-feature-cloudflare-98ab91-statistics-lover.vercel.app,https://statistics-lover-4qj2dmyiv-statistics-lover.vercel.app"
+ALLOWED_ORIGINS = "https://statisticslover.in,https://statistics-lover.vercel.app,https://statistics-lover-git-feature-cloudflare-98ab91-statistics-lover.vercel.app,https://statistics-lover-3cy0eh30n-statistics-lover.vercel.app,https://statistics-lover-4qj2dmyiv-statistics-lover.vercel.app"
 
 
 [[d1_databases]]

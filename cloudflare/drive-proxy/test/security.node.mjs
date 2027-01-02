@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getJwtExpiration,
-  isAllowedOrigin,\n  isValidDriveFileId,
+  isAllowedOrigin,
+  isValidDriveFileId,
   isValidSingleByteRange,
   parseAllowedOrigins,
   parseGoogleDriveFileId,

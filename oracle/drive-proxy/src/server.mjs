@@ -137,6 +137,41 @@ async function getGoogleAccessToken() {
   return token;
 }
 
+
+async function getGoogleDriveMetadata(fileId, accessToken, signal) {
+  const metadataUrl = 'https://www.googleapis.com/drive/v3/files/'
+    + encodeURIComponent(fileId)
+    + '?fields=id,mimeType,size,trashed,modifiedTime';
+  const response = await fetch(metadataUrl, {
+    headers: { authorization: 'Bearer ' + accessToken, accept: 'application/json' },
+    cache: 'no-store',
+    redirect: 'follow',
+    signal,
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (response.status === 404) {
+      throw Object.assign(new Error('The Google Drive recording could not be found.'), { status: 404 });
+    }
+    throw Object.assign(new Error('Google Drive could not verify the recording metadata.'), { status: 502 });
+  }
+
+  const metadata = await response.json();
+  if (metadata?.trashed === true || typeof metadata?.mimeType !== 'string') {
+    throw Object.assign(new Error('The Google Drive recording is unavailable.'), { status: 404 });
+  }
+  if (!metadata.mimeType.startsWith('video/') && metadata.mimeType !== 'application/octet-stream') {
+    throw Object.assign(new Error('This file is not a supported video recording.'), { status: 415 });
+  }
+
+  const size = typeof metadata.size === 'string' ? Number(metadata.size) : metadata.size;
+  return {
+    contentType: metadata.mimeType === 'application/octet-stream' ? 'video/mp4' : metadata.mimeType,
+    size: Number.isSafeInteger(size) && size >= 0 ? size : null,
+    lastModified: typeof metadata.modifiedTime === 'string' ? metadata.modifiedTime : null,
+  };
+}
+
 function copyUpstreamHeaders(upstream, res, contentType) {
   res.setHeader('content-type', contentType);
   res.setHeader('content-disposition', 'inline; filename="statistics-lover-recording.mp4"');
@@ -220,13 +255,27 @@ const server = createServer(async (req, res) => {
     const fileId = await resolveAuthorizedDriveFile(lectureId, userToken, controller.signal);
     const googleToken = await getGoogleAccessToken();
 
+    if (req.method === 'HEAD') {
+      const metadata = await getGoogleDriveMetadata(fileId, googleToken, controller.signal);
+      res.writeHead(200, {
+        'content-type': metadata.contentType,
+        ...(metadata.size !== null ? { 'content-length': String(metadata.size) } : {}),
+        ...(metadata.lastModified ? { 'last-modified': new Date(metadata.lastModified).toUTCString() } : {}),
+        'accept-ranges': 'bytes',
+        'content-disposition': 'inline; filename="statistics-lover-recording.mp4"',
+        'cache-control': 'private, no-store, max-age=0',
+        'x-content-type-options': 'nosniff',
+      });
+      res.end();
+      return;
+    }
+
     const upstreamHeaders = new Headers({
       authorization: 'Bearer ' + googleToken,
       accept: 'video/mp4, application/octet-stream;q=0.9, */*;q=0.5',
       'accept-encoding': 'identity',
     });
     if (range) upstreamHeaders.set('range', range);
-    else if (req.method === 'HEAD') upstreamHeaders.set('range', 'bytes=0-0');
 
     const ifRange = req.headers['if-range'];
     if (range && typeof ifRange === 'string') upstreamHeaders.set('if-range', ifRange);
@@ -295,7 +344,7 @@ const server = createServer(async (req, res) => {
     copyUpstreamHeaders(upstream, res, contentType);
     res.writeHead(upstream.status);
 
-    if (req.method === 'HEAD' || !upstream.body) {
+    if (!upstream.body) {
       await upstream.body?.cancel();
       res.end();
       return;

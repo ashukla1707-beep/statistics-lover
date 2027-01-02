@@ -49,7 +49,7 @@ export function isAllowedOrigin(value, allowedOrigins) {
       && !parsed.hash
       && !parsed.username
       && !parsed.password
-      && /^statistics-lover-[a-z0-9-]+-statistics-lover\\.vercel\\.app$/i.test(parsed.hostname);
+      && /^statistics-lover-[a-z0-9-]+-statistics-lover\.vercel\.app$/i.test(parsed.hostname);
   } catch {
     return false;
   }

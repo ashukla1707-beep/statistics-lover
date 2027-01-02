@@ -142,6 +142,7 @@ self.addEventListener('message',(event)=>{
           supabaseUrl:String(message.supabaseUrl).replace(/\/$/,''),
           expiresAt:Number(message.expiresAt||0),
           oraclePlaybackUrl:normalizeOraclePlaybackUrl(message.oraclePlaybackUrl),
+          oracleSupabaseFallback:message.oracleSupabaseFallback!==false,
         })
       }else if(message.type==='CLEAR_DRIVE_SESSION'){
         await clearDriveSession()
@@ -190,9 +191,17 @@ self.addEventListener('fetch',(event)=>{
             return await fetchOracleLectureRoute(request,driveMatch[2],session)
           }catch(error){
             if(request.signal.aborted)throw error
-            // Network/CORS unavailability only: retain the current protected
-            // Supabase route as the rollout fallback. HTTP 4xx/5xx responses
-            // from Oracle are returned as-is and are not silently bypassed.
+            // After Drive files become private at Google, the old Supabase
+            // downloader cannot fetch them. Disable fallback at that cutover
+            // so Oracle outages fail closed instead of silently routing media
+            // bytes back through Supabase.
+            if(session.oracleSupabaseFallback===false){
+              return new Response(JSON.stringify({error:'The secure video service is temporarily unavailable. Please try again shortly.'}),{
+                status:502,headers:{'content-type':'application/json','cache-control':'private, no-store'},
+              })
+            }
+            // Transitional fallback only while Drive link access is retained.
+            // HTTP 4xx/5xx responses from Oracle are returned as-is.
           }
         }
 

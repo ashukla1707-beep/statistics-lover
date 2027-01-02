@@ -1,4 +1,4 @@
-const CACHE_NAME='statistics-lover-static-v19'
+const CACHE_NAME='statistics-lover-static-v20'
 const SHELL=['/','/manifest.webmanifest','/brand/statistics-lover-logo-clean.jpg?v=20261004-5']
 self.addEventListener('install',(event)=>{
   event.waitUntil(caches.open(CACHE_NAME).then((cache)=>cache.addAll(SHELL)).then(()=>self.skipWaiting()))
@@ -16,6 +16,64 @@ const DRIVE_PLAYBACK_PATH='/__sl-drive-playback/'
 const DRIVE_SESSION_DB='statistics-lover-drive-session'
 const DRIVE_SESSION_STORE='session'
 const DRIVE_SESSION_KEY='current'
+
+function normalizeOraclePlaybackUrl(value){
+  if(!value)return null
+  try{
+    const url=new URL(String(value))
+    const localDevelopment=['localhost','127.0.0.1'].includes(url.hostname)
+    if((url.protocol!=='https:'&&!(localDevelopment&&url.protocol==='http:'))||url.username||url.password||url.pathname!=='/'||url.search||url.hash){
+      throw new Error('The Oracle playback endpoint must be an HTTPS origin.')
+    }
+    return url.origin
+  }catch{
+    throw new Error('The Oracle playback endpoint is invalid.')
+  }
+}
+
+async function fetchOracleLectureRoute(request,lectureId,session){
+  const target=new URL('/v1/lectures/'+encodeURIComponent(lectureId),session.oraclePlaybackUrl)
+  const headers=new Headers({
+    authorization:'Bearer '+session.accessToken,
+    accept:request.headers.get('accept')||'video/mp4, */*;q=0.5',
+  })
+  for(const name of ['range','if-range']){
+    const value=request.headers.get(name)
+    if(value)headers.set(name,value)
+  }
+  return fetch(target.toString(),{
+    method:request.method,
+    headers,
+    mode:'cors',
+    credentials:'omit',
+    cache:'no-store',
+    redirect:'error',
+  })
+}
+
+async function fetchSupabaseDriveRoute(request,driveMatch,session){
+  const headers=new Headers({
+    authorization:'Bearer '+session.accessToken,
+    apikey:session.publishableKey,
+    accept:request.headers.get('accept')||'*/*',
+  })
+  if(driveMatch[1]==='resource')headers.set('x-statistics-lover-resource-viewer','1')
+  for(const name of ['range','if-range']){
+    const value=request.headers.get(name)
+    if(value)headers.set(name,value)
+  }
+  const target=new URL(session.supabaseUrl+'/functions/v1/lecture-recording-playback')
+  target.searchParams.set(driveMatch[1]==='lecture'?'driveLectureId':'driveResourceId',driveMatch[2])
+  if(driveMatch[1]==='resource'&&new URL(request.url).searchParams.get('download')==='1'){
+    target.searchParams.set('download','1')
+  }
+  return fetch(target.toString(),{
+    method:request.method,
+    headers,
+    cache:'no-store',
+    redirect:'follow',
+  })
+}
 
 function openDriveSessionDb(){
   return new Promise((resolve,reject)=>{
@@ -70,7 +128,7 @@ self.addEventListener('message',(event)=>{
   event.waitUntil((async()=>{
     try{
       if(message.type==='PING_DRIVE_SESSION_WORKER'){
-        reply&&reply.postMessage({ok:true,version:2})
+        reply&&reply.postMessage({ok:true,version:3})
         return
       }else if(message.type==='SET_DRIVE_SESSION'){
         if(!message.accessToken||!message.publishableKey||!message.supabaseUrl){
@@ -81,6 +139,7 @@ self.addEventListener('message',(event)=>{
           publishableKey:message.publishableKey,
           supabaseUrl:String(message.supabaseUrl).replace(/\/$/,''),
           expiresAt:Number(message.expiresAt||0),
+          oraclePlaybackUrl:normalizeOraclePlaybackUrl(message.oraclePlaybackUrl),
         })
       }else if(message.type==='CLEAR_DRIVE_SESSION'){
         await clearDriveSession()
@@ -120,29 +179,21 @@ self.addEventListener('fetch',(event)=>{
             status:401,headers:{'content-type':'application/json','cache-control':'private, no-store'},
           })
         }
-        const headers=new Headers({
-          authorization:'Bearer '+session.accessToken,
-          apikey:session.publishableKey,
-          accept:request.headers.get('accept')||'*/*',
-        })
-        if(driveMatch[1]==='resource'){
-          headers.set('x-statistics-lover-resource-viewer','1')
+
+        // Lecture video bytes use Oracle when a server endpoint is configured.
+        // Only the student's Supabase JWT and opaque lecture UUID are sent;
+        // the Drive URL, file ID and Google credentials remain server-side.
+        if(driveMatch[1]==='lecture'&&session.oraclePlaybackUrl){
+          try{
+            return await fetchOracleLectureRoute(request,driveMatch[2],session)
+          }catch{
+            // Network/CORS unavailability only: retain the current protected
+            // Supabase route as the rollout fallback. HTTP 4xx/5xx responses
+            // from Oracle are returned as-is and are not silently bypassed.
+          }
         }
-        for(const name of ['range','if-range']){
-          const value=request.headers.get(name)
-          if(value)headers.set(name,value)
-        }
-        const target=new URL(session.supabaseUrl+'/functions/v1/lecture-recording-playback')
-        target.searchParams.set(driveMatch[1]==='lecture'?'driveLectureId':'driveResourceId',driveMatch[2])
-        if(driveMatch[1]==='resource'&&url.searchParams.get('download')==='1'){
-          target.searchParams.set('download','1')
-        }
-        return await fetch(target.toString(),{
-          method:request.method,
-          headers,
-          cache:'no-store',
-          redirect:'follow',
-        })
+
+        return await fetchSupabaseDriveRoute(request,driveMatch,session)
       }catch{
         return new Response(JSON.stringify({error:'The protected recording stream could not be reached.'}),{
           status:502,headers:{'content-type':'application/json','cache-control':'private, no-store'},

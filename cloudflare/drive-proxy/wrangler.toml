@@ -15,6 +15,5 @@ database_name = "statistics-lover-playback"
 database_id = "c48e049e-9ad0-45fc-b941-2a6daf6a6aeb"
 migrations_dir = "migrations"
 
-
 [triggers]
 crons = ["17 0 * * *"]

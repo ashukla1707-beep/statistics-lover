@@ -32,7 +32,7 @@ Google recommends avoiding user-managed service-account keys where a supported f
 
 Deploy `supabase/functions/oracle-drive-authorize/index.ts` with normal JWT verification enabled (the Supabase CLI default). Do **not** deploy this function with `--no-verify-jwt`.
 
-Generate one random secret with at least 32 random bytes. Configure the same value as `ORACLE_PROXY_SHARED_SECRET` in:
+Generate one random secret locally on a trusted terminal (do not paste it into chat or commit it):\n\n```sh\nopenssl rand -hex 32\n```\n\nConfigure the same value as `ORACLE_PROXY_SHARED_SECRET` in:
 - Supabase Edge Function secrets.
 - The Oracle proxy's server-side environment file.
 

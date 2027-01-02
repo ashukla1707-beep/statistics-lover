@@ -351,6 +351,18 @@ async function handleLectureRequest(request, lectureId, env, origin) {
 }
 
 export default {
+  async scheduled(_controller, env) {
+    if (!env.PLAYBACK_DB) return;
+    const now = Math.floor(Date.now() / 1000);
+    try {
+      await env.PLAYBACK_DB.prepare(
+        'DELETE FROM playback_authorization_cache WHERE cache_key IN (SELECT cache_key FROM playback_authorization_cache WHERE expires_at <= ?1 ORDER BY expires_at LIMIT 10000)',
+      ).bind(now).run();
+    } catch {
+      // Expired entries are never selected for playback; cleanup failure is non-fatal.
+    }
+  },
+
   async fetch(request, env) {
     let url;
     try {

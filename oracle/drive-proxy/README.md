@@ -22,7 +22,7 @@ PDF/resource playback and the separate LiveKit classroom-recording/R2 workflow a
 3. In Google Drive, share **only the recordings folder** with the service account's email address, granting Viewer access.
 4. Keep the service account out of unrelated folders and files. Do not enable domain-wide delegation.
 5. Verify that a test file in that folder can be downloaded through the Drive API by the service account.
-6. Only after that test succeeds, remove any "Anyone with the link" permission from the recordings folder/files if the intended policy is that Google Drive itself must enforce private access. The original file IDs and links stored in Supabase do not need to change.
+6. Only after the Oracle preview route has passed the private-file tests, remove any "Anyone with the link" permission from the recordings folder/files so Google Drive itself enforces private access. The original file IDs and links stored in Supabase do not need to change. At the same cutover, set `VITE_ORACLE_SUPABASE_FALLBACK=false` in Preview (and later Production). The old Supabase downloader does not use Google OAuth, so it cannot fetch files after their Drive link permission is removed. With fallback disabled, an Oracle outage returns a safe 502 instead of sending the media request back through the legacy proxy.
 
 The proxy uses the read-only scope `https://www.googleapis.com/auth/drive.readonly`. The service account can access only files Google Drive grants to that identity. Google Drive's API supports `files.get` with `alt=media` for binary files and a `Range` header for partial downloads.
 
@@ -77,7 +77,7 @@ VITE_ORACLE_PLAYBACK_URL=https://YOUR_ORACLE_PROXY_HOSTNAME
 
 Keep the Production environment variable unset until every acceptance test passes. If the variable is empty, the application continues using the existing Supabase proxy. Changing this variable requires a new frontend build/deployment.
 
-The Oracle hostname is public configuration, not a credential. No Oracle secret or Google credential belongs in any `VITE_*` variable.
+The Oracle hostname is public configuration, not a credential. No Oracle secret or Google credential belongs in any `VITE_*` variable. `VITE_ORACLE_SUPABASE_FALLBACK` defaults to true during the transition while the old Drive link permission still exists. Once the Drive folder/files are made private to the Oracle service identity, set it to `false` to fail closed if Oracle is unreachable.
 
 ## Local validation
 

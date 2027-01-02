@@ -6,8 +6,8 @@ This Worker is a protected streaming proxy for **lecture videos only**. Google D
 
 1. The student's video element requests the existing same-origin Service Worker route with an opaque lecture UUID.
 2. When `VITE_CLOUDFLARE_PLAYBACK_URL` is configured, the Service Worker forwards only the UUID, the student's normal Supabase access token, and any `Range` / `If-Range` headers to the Cloudflare Worker.
-3. The Worker calls the Supabase Edge Function `cloudflare-drive-authorize` over HTTPS, using the student token plus a separate 256-bit-or-stronger server-to-server secret.
-4. The Edge Function verifies the user with Supabase Auth and calls the existing server-only `get_authorized_drive_source` RPC. It returns only an opaque Drive file ID to the Worker.
+3. The Worker first checks a Cloudflare D1 table for a successful, short-lived playback grant. The lookup key is an HMAC of the exact bearer token and lecture UUID; D1 never stores the raw token. A grant expires after at most 30 seconds and never later than the JWT expiry.
+4. On a D1 cache miss, the Worker calls the Supabase Edge Function `cloudflare-drive-authorize` over HTTPS, using the student token plus a separate 256-bit-or-stronger server-to-server secret. The Edge Function verifies the user with Supabase Auth and calls the existing server-only `get_authorized_drive_source` RPC. It returns only an opaque Drive file ID to the Worker, which stores that successful result in D1 for the short cache window.
 5. The Worker obtains a short-lived Google OAuth access token using a dedicated read-only Google service identity, then streams `files.get?alt=media` directly from Drive to the student.
 6. The Worker relays `200`, `206`, `416`, `Content-Range`, `Content-Length`, validators and byte-range behavior. It returns the upstream stream directly rather than buffering the video in Worker memory.
 
@@ -17,7 +17,7 @@ The browser never receives the Drive URL, Drive file ID, Google credential, Goog
 
 - **Google Drive stays the only storage for these lecture videos.** There is no R2 bucket, media migration, video copy, Oracle VM, or Oracle account in this design.
 - Cloudflare Workers replaces the Oracle VM as the request/streaming proxy.
-- Supabase continues to decide whether a student can watch a lecture.
+- Supabase remains the authority for identity and lecture permissions. D1 is only a 30-second maximum cache of previously successful playback grants; it is not a source of truth and does not contain student profile, enrolment, payment or course records.
 - Existing PDF/resource playback remains on the existing Supabase route.
 - LiveKit classroom recording storage/delivery using R2 is a separate feature and is not changed here.
 
@@ -26,6 +26,21 @@ The browser never receives the Drive URL, Drive file ID, Google credential, Goog
 Workers egress is not billed per GB. This does **not** make the entire service unlimited: the Workers Free plan has request and CPU quotas, and Google Drive API quotas/rate limits still apply. The browser's video player may issue multiple requests because of seeking, retries and byte ranges; count requests, not just lectures or students.
 
 Start on Workers Free and measure actual requests/day, CPU time, Google Drive API errors and playback concurrency in a Preview environment. Do not promise unlimited request volume. Upgrade only if measured usage requires it and the owner approves the recurring cost.
+
+## D1 authorization cache
+
+D1 reduces repeated Supabase Auth and authorization-RPC calls when the video player issues multiple HEAD/Range/seek requests. Only successful grants are cached. Denials and upstream authorization errors are never cached. The cache key is a keyed HMAC of the exact bearer token and lecture UUID, so neither the raw token nor a reusable token hash is stored. Each grant expires after 30 seconds at most and is capped by the JWT `exp` claim; Supabase still performs the full session and entitlement check on a cache miss.
+
+If D1 is unavailable or a lookup/write fails, the Worker falls back to the live Supabase authorization check. If Supabase cannot authorize the request, playback fails closed. A cached grant can remain usable for up to 30 seconds after a permission/session revocation; this is the explicit bounded-staleness tradeoff. Do not increase this window without reviewing revocation requirements. D1 read replication is not enabled for the initial rollout because its replicas are asynchronous and may serve stale authorization rows. Reconsider replication only after consistency and load tests.
+
+Create the database, copy its returned ID into `wrangler.toml`, and apply the schema:
+
+```sh
+npx wrangler d1 create statistics-lover-playback
+npx wrangler d1 migrations apply statistics-lover-playback --remote --config cloudflare/drive-proxy/wrangler.toml
+```
+
+The migration is in `cloudflare/drive-proxy/migrations`. Configure a separate HMAC secret (at least 32 random bytes) using `PLAYBACK_AUTH_CACHE_HMAC_SECRET`; do not reuse the Worker-to-Supabase shared secret.
 
 ## Google Drive preparation
 
@@ -48,6 +63,7 @@ Use the Cloudflare dashboard or Wrangler CLI under the owner's Cloudflare accoun
    - `ALLOWED_ORIGINS`: exact HTTPS origin(s) of the Statistics Lover web app, comma-separated, with no paths.
 3. Add Worker secrets through Wrangler or the Cloudflare dashboard:
    - `CLOUDFLARE_PROXY_SHARED_SECRET`: a locally generated random secret of at least 32 bytes.
+   - `PLAYBACK_AUTH_CACHE_HMAC_SECRET`: a different locally generated random secret of at least 32 bytes for HMAC cache keys.
    - `GOOGLE_SERVICE_ACCOUNT_EMAIL`: the dedicated Google service identity email.
    - `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`: the matching PEM private key.
 4. Set the same `CLOUDFLARE_PROXY_SHARED_SECRET` in Supabase Edge Function secrets. Never place it in a `VITE_*` variable.
@@ -68,6 +84,7 @@ Example Worker secret commands (run locally in a trusted terminal, not in chat):
 ```sh
 openssl rand -hex 32
 npx wrangler secret put CLOUDFLARE_PROXY_SHARED_SECRET --config cloudflare/drive-proxy/wrangler.toml
+npx wrangler secret put PLAYBACK_AUTH_CACHE_HMAC_SECRET --config cloudflare/drive-proxy/wrangler.toml
 npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_EMAIL --config cloudflare/drive-proxy/wrangler.toml
 npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY --config cloudflare/drive-proxy/wrangler.toml
 ```
@@ -77,7 +94,8 @@ Paste secret values only into the trusted terminal/dashboard prompt. The same ge
 
 - The Worker accepts only `GET`, `HEAD` and preflight `OPTIONS` for `/v1/lectures/{lecture-uuid}`; query strings and arbitrary upstream URLs are rejected.
 - The browser must provide its own Supabase bearer token. The Worker does not trust a user ID from the request.
-- Supabase Auth verifies the token, and the existing authorization RPC decides profile, enrollment, lecture publication/release and source access.
+- Every D1 cache miss goes through Supabase Auth and the existing authorization RPC, which decide session validity, profile, enrollment, lecture publication/release and source access. D1 hits reuse only a grant Supabase already approved, for at most 30 seconds.
+- The JWT expiry claim is parsed only to prevent a cache entry from outliving the token; it is not treated as proof of token authenticity.
 - The Worker and Supabase authorizer authenticate each other with a separate high-entropy shared secret. The Supabase service-role key remains inside Supabase only.
 - Google OAuth credentials and Drive file IDs remain server-side.
 - Exact allowed web origins are enforced. Responses use private/no-store headers and do not use shared CDN caching.
@@ -89,7 +107,7 @@ Paste secret values only into the trusted terminal/dashboard prompt. The same ge
 
 - Worker syntax and helper unit tests pass in CI; the Supabase authorization function passes Deno type-check.
 - Google service identity can read a video-only test folder and cannot read unrelated private Drive content.
-- Missing/invalid Origin, missing user token, wrong shared secret, expired/revoked login, non-enrolled user, unreleased lecture and arbitrary query/upstream URL are denied.
+- Missing/invalid Origin, missing user token, wrong shared secret, expired/revoked login, non-enrolled user, unreleased lecture and arbitrary query/upstream URL are denied. Verify a D1 cache hit, cache expiry, D1 read/write failure fallback, and the maximum 30-second revocation window.
 - An enrolled student with a released lecture can play the video.
 - Browser and Android playback work. Test initial load, HEAD, sequential download, Range/206, If-Range, invalid Range/416, seek forward/backward, pause/resume and cancelled requests.
 - Browser Network panel and application logs do not reveal a Drive URL/file ID, Google OAuth token, private key or shared secret.

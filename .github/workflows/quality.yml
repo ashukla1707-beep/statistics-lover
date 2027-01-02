@@ -47,3 +47,6 @@ jobs:
 
       - name: Check mobile push Edge Function
         run: deno check --config supabase/functions/mobile-push-dispatch/deno.json supabase/functions/mobile-push-dispatch/index.ts
+
+      - name: Test mobile push error classification
+        run: deno test supabase/functions/mobile-push-dispatch/pushError.deno.ts

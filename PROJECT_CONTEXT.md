@@ -1,3 +1,45 @@
+# PROJECT CONTEXT — D1 database provisioned (2027-01-02)
+
+- Owner provisioned Cloudflare D1 database `statistics-lover-playback` in APAC.
+- Database ID: `c48e049e-9ad0-45fc-b941-2a6daf6a6aeb`.
+- Remote migration `0001_playback_authorization_cache.sql` is applied and Wrangler reports no pending migrations.
+- Owner verified remote tables include `d1_migrations` and `playback_authorization_cache`; PR migration schema includes `cache_key`, `drive_file_id`, `expires_at`, and `created_at`.
+- Updated `cloudflare/drive-proxy/wrangler.toml` on `feature/cloudflare-drive-proxy` with the real D1 database ID, retaining the required binding name `PLAYBACK_DB`.
+- Next: owner pulls latest branch, configure a unique 32-byte-or-stronger `PLAYBACK_AUTH_CACHE_HMAC_SECRET` via Wrangler secret prompt without exposing it, then provision/check remaining Worker and Supabase secrets and Preview deployment. Do not deploy Production.
+
+---
+
+# PROJECT CONTEXT — Cloudflare D1 provisioning handoff (2027-01-02)
+
+- PR #109 now includes D1 cache code, schema, Worker binding, daily expiry cleanup, and provisioning steps.
+- Latest branch quality run #1496 succeeded on commit `68266c3918cd0163746c708b5a03c6009f8f0e95`. Cloudflare Workers Builds preview build also reported success for the branch. Neither check proves a D1 database exists, that its migration has been applied, or that playback works.
+- Attempted to provision D1 from the available execution environment. No Cloudflare API token, Cloudflare connector, or Wrangler CLI login is available; provisioning therefore could not be completed. No Cloudflare database was created and no remote migration was applied.
+- To complete in the owner's authenticated Cloudflare terminal, run:
+  ```sh
+  npx wrangler login
+  npx wrangler d1 create statistics-lover-playback --location apac --update-config --config cloudflare/drive-proxy/wrangler.toml
+  npx wrangler d1 migrations apply statistics-lover-playback --remote --config cloudflare/drive-proxy/wrangler.toml
+  ```
+  Verify the actual database UUID has replaced the placeholder in `wrangler.toml`. APAC is a primary-location hint, not a residency guarantee.
+- Then configure the Worker secret `PLAYBACK_AUTH_CACHE_HMAC_SECRET` using a separate random 32-byte-or-stronger value (never paste it into chat or commit it). Keep the existing Worker↔Supabase secret separate. Only then can the Worker use D1 at runtime.
+- PR #109 remains draft and unmerged. Vercel Preview remains rate limited. Production remains untouched.
+
+---
+
+# PROJECT CONTEXT — Cloudflare D1 playback authorization cache decision (2027-01-02)
+
+- Owner decision: add Cloudflare D1 to the Google Drive lecture playback architecture to reduce repeated Supabase authorization traffic.
+- Scope: D1 is a short-lived authorization cache for the Cloudflare Drive Worker only. It is not a replacement for Supabase Postgres/Auth and is not a replica of the full application database.
+- The Worker caches only successful `(bearer-token fingerprint, lecture UUID) -> Drive file ID` grants. The cache key is an HMAC of the exact token and lecture UUID using a dedicated secret; raw access tokens are never stored in D1. The Drive file ID remains server-side and is never returned to the browser.
+- Cache TTL is capped at 30 seconds and also capped by the access token's `exp`. The Worker reads D1 first; on a miss it performs the existing Supabase Edge Function call, which verifies the Supabase session and invokes `get_authorized_drive_source`. Only successful results are cached. Denials/errors are not cached.
+- If D1 read/write fails, use the existing live Supabase authorization check. If Supabase cannot authorize, fail closed. A permission/session revocation may take up to 30 seconds to affect an already-cached grant; this bounded-staleness tradeoff must be included in acceptance tests and reviewed before Production.
+- Initial rollout must not enable D1 read replication for authorization grants because D1 replicas are asynchronous and can serve stale reads. Revisit only after consistency and load testing.
+- D1 stores no profile, email, enrolment, payment, batch, or course records. It contains only opaque cache keys, Drive file IDs and expiry timestamps.
+- This reduces repeated Supabase Auth/RPC checks for HEAD/Range/seek requests. The Worker remains responsible for streaming media bytes directly from Google Drive; D1 does not store videos and does not itself reduce Google Drive API usage or other Supabase endpoints.
+- PR #109 now includes the D1 schema/binding, 30-second HMAC-keyed playback-grant cache, failure-path tests, daily expired-row cleanup and setup instructions. GitHub Actions Quality run #1495 passed on commit `da6e381674b2cc2559c90b8c4da3002ca141fe48`. Preview validation is still pending: the Vercel status remains blocked by the daily deployment rate limit. The D1 database itself, Cloudflare credentials and secrets have not been provisioned by this code change. Production remains untouched.
+
+---
+
 ## LATEST PROJECT UPDATE — Supabase egress and log-query optimization plan (2027-01-02)
 
 ### Why this investigation was opened
@@ -4608,3 +4650,69 @@ The current schema associates students with batches, not individual subject enro
 - Rollback-only Dev database acceptance passed for token registration, private queue, push priority, content, assignments, live-class schedule/start, test schedule/reminders and urgent announcements. All test data and schema changes were rolled back.
 - Firebase project configuration is not yet available in this repository. Register Android package \`com.statisticslover.app\` in Firebase and provide \`google-services.json\` (or the base64 GitHub Actions secret \`FIREBASE_GOOGLE_SERVICES_JSON\`), plus the FCM service-account JSON and dispatch secret before actual device delivery can be exercised.
 - Neither branch is merged. No Supabase migration, Edge Function deployment, Vercel deployment, APK publication or Production change has been performed.
+
+
+### Cloudflare protected Google Drive lecture playback — final architecture decision (2027-01-02)
+
+- Owner confirmed the final architecture: Google Drive remains the only storage/source of truth for lecture videos; Cloudflare Workers is the authenticated streaming proxy; Supabase remains the authorization and source-link authority. No lecture-video migration/copy to R2, Supabase Storage or Cloudflare Stream. Oracle VM/account/proxy is no longer part of this plan.
+- Scope: route only lecture video playback through the new Cloudflare Worker. Keep PDF/learning-resource access on the existing Supabase playback route. Keep the separate LiveKit classroom-recording → private Cloudflare R2 workflow unchanged.
+- Added Worker at `cloudflare/drive-proxy/`. It authenticates to Google using a dedicated read-only service identity and streams Drive `files.get?alt=media` responses directly. It validates exact web origins, checks one byte range, relays GET/HEAD, 200/206/416 and media headers, uses private/no-store responses, and does not buffer whole video files in Worker memory.
+- Added `supabase/functions/cloudflare-drive-authorize/index.ts`. Worker calls it with the student's Supabase token plus a separate high-entropy shared secret. Edge Function verifies the user using Supabase Auth and calls the existing server-only `get_authorized_drive_source` RPC; only an opaque Drive file ID is returned to Worker. Deploy it with normal JWT verification enabled. Supabase service-role key remains inside Supabase.
+- The browser keeps the same-origin opaque lecture UUID player route. When `VITE_CLOUDFLARE_PLAYBACK_URL` is configured, the Service Worker sends the user token + UUID + Range/If-Range to Cloudflare; it never sees a Drive URL, Drive file ID or Google credential. PDFs/resources continue via the current Supabase path. `VITE_CLOUDFLARE_SUPABASE_FALLBACK` defaults true only for rollout while old link-access playback is still available; set false before restricting videos to the service identity, so Cloudflare outage fails closed rather than bypassing Google permissions through the legacy route.
+- Cost objective: begin on Workers Free. Workers egress has no per-GB fee, but Free has request/CPU/memory/subrequest limits; each browser media/Range request counts. Google Drive quotas/rate limits and the Google account's storage/terms continue to apply. Do not describe the architecture as unlimited or guarantee zero overall cost until real Preview usage has been measured.
+- Google setup must use a dedicated read-only service identity with access only to a video-only folder or individual lecture videos. Do not share PDFs or resource directories with it. Prove service identity access first; only after Preview security and playback tests pass should video files be switched from anyone-link access to restricted access. Do not change PDF/resource sharing.
+- New code branch is `feature/cloudflare-drive-proxy`, created from current `develop` to avoid the old Oracle PR's divergence. The earlier Oracle-based draft PR #108 is obsolete and must not be merged; a replacement draft PR will carry the Cloudflare implementation.
+- No Cloudflare Worker/account/domain/secrets, Google service-account credentials or Drive permissions, Supabase Edge secrets/deployments, Vercel environment variables, or Production systems have been created/changed. Production remains untouched.
+- Required before Production: run CI; deploy only to Cloudflare Preview; verify service-account-only Drive access, allowed Origin behavior, no credential/file-ID leakage, missing/expired/revoked user denial, unenrolled/unreleased denial, enrolled+released playback success, HEAD, Range/If-Range/206/416, forward/back seek, pause/resume, cancellation, browser+Android, concurrent streams and Google rate limits. Measure Worker CPU/request quotas and actual request volume; apply rate limiting/alerts if needed. Only move to Production after all checks pass and owner explicitly approves.
+
+
+---
+
+## LATEST UPDATE — Manual Google Drive link playback (2027-01-02)
+
+- Owner selected the manual-link workflow instead of creating a Google Cloud service account.
+- Admins continue pasting Google Drive video links through the existing Statistics Lover workflow. No Google Cloud project, Drive API enablement, service account or private key is required for this option.
+- Worker implementation in PR #109 was changed to fetch the authorized Drive file ID through Google's public download endpoints (drive.usercontent.google.com with drive.google.com/uc fallback) and stream the response server-side. It does not redirect the browser to Drive or return the original Drive URL/file ID.
+- This option requires each lecture video file to be shared as Anyone with the link — Viewer. Supabase still checks the student's session, enrollment, lecture release and access before the Worker can retrieve the opaque file ID. D1 caches only successful grants for at most 30 seconds.
+- Security limitation: this hides the source URL from the Statistics Lover frontend, but the underlying Drive file is publicly retrievable by anyone who independently obtains its link. This is not private Drive storage or DRM; authorized students can still capture delivered media. Do not claim that the Drive files are private.
+- Compatibility limitation: Google Drive public download endpoints may return confirmation pages, throttle requests or fail to honor byte ranges for some large files. Preview must validate representative file sizes, HEAD, Range/206/416, seeking, cancellation, concurrency and that no Drive URL/file ID appears in browser-visible responses before the Worker is considered ready.
+- Supabase remains the authorization authority; D1 remains a 30-second max cache; Cloudflare Worker remains the streaming proxy. PDFs/resources and LiveKit/R2 workflow remain unchanged.
+- Removed Google service-account OAuth token minting and related Worker environment requirements from the implementation. Updated the Worker README to document public-link requirements and limitations.
+- Cloudflare secrets already provisioned by owner: PLAYBACK_AUTH_CACHE_HMAC_SECRET and CLOUDFLARE_PROXY_SHARED_SECRET. The same shared secret was added to the Supabase Edge Function secrets. Never record secret values in this file or Git.
+- The owner locally configured Supabase URL, publishable key and allowed origin in wrangler.toml; verify and safely commit non-secret configuration later. Never commit secret values.
+- No Worker code deployment, Supabase function deployment, Vercel Preview deployment, Drive permission change or Production cutover has been performed as part of this update. PR #109 remains draft/unmerged pending CI and end-to-end Preview validation.
+
+
+---
+
+# PROJECT CONTEXT — Custom production domain connected (2027-01-02)
+
+- Owner purchased `statisticslover.in` through Hostinger and connected it to the existing Vercel `statistics-lover` project.
+- Primary domain: `https://statisticslover.in`; `https://www.statisticslover.in` is configured as a permanent (308) redirect to the apex domain.
+- Hostinger nameservers remain in place (`nova.dns-parking.com`, `cosmos.dns-parking.com`); no nameserver change was made.
+- Hostinger DNS records set: apex A records `216.198.79.1` and `64.29.17.1`; `www` CNAME `5eb55e2eac4efacc.vercel-dns-017.com`. Existing Hostinger email MX, SPF, DMARC, DKIM, autodiscover and autoconfig records were preserved.
+- Vercel reports both domain entries verified and DNS configuration without conflicts. Initially TLS failed while Vercel showed “Generating SSL Certificate”; owner subsequently confirmed both HTTPS addresses now load successfully.
+- Keep both `https://statisticslover.in` and `https://statistics-lover.vercel.app` accepted as web origins during transition. Update Cloudflare Worker `ALLOWED_ORIGINS` to include both exact origins before testing playback on the custom domain. Do not remove the Vercel origin until the custom-domain rollout is fully validated.
+- The Worker config currently contains owner-local values in the working copy; do not overwrite or commit local secrets/configuration accidentally. The repository version of `cloudflare/drive-proxy/wrangler.toml` has placeholder Supabase values. Preserve the real local configuration and update only the allowed-origin value locally unless a deliberate safe configuration commit is agreed.
+- Domain is attached to the Vercel project as Production. This does not mean the Cloudflare playback Worker, Supabase authorization function, OAuth/redirect allowlists, payment callbacks, app links or Android asset links have been migrated. Audit and update those separately where applicable. No Production deployment or Worker rollout was performed as part of DNS setup.
+
+
+## PR #109 — Cloudflare playback deployment wiring correction (2027-01-02)
+
+- Root cause confirmed by direct HTTP tests: the dedicated manually deployed Worker is **reachable** at `https://statistics-lover-drive-proxy.hiddenlovewithstatistics.workers.dev`; its `/healthz` endpoint returns HTTP 200. Earlier 404 results came from probing incorrect Git-integrated Preview worker hostnames, not the dedicated Worker hostname. The Cloudflare GitHub integration is building the repository-root `wrangler.jsonc` Worker named `statistics-lover`, which is a different Worker from the dedicated playback Worker configured in `cloudflare/drive-proxy/wrangler.toml`.
+- Direct CORS preflight to the dedicated Worker from the Vercel PR Preview origins returned HTTP 403 `Origin is not allowed`. This is the immediate playback blocker: the live Worker runtime's `ALLOWED_ORIGINS` setting has not been updated to include the actual Preview origin(s). A source-file edit alone does not update the already deployed Worker runtime variable.
+- Vercel Preview `VITE_CLOUDFLARE_PLAYBACK_URL` was corrected to the dedicated Worker hostname above, scoped only to the `feature/cloudflare-drive-proxy` Preview environment. No Production variables were changed.
+- `cloudflare/drive-proxy/wrangler.toml` now lists the current Vercel Preview origin in the source configuration. The Cloudflare dashboard deployment for the dedicated Worker must be updated/redeployed so this allowlist reaches the live runtime. Wrangler credentials are not available in the current execution environment, so no Cloudflare deployment was claimed.
+- Remove the incorrect Git-integrated Worker hostname from the frontend CSP; the correct dedicated Worker hostname is allowed. The root `wrangler.jsonc` config is for a separate Worker named `statistics-lover`; do not confuse it with the nested dedicated playback Worker config.
+- Vercel Free plan deployment limit was reached during this work. The updated Preview env value is saved, but a new Vercel build may have to wait until the deployment quota resets. The previous READY Preview build contains the prior Worker URL and cannot validate this correction.
+- Next: in Cloudflare Dashboard → Workers & Pages → `statistics-lover-drive-proxy` → Settings → Variables and Secrets, set the plain text `ALLOWED_ORIGINS` variable to the exact comma-separated origins in `cloudflare/drive-proxy/wrangler.toml`, save/deploy, then verify OPTIONS returns 204 for the actual Vercel Preview origin. Once Vercel can deploy again, rebuild the feature Preview and test authenticated playback, byte ranges/seeking and access denials. Do not merge or change Production until these pass.
+
+
+## PR #109 stable Preview origin verification (2027-01-02)
+
+- The current Vercel READY deployment exposes stable Git branch alias `https://statistics-lover-git-feature-cloudflare-98ab91-statistics-lover.vercel.app`. Use this alias for Preview testing rather than per-deployment URLs, which rotate and can fail strict Worker CORS.
+- Live test of dedicated Worker `https://statistics-lover-drive-proxy.hiddenlovewithstatistics.workers.dev/healthz` returned HTTP 200 with `{"status":"ok"}`.
+- Live CORS preflight from the stable Vercel branch alias returned HTTP 204 and `Access-Control-Allow-Origin` exactly matching the alias; `authorization`, `range`, and `if-range` were allowed.
+- Stable Vercel branch alias returned HTTP 200. Its CSP `connect-src` contains the dedicated playback Worker hostname.
+- Vercel Preview `VITE_CLOUDFLARE_PLAYBACK_URL` is configured to the dedicated Worker hostname and scoped to `feature/cloudflare-drive-proxy` Preview only.
+- Infrastructure/CORS wiring is now verified. Actual authenticated recording playback, seeking, device behavior and authorization-denial tests remain required before merge. No Production configuration changes; PR remains draft.

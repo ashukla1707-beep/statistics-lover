@@ -7,3 +7,10 @@ workers_dev = true
 SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY"
 ALLOWED_ORIGINS = "https://YOUR_STATISTICS_LOVER_DOMAIN"
+
+
+[[d1_databases]]
+binding = "PLAYBACK_DB"
+database_name = "statistics-lover-playback"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"

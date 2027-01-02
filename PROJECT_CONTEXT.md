@@ -4649,3 +4649,12 @@ The owner-approved next task from the earlier release milestone remains the high
 - Updated the Oracle deployment guide and root `.env.example` with the private-folder and fail-closed cutover sequence.
 - Added `node --check ../../public/sw.js` to the Oracle proxy test script so the browser Service Worker is syntax-checked in CI along with the Node proxy and four security helper tests.
 - The draft PR's GitHub Actions run `53252393469` at commit `0d1bd24c8360747d81d786bc638dd40178fe5273` PASSED the Node proxy syntax/security tests, Deno typecheck for `oracle-drive-authorize`, migration check, root TypeScript, SVG tests, lint and build. The later run with the explicit fallback switch and Service Worker syntax test was still running at the latest status check; update this section with its final result before marking the code phase validated.
+
+### OCI public IPv4 cost gate clarification — 2027-01-02
+
+- Before provisioning a public Oracle playback endpoint, check the complete estimate in the actual tenancy Console. Oracle's current Always Free list explicitly states that the E2.1.Micro includes one public IP address, but does not make the same explicit public-IP inclusion statement for A1. It also says assigning a public IPv4 to compute is optional. Do not infer that an A1 public IPv4 is free merely because the A1 compute shape is Always Free.
+- The owner requires a genuinely zero-additional-cost deployment. Create no OCI VM/network/IP/DNS resource until the full intended configuration is visibly marked Always Free / $0 in the tenancy Console. If A1 public IPv4 or any dependency is chargeable, stop and reassess instead of proceeding or upgrading the tenancy. E2.1.Micro explicitly includes a public IP but has only 1 GB RAM and up to 50 Mbps internet bandwidth; test it for concurrency before considering it.
+- Official Oracle reference checked 2027-01-02: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
+- The Oracle proxy README now includes this hard cost gate. No resources were created while researching this distinction.
+- Latest complete GitHub quality workflow at commit `c1751458ad902cf6aa9df24fba7ea59eea4b6ccb` (run ID `53252769413`) PASSED: proxy + Service Worker syntax/security tests, Supabase authorizer Deno typecheck, migration check, root TypeScript, unit tests, lint and build.
+- Latest subsequent README-only update adds the public IPv4 cost gate. Its CI may still be in progress; check the newest PR run before finalizing any further code validation.

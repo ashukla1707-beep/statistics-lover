@@ -308,6 +308,31 @@ type DrivePlaybackSessionMessage = {
   publishableKey?: string
   supabaseUrl?: string
   expiresAt?: number
+  oraclePlaybackUrl?: string
+}
+
+function configuredOraclePlaybackUrl(): string | undefined {
+  const value = import.meta.env.VITE_ORACLE_PLAYBACK_URL?.trim()
+  if (!value) return undefined
+
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new Error('VITE_ORACLE_PLAYBACK_URL must be a valid HTTPS origin.')
+  }
+  const localDevelopment = ['localhost', '127.0.0.1'].includes(url.hostname)
+  if (
+    (url.protocol !== 'https:' && !(localDevelopment && url.protocol === 'http:'))
+    || url.username
+    || url.password
+    || url.pathname !== '/'
+    || url.search
+    || url.hash
+  ) {
+    throw new Error('VITE_ORACLE_PLAYBACK_URL must be an HTTPS origin without a path.')
+  }
+  return url.origin
 }
 
 function postDrivePlaybackSession(worker: ServiceWorker, message: DrivePlaybackSessionMessage): Promise<void> {
@@ -320,7 +345,7 @@ function postDrivePlaybackSession(worker: ServiceWorker, message: DrivePlaybackS
     channel.port1.onmessage = (event: MessageEvent<{ ok?: boolean; error?: string; version?: number }>) => {
       window.clearTimeout(timeout)
       channel.port1.close()
-      if (event.data?.ok && (message.type !== 'PING_DRIVE_SESSION_WORKER' || event.data.version === 2)) resolve()
+      if (event.data?.ok && (message.type !== 'PING_DRIVE_SESSION_WORKER' || event.data.version === 3)) resolve()
       else reject(new Error(event.data?.error || 'This browser needs the latest secure playback worker.'))
     }
     worker.postMessage(message, [channel.port2])
@@ -344,6 +369,7 @@ export async function syncStudentDrivePlaybackSession(
     publishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim(),
     supabaseUrl: import.meta.env.VITE_SUPABASE_URL?.trim(),
     expiresAt,
+    oraclePlaybackUrl: configuredOraclePlaybackUrl(),
   })
 }
 
@@ -407,6 +433,7 @@ async function loadStudentDrivePlaybackRoute(
     publishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim(),
     supabaseUrl: import.meta.env.VITE_SUPABASE_URL?.trim(),
     expiresAt: data.session.expires_at,
+    oraclePlaybackUrl: configuredOraclePlaybackUrl(),
   })
 
   return new URL(

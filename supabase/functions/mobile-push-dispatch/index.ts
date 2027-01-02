@@ -1,3 +1,4 @@
+import { isTerminalFcmFailure } from "./pushError.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { importPKCS8, SignJWT } from "npm:jose@6";
@@ -155,7 +156,7 @@ async function sendPush(account: ServiceAccount, accessToken: string, job: PushJ
   if (response.ok && payload.name) return { ok: true as const, messageId: payload.name };
   const status = payload.error?.status ?? "";
   const message = payload.error?.message ?? `FCM HTTP ${response.status}`;
-  const terminal = status === "UNREGISTERED" || status === "SENDER_ID_MISMATCH";
+  const terminal = isTerminalFcmFailure(status, message);
   return { ok: false as const, terminal, message: `${status}: ${message}`.slice(0, 1000) };
 }
 

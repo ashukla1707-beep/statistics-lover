@@ -14,3 +14,7 @@ binding = "PLAYBACK_DB"
 database_name = "statistics-lover-playback"
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
 migrations_dir = "migrations"
+
+
+[triggers]
+crons = ["17 0 * * *"]

@@ -4706,3 +4706,13 @@ The current schema associates students with batches, not individual subject enro
 - Remove the incorrect Git-integrated Worker hostname from the frontend CSP; the correct dedicated Worker hostname is allowed. The root `wrangler.jsonc` config is for a separate Worker named `statistics-lover`; do not confuse it with the nested dedicated playback Worker config.
 - Vercel Free plan deployment limit was reached during this work. The updated Preview env value is saved, but a new Vercel build may have to wait until the deployment quota resets. The previous READY Preview build contains the prior Worker URL and cannot validate this correction.
 - Next: in Cloudflare Dashboard → Workers & Pages → `statistics-lover-drive-proxy` → Settings → Variables and Secrets, set the plain text `ALLOWED_ORIGINS` variable to the exact comma-separated origins in `cloudflare/drive-proxy/wrangler.toml`, save/deploy, then verify OPTIONS returns 204 for the actual Vercel Preview origin. Once Vercel can deploy again, rebuild the feature Preview and test authenticated playback, byte ranges/seeking and access denials. Do not merge or change Production until these pass.
+
+
+## PR #109 stable Preview origin verification (2027-01-02)
+
+- The current Vercel READY deployment exposes stable Git branch alias `https://statistics-lover-git-feature-cloudflare-98ab91-statistics-lover.vercel.app`. Use this alias for Preview testing rather than per-deployment URLs, which rotate and can fail strict Worker CORS.
+- Live test of dedicated Worker `https://statistics-lover-drive-proxy.hiddenlovewithstatistics.workers.dev/healthz` returned HTTP 200 with `{"status":"ok"}`.
+- Live CORS preflight from the stable Vercel branch alias returned HTTP 204 and `Access-Control-Allow-Origin` exactly matching the alias; `authorization`, `range`, and `if-range` were allowed.
+- Stable Vercel branch alias returned HTTP 200. Its CSP `connect-src` contains the dedicated playback Worker hostname.
+- Vercel Preview `VITE_CLOUDFLARE_PLAYBACK_URL` is configured to the dedicated Worker hostname and scoped to `feature/cloudflare-drive-proxy` Preview only.
+- Infrastructure/CORS wiring is now verified. Actual authenticated recording playback, seeking, device behavior and authorization-denial tests remain required before merge. No Production configuration changes; PR remains draft.

@@ -3,6 +3,11 @@ import {
   isValidSingleByteRange,
   parseAllowedOrigins,
 } from './security.mjs';
+import {
+  deletePlaybackAuthorizationCache,
+  lookupPlaybackAuthorizationCache,
+  storePlaybackAuthorizationCache,
+} from './authorization-cache.mjs';
 
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GOOGLE_DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
@@ -135,12 +140,22 @@ function bearerToken(request) {
 }
 
 async function resolveAuthorizedDriveFile(lectureId, userToken, env, signal) {
-  const supabaseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '');
+  const supabaseUrl = env.SUPABASE_URL?.trim().replace(/\\/$/, '');
   const publishableKey = env.SUPABASE_PUBLISHABLE_KEY?.trim();
   const sharedSecret = env.CLOUDFLARE_PROXY_SHARED_SECRET?.trim();
   if (!supabaseUrl || !publishableKey || !sharedSecret || sharedSecret.length < 32) {
     throw Object.assign(new Error('The protected video service is not configured.'), { status: 503 });
   }
+
+  // Cache keys are HMACs of the exact bearer token and lecture ID. Raw tokens are
+  // never written to D1. Cache hits are bounded by both token expiry and 30 seconds.
+  const playbackCache = await lookupPlaybackAuthorizationCache({
+    db: env.PLAYBACK_DB,
+    token: userToken,
+    lectureId,
+    secret: env.PLAYBACK_AUTH_CACHE_HMAC_SECRET,
+  });
+  if (playbackCache.fileId) return playbackCache.fileId;
 
   const response = await fetch(supabaseUrl + '/functions/v1/cloudflare-drive-authorize', {
     method: 'POST',
@@ -158,6 +173,9 @@ async function resolveAuthorizedDriveFile(lectureId, userToken, env, signal) {
 
   if (!response.ok) {
     await response.body?.cancel();
+    if ([401, 403, 404].includes(response.status)) {
+      await deletePlaybackAuthorizationCache(env.PLAYBACK_DB, playbackCache);
+    }
     if (response.status === 401) throw Object.assign(new Error('Sign in again to watch this recording.'), { status: 401 });
     if (response.status === 403) throw Object.assign(new Error('This recording is not available for your account.'), { status: 403 });
     if (response.status === 404) throw Object.assign(new Error('Recording not found.'), { status: 404 });
@@ -172,8 +190,15 @@ async function resolveAuthorizedDriveFile(lectureId, userToken, env, signal) {
   }
 
   if (!isValidDriveFileId(result?.fileId)) {
+    await deletePlaybackAuthorizationCache(env.PLAYBACK_DB, playbackCache);
     throw Object.assign(new Error('No authorized Google Drive recording was found.'), { status: 404 });
   }
+
+  await storePlaybackAuthorizationCache({
+    db: env.PLAYBACK_DB,
+    cache: playbackCache,
+    fileId: result.fileId,
+  });
   return result.fileId;
 }
 

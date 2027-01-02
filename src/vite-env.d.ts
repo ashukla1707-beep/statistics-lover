@@ -8,6 +8,7 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_ANON_KEY?: string
   readonly VITE_LIVE_PROVIDER?: string
   readonly VITE_VIDEO_PROVIDER?: string
+  readonly VITE_ORACLE_PLAYBACK_URL?: string
 }
 
 interface ImportMeta {

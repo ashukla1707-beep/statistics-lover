@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getJwtExpiration,
-  isValidDriveFileId,
+  isAllowedOrigin,\n  isValidDriveFileId,
   isValidSingleByteRange,
   parseAllowedOrigins,
   parseGoogleDriveFileId,
@@ -49,6 +49,21 @@ test('allows only exact HTTPS origins', () => {
   assert.throws(() => parseAllowedOrigins('http://statisticslover.com'));
 });
 
+
+test('allows this project’s immutable Vercel Preview deployment origins without allowing arbitrary Vercel apps', () => {
+  const allowed = parseAllowedOrigins('https://statisticslover.in');
+  assert.equal(isAllowedOrigin(
+    'https://statistics-lover-7r7ni0f9v-statistics-lover.vercel.app',
+    allowed,
+  ), true);
+  assert.equal(isAllowedOrigin(
+    'https://statistics-lover-git-feature-cloudflare-98ab91-statistics-lover.vercel.app',
+    allowed,
+  ), true);
+  assert.equal(isAllowedOrigin('https://some-other-app.vercel.app', allowed), false);
+  assert.equal(isAllowedOrigin('https://statistics-lover-preview.vercel.app.evil.example', allowed), false);
+  assert.equal(isAllowedOrigin('http://statistics-lover-7r7ni0f9v-statistics-lover.vercel.app', allowed), false);
+});
 
 test('reads JWT expiry only as a cache lifetime bound', () => {
   const payload = Buffer.from(JSON.stringify({ exp: 1900000000 })).toString('base64url');

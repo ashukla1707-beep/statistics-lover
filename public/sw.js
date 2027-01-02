@@ -1,4 +1,4 @@
-const CACHE_NAME='statistics-lover-static-v20'
+const CACHE_NAME='statistics-lover-static-v21'
 const SHELL=['/','/manifest.webmanifest','/brand/statistics-lover-logo-clean.jpg?v=20261004-5']
 self.addEventListener('install',(event)=>{
   event.waitUntil(caches.open(CACHE_NAME).then((cache)=>cache.addAll(SHELL)).then(()=>self.skipWaiting()))
@@ -17,22 +17,22 @@ const DRIVE_SESSION_DB='statistics-lover-drive-session'
 const DRIVE_SESSION_STORE='session'
 const DRIVE_SESSION_KEY='current'
 
-function normalizeOraclePlaybackUrl(value){
+function normalizeCloudflarePlaybackUrl(value){
   if(!value)return null
   try{
     const url=new URL(String(value))
     const localDevelopment=['localhost','127.0.0.1'].includes(url.hostname)
     if((url.protocol!=='https:'&&!(localDevelopment&&url.protocol==='http:'))||url.username||url.password||url.pathname!=='/'||url.search||url.hash){
-      throw new Error('The Oracle playback endpoint must be an HTTPS origin.')
+      throw new Error('The Cloudflare playback endpoint must be an HTTPS origin.')
     }
     return url.origin
   }catch{
-    throw new Error('The Oracle playback endpoint is invalid.')
+    throw new Error('The Cloudflare playback endpoint is invalid.')
   }
 }
 
-async function fetchOracleLectureRoute(request,lectureId,session){
-  const target=new URL('/v1/lectures/'+encodeURIComponent(lectureId),session.oraclePlaybackUrl)
+async function fetchCloudflareLectureRoute(request,lectureId,session){
+  const target=new URL('/v1/lectures/'+encodeURIComponent(lectureId),session.cloudflarePlaybackUrl)
   const headers=new Headers({
     authorization:'Bearer '+session.accessToken,
     accept:request.headers.get('accept')||'video/mp4, */*;q=0.5',
@@ -130,7 +130,7 @@ self.addEventListener('message',(event)=>{
   event.waitUntil((async()=>{
     try{
       if(message.type==='PING_DRIVE_SESSION_WORKER'){
-        reply&&reply.postMessage({ok:true,version:3})
+        reply&&reply.postMessage({ok:true,version:4})
         return
       }else if(message.type==='SET_DRIVE_SESSION'){
         if(!message.accessToken||!message.publishableKey||!message.supabaseUrl){
@@ -141,8 +141,8 @@ self.addEventListener('message',(event)=>{
           publishableKey:message.publishableKey,
           supabaseUrl:String(message.supabaseUrl).replace(/\/$/,''),
           expiresAt:Number(message.expiresAt||0),
-          oraclePlaybackUrl:normalizeOraclePlaybackUrl(message.oraclePlaybackUrl),
-          oracleSupabaseFallback:message.oracleSupabaseFallback!==false,
+          cloudflarePlaybackUrl:normalizeCloudflarePlaybackUrl(message.cloudflarePlaybackUrl),
+          cloudflareSupabaseFallback:message.cloudflareSupabaseFallback!==false,
         })
       }else if(message.type==='CLEAR_DRIVE_SESSION'){
         await clearDriveSession()
@@ -183,25 +183,25 @@ self.addEventListener('fetch',(event)=>{
           })
         }
 
-        // Lecture video bytes use Oracle when a server endpoint is configured.
+        // Lecture video bytes use Cloudflare when a server endpoint is configured.
         // Only the student's Supabase JWT and opaque lecture UUID are sent;
         // the Drive URL, file ID and Google credentials remain server-side.
-        if(driveMatch[1]==='lecture'&&session.oraclePlaybackUrl){
+        if(driveMatch[1]==='lecture'&&session.cloudflarePlaybackUrl){
           try{
-            return await fetchOracleLectureRoute(request,driveMatch[2],session)
+            return await fetchCloudflareLectureRoute(request,driveMatch[2],session)
           }catch(error){
             if(request.signal.aborted)throw error
             // After Drive files become private at Google, the old Supabase
             // downloader cannot fetch them. Disable fallback at that cutover
-            // so Oracle outages fail closed instead of silently routing media
+            // so Cloudflare outages fail closed instead of silently routing media
             // bytes back through Supabase.
-            if(session.oracleSupabaseFallback===false){
+            if(session.cloudflareSupabaseFallback===false){
               return new Response(JSON.stringify({error:'The secure video service is temporarily unavailable. Please try again shortly.'}),{
                 status:502,headers:{'content-type':'application/json','cache-control':'private, no-store'},
               })
             }
             // Transitional fallback only while Drive link access is retained.
-            // HTTP 4xx/5xx responses from Oracle are returned as-is.
+            // HTTP 4xx/5xx responses from Cloudflare are returned as-is.
           }
         }
 

@@ -1,3 +1,20 @@
+# PROJECT CONTEXT — Cloudflare D1 provisioning handoff (2027-01-02)
+
+- PR #109 now includes D1 cache code, schema, Worker binding, daily expiry cleanup, and provisioning steps.
+- Latest branch quality run #1496 succeeded on commit `68266c3918cd0163746c708b5a03c6009f8f0e95`. Cloudflare Workers Builds preview build also reported success for the branch. Neither check proves a D1 database exists, that its migration has been applied, or that playback works.
+- Attempted to provision D1 from the available execution environment. No Cloudflare API token, Cloudflare connector, or Wrangler CLI login is available; provisioning therefore could not be completed. No Cloudflare database was created and no remote migration was applied.
+- To complete in the owner's authenticated Cloudflare terminal, run:
+  ```sh
+  npx wrangler login
+  npx wrangler d1 create statistics-lover-playback --location apac --update-config --config cloudflare/drive-proxy/wrangler.toml
+  npx wrangler d1 migrations apply statistics-lover-playback --remote --config cloudflare/drive-proxy/wrangler.toml
+  ```
+  Verify the actual database UUID has replaced the placeholder in `wrangler.toml`. APAC is a primary-location hint, not a residency guarantee.
+- Then configure the Worker secret `PLAYBACK_AUTH_CACHE_HMAC_SECRET` using a separate random 32-byte-or-stronger value (never paste it into chat or commit it). Keep the existing Worker↔Supabase secret separate. Only then can the Worker use D1 at runtime.
+- PR #109 remains draft and unmerged. Vercel Preview remains rate limited. Production remains untouched.
+
+---
+
 # PROJECT CONTEXT — Cloudflare D1 playback authorization cache decision (2027-01-02)
 
 - Owner decision: add Cloudflare D1 to the Google Drive lecture playback architecture to reduce repeated Supabase authorization traffic.

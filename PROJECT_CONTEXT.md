@@ -4681,3 +4681,17 @@ The current schema associates students with batches, not individual subject enro
 - Cloudflare secrets already provisioned by owner: PLAYBACK_AUTH_CACHE_HMAC_SECRET and CLOUDFLARE_PROXY_SHARED_SECRET. The same shared secret was added to the Supabase Edge Function secrets. Never record secret values in this file or Git.
 - The owner locally configured Supabase URL, publishable key and allowed origin in wrangler.toml; verify and safely commit non-secret configuration later. Never commit secret values.
 - No Worker code deployment, Supabase function deployment, Vercel Preview deployment, Drive permission change or Production cutover has been performed as part of this update. PR #109 remains draft/unmerged pending CI and end-to-end Preview validation.
+
+
+---
+
+# PROJECT CONTEXT — Custom production domain connected (2027-01-02)
+
+- Owner purchased `statisticslover.in` through Hostinger and connected it to the existing Vercel `statistics-lover` project.
+- Primary domain: `https://statisticslover.in`; `https://www.statisticslover.in` is configured as a permanent (308) redirect to the apex domain.
+- Hostinger nameservers remain in place (`nova.dns-parking.com`, `cosmos.dns-parking.com`); no nameserver change was made.
+- Hostinger DNS records set: apex A records `216.198.79.1` and `64.29.17.1`; `www` CNAME `5eb55e2eac4efacc.vercel-dns-017.com`. Existing Hostinger email MX, SPF, DMARC, DKIM, autodiscover and autoconfig records were preserved.
+- Vercel reports both domain entries verified and DNS configuration without conflicts. Initially TLS failed while Vercel showed “Generating SSL Certificate”; owner subsequently confirmed both HTTPS addresses now load successfully.
+- Keep both `https://statisticslover.in` and `https://statistics-lover.vercel.app` accepted as web origins during transition. Update Cloudflare Worker `ALLOWED_ORIGINS` to include both exact origins before testing playback on the custom domain. Do not remove the Vercel origin until the custom-domain rollout is fully validated.
+- The Worker config currently contains owner-local values in the working copy; do not overwrite or commit local secrets/configuration accidentally. The repository version of `cloudflare/drive-proxy/wrangler.toml` has placeholder Supabase values. Preserve the real local configuration and update only the allowed-origin value locally unless a deliberate safe configuration commit is agreed.
+- Domain is attached to the Vercel project as Production. This does not mean the Cloudflare playback Worker, Supabase authorization function, OAuth/redirect allowlists, payment callbacks, app links or Android asset links have been migrated. Audit and update those separately where applicable. No Production deployment or Worker rollout was performed as part of DNS setup.

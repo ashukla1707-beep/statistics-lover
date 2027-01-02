@@ -33,12 +33,15 @@ D1 reduces repeated Supabase Auth and authorization-RPC calls when the video pla
 
 If D1 is unavailable or a lookup/write fails, the Worker falls back to the live Supabase authorization check. If Supabase cannot authorize the request, playback fails closed. A cached grant can remain usable for up to 30 seconds after a permission/session revocation; this is the explicit bounded-staleness tradeoff. Do not increase this window without reviewing revocation requirements. D1 read replication is not enabled for the initial rollout because its replicas are asynchronous and may serve stale authorization rows. Reconsider replication only after consistency and load tests.
 
-Create the database, copy its returned ID into `wrangler.toml`, and apply the schema:
+Authenticate Wrangler to the owner's Cloudflare account in a trusted terminal, then create the database with an APAC primary-location hint. Wrangler will write the actual database UUID into the configured D1 binding:
 
 ```sh
-npx wrangler d1 create statistics-lover-playback
+npx wrangler login
+npx wrangler d1 create statistics-lover-playback --location apac --update-config --config cloudflare/drive-proxy/wrangler.toml
 npx wrangler d1 migrations apply statistics-lover-playback --remote --config cloudflare/drive-proxy/wrangler.toml
 ```
+
+The `apac` value is a primary-location hint, not a data-residency guarantee. Do not commit a placeholder or fabricated database UUID. Confirm that `wrangler.toml` now contains the real `database_id` returned by Cloudflare before deploying the Worker.
 
 The migration is in `cloudflare/drive-proxy/migrations`. A daily Worker cron removes up to 10,000 expired entries; expired rows are never returned even before cleanup. Configure a separate HMAC secret (at least 32 random bytes) using `PLAYBACK_AUTH_CACHE_HMAC_SECRET`; do not reuse the Worker-to-Supabase shared secret.
 

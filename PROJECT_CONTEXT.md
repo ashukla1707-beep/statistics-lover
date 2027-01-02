@@ -8,7 +8,7 @@
 - Initial rollout must not enable D1 read replication for authorization grants because D1 replicas are asynchronous and can serve stale reads. Revisit only after consistency and load testing.
 - D1 stores no profile, email, enrolment, payment, batch, or course records. It contains only opaque cache keys, Drive file IDs and expiry timestamps.
 - This reduces repeated Supabase Auth/RPC checks for HEAD/Range/seek requests. The Worker remains responsible for streaming media bytes directly from Google Drive; D1 does not store videos and does not itself reduce Google Drive API usage or other Supabase endpoints.
-- PR #109 must include the D1 schema/binding, cache implementation, failure-path tests, setup instructions and measured Preview validation before merge. The database itself, Cloudflare credentials and secrets have not been provisioned by this code change. Production remains untouched.
+- PR #109 now includes the D1 schema/binding, 30-second HMAC-keyed playback-grant cache, failure-path tests, daily expired-row cleanup and setup instructions. GitHub Actions Quality run #1495 passed on commit `da6e381674b2cc2559c90b8c4da3002ca141fe48`. Preview validation is still pending: the Vercel status remains blocked by the daily deployment rate limit. The D1 database itself, Cloudflare credentials and secrets have not been provisioned by this code change. Production remains untouched.
 
 ---
 

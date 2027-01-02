@@ -1,0 +1,29 @@
+[Unit]
+Description=Statistics Lover protected Google Drive video proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=statistics-lover
+Group=statistics-lover
+WorkingDirectory=/opt/statistics-lover/drive-proxy
+EnvironmentFile=/etc/statistics-lover/drive-proxy.env
+ExecStart=/usr/bin/node /opt/statistics-lover/drive-proxy/src/server.mjs
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -59,13 +59,16 @@ function bearerToken(request) {
   return match?.[1] ?? null;
 }
 
-async function resolveAuthorizedDriveFile(lectureId, userToken, env, signal) {
+async function resolveAuthorizedDriveFile(lectureId, userToken, env) {
   const rawSupabaseUrl = env.SUPABASE_URL?.trim();
   const supabaseUrl = rawSupabaseUrl?.endsWith('/') ? rawSupabaseUrl.slice(0, -1) : rawSupabaseUrl;
   const publishableKey = env.SUPABASE_PUBLISHABLE_KEY?.trim() || env.SUPABASE_ANON_KEY?.trim();
   const sharedSecret = env.CLOUDFLARE_PROXY_SHARED_SECRET?.trim();
   if (!supabaseUrl || !publishableKey || !sharedSecret || sharedSecret.length < 32) {
-    throw Object.assign(new Error('The protected video service is not configured.'), { status: 503 });
+    throw Object.assign(new Error('The protected video service is not configured.'), {
+      status: 503,
+      playbackCode: 'worker_configuration',
+    });
   }
 
   // Cache keys are HMACs of the exact bearer token and lecture ID. Raw tokens are
@@ -78,19 +81,41 @@ async function resolveAuthorizedDriveFile(lectureId, userToken, env, signal) {
   });
   if (playbackCache.fileId) return playbackCache.fileId;
 
-  const response = await fetch(supabaseUrl + '/functions/v1/cloudflare-drive-authorize', {
-    method: 'POST',
-    headers: {
-      apikey: publishableKey,
-      authorization: 'Bearer ' + userToken,
-      'content-type': 'application/json',
-      'x-cloudflare-proxy-secret': sharedSecret,
-    },
-    body: JSON.stringify({ lectureId }),
-    cache: 'no-store',
-    redirect: 'error',
-    signal,
-  });
+  let response;
+  try {
+    // Do not forward the incoming media request's AbortSignal to this short
+    // authorization call. Browsers routinely cancel/recreate media requests
+    // while probing metadata and byte ranges; coupling that signal here can
+    // abort the authorization hop before Supabase receives it.
+    response = await fetch(supabaseUrl + '/functions/v1/cloudflare-drive-authorize', {
+      method: 'POST',
+      headers: {
+        apikey: publishableKey,
+        authorization: 'Bearer ' + userToken,
+        'content-type': 'application/json',
+        'x-cloudflare-proxy-secret': sharedSecret,
+      },
+      body: JSON.stringify({ lectureId }),
+      cache: 'no-store',
+      redirect: 'follow',
+    });
+  } catch {
+    throw Object.assign(new Error('The Supabase authorization service could not be reached.'), {
+      status: 502,
+      playbackCode: 'supabase_authorization_network',
+    });
+  }
+
+  // The project endpoint is fixed above. Refuse any redirect that leaves the
+  // configured Supabase origin, even though normal same-origin redirects are
+  // followed to support gateway canonicalization.
+  if (response.url && new URL(response.url).origin !== new URL(supabaseUrl).origin) {
+    await response.body?.cancel();
+    throw Object.assign(new Error('The Supabase authorization service returned an unexpected redirect.'), {
+      status: 502,
+      playbackCode: 'supabase_authorization_redirect',
+    });
+  }
 
   if (!response.ok) {
     await response.body?.cancel();
@@ -148,7 +173,7 @@ async function handleLectureRequest(request, lectureId, env, origin) {
   if (!isValidSingleByteRange(range)) return jsonError(400, 'Only one valid byte range may be requested.', origin);
   const userToken = bearerToken(request);
   if (!userToken) return jsonError(401, 'Sign in again to watch this recording.', origin);
-  const fileId = await resolveAuthorizedDriveFile(lectureId, userToken, env, request.signal);
+  const fileId = await resolveAuthorizedDriveFile(lectureId, userToken, env);
   const upstreamHeaders = new Headers({
     accept: 'video/mp4, application/octet-stream;q=0.9, */*;q=0.5',
     'accept-encoding': 'identity',
@@ -261,6 +286,7 @@ export default {
         status,
         status < 500 ? error.message : 'The protected video service is temporarily unavailable.',
         origin,
+        error?.playbackCode ? { 'x-playback-error-code': error.playbackCode } : {},
       );
     }
   },

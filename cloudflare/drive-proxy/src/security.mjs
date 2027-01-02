@@ -33,6 +33,28 @@ export function isValidSingleByteRange(value) {
   return Number.isSafeInteger(end) && start <= end;
 }
 
+export function isAllowedOrigin(value, allowedOrigins) {
+  if (typeof value !== 'string') return false;
+  if (allowedOrigins.has(value)) return true;
+
+  // Vercel creates a new immutable hostname for every Preview deployment.
+  // Restrict the wildcard to this project's deployment naming convention;
+  // never accept arbitrary *.vercel.app origins.
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:'
+      && parsed.origin === value
+      && parsed.pathname === '/'
+      && !parsed.search
+      && !parsed.hash
+      && !parsed.username
+      && !parsed.password
+      && /^statistics-lover-[a-z0-9-]+-statistics-lover\\.vercel\\.app$/i.test(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function parseAllowedOrigins(value) {
   const origins = String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
   if (origins.length === 0) throw new Error('ALLOWED_ORIGINS must contain at least one HTTPS origin.');

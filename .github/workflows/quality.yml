@@ -25,19 +25,16 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Install Oracle Drive proxy dependencies
-        run: npm install --prefix oracle/drive-proxy --ignore-scripts --no-audit --no-fund
-
-      - name: Test Oracle Drive proxy and security helpers
-        run: npm test --prefix oracle/drive-proxy
+      - name: Test Cloudflare Drive proxy and security helpers
+        run: npm test --prefix cloudflare/drive-proxy
 
       - name: Set up Deno
         uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
 
-      - name: Typecheck Oracle authorization function
-        run: deno check supabase/functions/oracle-drive-authorize/index.ts
+      - name: Typecheck Cloudflare authorization function
+        run: deno check supabase/functions/cloudflare-drive-authorize/index.ts
 
       - name: Check Supabase migration versions
         run: npm run check:migrations

@@ -4658,3 +4658,19 @@ The owner-approved next task from the earlier release milestone remains the high
 - The Oracle proxy README now includes this hard cost gate. No resources were created while researching this distinction.
 - Latest complete GitHub quality workflow at commit `c1751458ad902cf6aa9df24fba7ea59eea4b6ccb` (run ID `53252769413`) PASSED: proxy + Service Worker syntax/security tests, Supabase authorizer Deno typecheck, migration check, root TypeScript, unit tests, lint and build.
 - Latest subsequent README-only update adds the public IPv4 cost gate. Its CI may still be in progress; check the newest PR run before finalizing any further code validation.
+
+### Oracle account onboarding blocker — 2027-01-02
+
+- Owner confirmed no Oracle Cloud account/tenancy currently exists. Oracle VM deployment, Google-to-Oracle proxy integration tests and any OCI provisioning are blocked until the owner creates their own OCI Free Tier account.
+- Recommended signup route: https://signup.oraclecloud.com (Oracle India Free Tier FAQ also links to signup). During signup, select India as country and use accurate owner-controlled contact details, verify email/phone, then choose a home region carefully. Current official OCI region list confirms India South (Hyderabad, `ap-hyderabad-1`) and India West (Mumbai, `ap-mumbai-1`) are live.
+- Home region is immutable after tenancy creation and Always Free compute must be provisioned in the home region. Recommended first choice for the owner is Hyderabad; Mumbai is the alternative only if Hyderabad is unavailable/not offered or another owner constraint favors Mumbai. Do not complete the irreversible home-region selection without checking the displayed choices carefully.
+- Oracle's India Free Tier FAQ says one Free Trial/Always Free account per person is permitted, accurate/valid details are required, and accounts idle for 30 days or more may be considered abandoned. Do not attempt multiple accounts or inaccurate signup details.
+- Oracle requires a supported credit card or debit card that functions as a credit card (major card network, no PIN). PIN debit, prepaid and virtual/single-use cards are not accepted per the India FAQ. A temporary authorization hold may appear; Oracle says these holds are typically removed by the bank within 3–5 days and do not constitute an actual cloud-service charge.
+- Free Tier has a time-limited US$300 / 30-day trial promotion for eligible accounts plus separate Always Free resources that do not expire. For the zero-cost project objective, do not intentionally create trial-credit/paid-tier resources and do not upgrade to Pay As You Go. After signup, provision nothing until the actual Console's complete estimated cost shows the VM and every required network/public-IP resource as Always Free / $0.
+- Owner must create the account directly. Never request or store their Oracle password, OTP, full card details, private SSH key or API credentials in chat. Once signup is complete, only report the home region and optionally share a screenshot with sensitive data hidden; do not send credentials.
+- Official sources checked 2027-01-02:
+  - Signup steps and immutable home-region warning: https://docs.oracle.com/en-us/iaas/Content/GSG/Tasks/signingup_topic-Sign_Up_for_Free_Oracle_Cloud_Promotion.htm
+  - India Free Tier eligibility, payment method and temporary hold FAQ: https://www.oracle.com/in/cloud/free/faq/
+  - Always Free compute home-region requirement and resource limits: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
+  - Live India region list: https://www.oracle.com/in/cloud/public-cloud-regions/
+- No OCI account, tenancy, VM, VCN, public IP, DNS, Google service account, Google Drive folder permission, Supabase Edge secret/function or Vercel environment configuration has been created/changed.

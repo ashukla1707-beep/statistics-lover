@@ -40,7 +40,7 @@ npx wrangler d1 create statistics-lover-playback
 npx wrangler d1 migrations apply statistics-lover-playback --remote --config cloudflare/drive-proxy/wrangler.toml
 ```
 
-The migration is in `cloudflare/drive-proxy/migrations`. Configure a separate HMAC secret (at least 32 random bytes) using `PLAYBACK_AUTH_CACHE_HMAC_SECRET`; do not reuse the Worker-to-Supabase shared secret.
+The migration is in `cloudflare/drive-proxy/migrations`. A daily Worker cron removes up to 10,000 expired entries; expired rows are never returned even before cleanup. Configure a separate HMAC secret (at least 32 random bytes) using `PLAYBACK_AUTH_CACHE_HMAC_SECRET`; do not reuse the Worker-to-Supabase shared secret.
 
 ## Google Drive preparation
 

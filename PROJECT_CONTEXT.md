@@ -1,3 +1,17 @@
+# PROJECT CONTEXT — Cloudflare D1 playback authorization cache decision (2027-01-02)
+
+- Owner decision: add Cloudflare D1 to the Google Drive lecture playback architecture to reduce repeated Supabase authorization traffic.
+- Scope: D1 is a short-lived authorization cache for the Cloudflare Drive Worker only. It is not a replacement for Supabase Postgres/Auth and is not a replica of the full application database.
+- The Worker caches only successful `(bearer-token fingerprint, lecture UUID) -> Drive file ID` grants. The cache key is an HMAC of the exact token and lecture UUID using a dedicated secret; raw access tokens are never stored in D1. The Drive file ID remains server-side and is never returned to the browser.
+- Cache TTL is capped at 30 seconds and also capped by the access token's `exp`. The Worker reads D1 first; on a miss it performs the existing Supabase Edge Function call, which verifies the Supabase session and invokes `get_authorized_drive_source`. Only successful results are cached. Denials/errors are not cached.
+- If D1 read/write fails, use the existing live Supabase authorization check. If Supabase cannot authorize, fail closed. A permission/session revocation may take up to 30 seconds to affect an already-cached grant; this bounded-staleness tradeoff must be included in acceptance tests and reviewed before Production.
+- Initial rollout must not enable D1 read replication for authorization grants because D1 replicas are asynchronous and can serve stale reads. Revisit only after consistency and load testing.
+- D1 stores no profile, email, enrolment, payment, batch, or course records. It contains only opaque cache keys, Drive file IDs and expiry timestamps.
+- This reduces repeated Supabase Auth/RPC checks for HEAD/Range/seek requests. The Worker remains responsible for streaming media bytes directly from Google Drive; D1 does not store videos and does not itself reduce Google Drive API usage or other Supabase endpoints.
+- PR #109 must include the D1 schema/binding, cache implementation, failure-path tests, setup instructions and measured Preview validation before merge. The database itself, Cloudflare credentials and secrets have not been provisioned by this code change. Production remains untouched.
+
+---
+
 ## LATEST PROJECT UPDATE — Supabase egress and log-query optimization plan (2027-01-02)
 
 ### Why this investigation was opened

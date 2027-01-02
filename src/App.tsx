@@ -51,6 +51,7 @@ const MyOrdersPage=lazy(()=>import('./features/commerce/MyOrdersPage').then((mod
 const StudentReceiptPage=lazy(()=>import('./features/commerce/StudentReceiptPage').then((module)=>({default:module.StudentReceiptPage})))
 const NotificationsPage=lazy(()=>import('./features/communications/NotificationsPage').then((module)=>({default:module.NotificationsPage})))
 const TeacherWorkspacePage=lazy(()=>import('./features/teacher/TeacherWorkspacePage').then((module)=>({default:module.TeacherWorkspacePage})))
+const PrivacyPolicyPage=lazy(()=>import('./features/legal/PrivacyPolicyPage').then((module)=>({default:module.PrivacyPolicyPage})))
 
 function StartupLandingPage() {
   const { status } = useAuth()
@@ -327,6 +328,7 @@ export default function App() {
       <NativeReadySignal />
       <Routes>
       <Route path="recording-template" element={<RecordingTemplatePage />} />
+      <Route path="privacy" element={<PrivacyPolicyPage />} />
       <Route
         path="learn/:batchId/test/:scheduleId"
         element={

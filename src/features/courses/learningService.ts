@@ -309,6 +309,11 @@ type DrivePlaybackSessionMessage = {
   supabaseUrl?: string
   expiresAt?: number
   oraclePlaybackUrl?: string
+  oracleSupabaseFallback?: boolean
+}
+
+function configuredOracleSupabaseFallback(): boolean {
+  return import.meta.env.VITE_ORACLE_SUPABASE_FALLBACK?.trim().toLowerCase() !== 'false'
 }
 
 function configuredOraclePlaybackUrl(): string | undefined {
@@ -370,6 +375,7 @@ export async function syncStudentDrivePlaybackSession(
     supabaseUrl: import.meta.env.VITE_SUPABASE_URL?.trim(),
     expiresAt,
     oraclePlaybackUrl: configuredOraclePlaybackUrl(),
+    oracleSupabaseFallback: configuredOracleSupabaseFallback(),
   })
 }
 
@@ -434,6 +440,7 @@ async function loadStudentDrivePlaybackRoute(
     supabaseUrl: import.meta.env.VITE_SUPABASE_URL?.trim(),
     expiresAt: data.session.expires_at,
     oraclePlaybackUrl: configuredOraclePlaybackUrl(),
+    oracleSupabaseFallback: configuredOracleSupabaseFallback(),
   })
 
   return new URL(

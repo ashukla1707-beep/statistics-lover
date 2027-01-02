@@ -4,7 +4,6 @@ import {
   parseAllowedOrigins,
 } from './security.mjs';
 
-const UUID_PATTERN = /^[0-9a-f-]{36}$/i;
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GOOGLE_DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
@@ -17,21 +16,21 @@ function encodeBase64Url(value) {
   const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
   let binary = '';
   for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
-  return btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 function decodePem(pem) {
   const base64 = pem
     .replace(/-----BEGIN PRIVATE KEY-----/g, '')
     .replace(/-----END PRIVATE KEY-----/g, '')
-    .replace(/\\s/g, '');
+    .replace(/\s/g, '');
   const binary = atob(base64);
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
 async function getGooglePrivateKey(env) {
   googlePrivateKeyPromise ??= (async () => {
-    const pem = env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?.replace(/\\\\n/g, '\\n').trim();
+    const pem = env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?.replace(/\\n/g, '\n').trim();
     if (!pem || !pem.includes('BEGIN PRIVATE KEY')) {
       throw new Error('Google Drive service identity is not configured.');
     }
@@ -112,7 +111,6 @@ function corsHeaders(origin) {
     'access-control-allow-headers': 'authorization, range, if-range',
     'access-control-expose-headers': 'Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified',
     'access-control-max-age': '600',
-    'access-control-allow-credentials': 'false',
     'vary': 'Origin',
   };
 }
@@ -132,12 +130,12 @@ function jsonError(status, message, origin, extra = {}) {
 }
 
 function bearerToken(request) {
-  const match = (request.headers.get('authorization') || '').trim().match(/^Bearer\\s+(\\S+)$/i);
+  const match = (request.headers.get('authorization') || '').trim().match(/^Bearer\s+(\S+)$/i);
   return match?.[1] ?? null;
 }
 
 async function resolveAuthorizedDriveFile(lectureId, userToken, env, signal) {
-  const supabaseUrl = env.SUPABASE_URL?.trim().replace(/\\/$/, '');
+  const supabaseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '');
   const publishableKey = env.SUPABASE_PUBLISHABLE_KEY?.trim();
   const sharedSecret = env.CLOUDFLARE_PROXY_SHARED_SECRET?.trim();
   if (!supabaseUrl || !publishableKey || !sharedSecret || sharedSecret.length < 32) {
@@ -353,7 +351,7 @@ export default {
       return new Response('Origin is not allowed.', { status: 403 });
     }
 
-    const lectureMatch = url.pathname.match(/^\\/v1\\/lectures\\/([0-9a-f-]{36})$/i);
+    const lectureMatch = url.pathname.match(/^\/v1\/lectures\/([0-9a-f-]{36})$/i);
     if (!lectureMatch || url.search) return jsonError(404, 'Route not found.', origin);
 
     if (request.method === 'OPTIONS') {

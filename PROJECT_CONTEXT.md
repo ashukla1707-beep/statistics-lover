@@ -4550,3 +4550,36 @@ The owner-approved next task from the earlier release milestone remains the high
 - Verified merge commit and `develop` HEAD: `6da416eaacc5c88b8a7121e5f442f04db50d8c53`.
 - Post-merge Quality #1458 (run ID `53182149825`) PASSED migration-version validation, TypeScript, 33 tests, ESLint and production build.
 - Production branch, Production Supabase, and Production hosting were not changed by this merge. Development Edge Functions/migration deployments already recorded above remain Development-only.
+
+### Phase 1 research update — Oracle Cloud Always Free streaming-proxy candidate (2027-01-02)
+
+- User asked to investigate Oracle Cloud as an alternative to Cloudflare Workers for relaying private Google Drive lecture videos without additional monthly cost.
+- Official Oracle Always Free documentation currently lists:
+  - VM.Standard.A1.Flex: 1,500 OCPU-hours and 9,000 GB-hours per month, equivalent to 2 OCPUs and 12 GB RAM; available only in the tenancy home region.
+  - Up to two VM.Standard.E2.1.Micro instances, each with 1/8 OCPU, 1 GB RAM and up to 50 Mbps internet bandwidth.
+  - 200 GB total Block Volume in the home region.
+  - 10 TB/month outbound data transfer included in Always Free.
+  - Ampere A1 networking scales at 1 Gbps per OCPU (2 Gbps at the full 2-OCPU allowance).
+  - India OCI commercial regions include Mumbai (ap-mumbai-1) and Hyderabad (ap-hyderabad-1); each listed with one availability domain. Since Always Free compute is home-region-only, the account's home region must be checked before design/provisioning.
+  - Official references: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm ; https://docs.oracle.com/en-us/iaas/Content/Compute/References/computeshapes.htm ; https://docs.oracle.com/en-us/iaas/Content/General/Concepts/regions.htm ; https://www.oracle.com/in/cloud/public-cloud-regions/
+- At the Jan 1 displayed Functions egress of about 5.435 GB, a simple 30-day extrapolation is about 163 GB/month. This is a rough scale estimate, not a forecast, and the existing service total is not all necessarily lecture-video traffic. The actual user-delivered bytes and peak concurrency remain unmeasured.
+- Important reliability risk: Oracle may reclaim an Always Free compute instance if, over a 7-day period, all specified idle conditions apply: CPU 95th percentile <20%, network utilization <20%, and for Ampere A1, memory utilization <20%. A low-utilization streaming relay may be vulnerable; actual peaks and OCI's measured metrics need evaluation. Do not artificially burn CPU, network or memory just to avoid reclamation.
+- Oracle Free Tier does not include an SLA; Always Free-only accounts are not eligible for Oracle Support after the trial-credit support period. Oracle documents possible temporary out-of-host-capacity errors for Always Free shapes. These limitations make a single free VM unsuitable as the only production playback path.
+- Proposed Oracle architecture (investigation only; no resources created):
+  1. Keep Google Drive as the only lecture-video storage and Supabase as the private source-link store and authorization authority.
+  2. Browser continues requesting the existing same-origin Service Worker path using only the lecture UUID and student's normal access token.
+  3. Service Worker forwards the request, including Range/If-Range, to a dedicated Oracle VM HTTPS endpoint. Browser never receives the Drive URL or file ID.
+  4. Oracle backend calls a narrowly scoped server-to-server Supabase authorizer, which validates the user/session and invokes the existing get_authorized_drive_source logic, then returns the source identifier only to Oracle. Prefer a dedicated internal secret for this authorizer over storing the Supabase service-role key on the VM. Never expose internal secrets to browser code.
+  5. Oracle fetches Google Drive bytes and streams them directly to the student with backpressure, forwarding 200/206/416, Range/If-Range and Content-Range semantics. Do not persist or cache video bytes on Oracle.
+  6. Keep the existing Supabase proxy as a feature-flagged fallback until playback, authorization, revocation and egress tests pass. Keep classroom temporary-recording/R2 workflow untouched.
+- Risks and required checks before any provisioning or production switch:
+  - Confirm whether the owner already has an OCI tenancy and inspect its home region, tenancy limits and A1/E2 capacity; never ask for or accept OCI passwords, API keys or private SSH keys in chat.
+  - Select only console resources explicitly marked Always Free; never upgrade to Pay As You Go if a strict zero-bill requirement is mandatory. Check the OCI cost estimator and console before creating public IP, compute, load balancer, storage or network resources.
+  - Verify account registration/payment-card verification requirements, public IP treatment, region availability and free-tier restrictions for the actual tenancy.
+  - Measure peak student concurrency, bitrate, 95th-percentile CPU/network/memory utilization, and expected outbound transfer. Test 50-Mbps E2.1.Micro viability versus A1 throughput and reclamation risk.
+  - Use an HTTPS endpoint, least-privilege firewall rules (only 443 public; SSH restricted), server-side secrets, request rate/concurrency limits, bounded logging (never log auth tokens, Drive links/file IDs), no-store response headers and timely OS/runtime security updates.
+  - Validate ARM64 runtime dependencies if using A1; Node.js/Deno service must use a supported ARM64 image. Use Caddy/Let's Encrypt or another no-cost TLS path only after checking its prerequisites.
+  - Validate Google's Drive sharing/download/range behavior from the Oracle region. Handle upstream throttling/errors and abort upstream requests when students cancel/seek.
+  - Run controlled tests: authorized/unauthorized playback, expired/revoked session, enrollment/content-release denial, browser/Android playback, Range/If-Range/206/416, pause/resume/seek, cancellation, multi-user concurrency, VM restart/recovery, Oracle metering and Supabase Functions egress.
+- Current decision: Oracle Always Free is a plausible low-cost proof-of-concept candidate because its published 10-TB/month egress allowance is far above the rough Jan 1 workload estimate. It is NOT yet approved as production architecture because idle-instance reclamation, single-VM availability, missing SLA/support and actual throughput/concurrency have not been validated.
+- No Oracle account, tenancy, compute instance, network, public IP, DNS record, secret, or deployment was created or modified during this research. No application code or Supabase function changed for this investigation.

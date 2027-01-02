@@ -1,3 +1,14 @@
+# PROJECT CONTEXT — D1 database provisioned (2027-01-02)
+
+- Owner provisioned Cloudflare D1 database `statistics-lover-playback` in APAC.
+- Database ID: `c48e049e-9ad0-45fc-b941-2a6daf6a6aeb`.
+- Remote migration `0001_playback_authorization_cache.sql` is applied and Wrangler reports no pending migrations.
+- Owner verified remote tables include `d1_migrations` and `playback_authorization_cache`; PR migration schema includes `cache_key`, `drive_file_id`, `expires_at`, and `created_at`.
+- Updated `cloudflare/drive-proxy/wrangler.toml` on `feature/cloudflare-drive-proxy` with the real D1 database ID, retaining the required binding name `PLAYBACK_DB`.
+- Next: owner pulls latest branch, configure a unique 32-byte-or-stronger `PLAYBACK_AUTH_CACHE_HMAC_SECRET` via Wrangler secret prompt without exposing it, then provision/check remaining Worker and Supabase secrets and Preview deployment. Do not deploy Production.
+
+---
+
 # PROJECT CONTEXT — Cloudflare D1 provisioning handoff (2027-01-02)
 
 - PR #109 now includes D1 cache code, schema, Worker binding, daily expiry cleanup, and provisioning steps.

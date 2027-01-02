@@ -62,7 +62,7 @@ function bearerToken(request) {
 async function resolveAuthorizedDriveFile(lectureId, userToken, env, signal) {
   const rawSupabaseUrl = env.SUPABASE_URL?.trim();
   const supabaseUrl = rawSupabaseUrl?.endsWith('/') ? rawSupabaseUrl.slice(0, -1) : rawSupabaseUrl;
-  const publishableKey = env.SUPABASE_PUBLISHABLE_KEY?.trim();
+  const publishableKey = env.SUPABASE_PUBLISHABLE_KEY?.trim() || env.SUPABASE_ANON_KEY?.trim();
   const sharedSecret = env.CLOUDFLARE_PROXY_SHARED_SECRET?.trim();
   if (!supabaseUrl || !publishableKey || !sharedSecret || sharedSecret.length < 32) {
     throw Object.assign(new Error('The protected video service is not configured.'), { status: 503 });

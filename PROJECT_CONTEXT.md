@@ -4664,3 +4664,20 @@ The current schema associates students with batches, not individual subject enro
 - New code branch is `feature/cloudflare-drive-proxy`, created from current `develop` to avoid the old Oracle PR's divergence. The earlier Oracle-based draft PR #108 is obsolete and must not be merged; a replacement draft PR will carry the Cloudflare implementation.
 - No Cloudflare Worker/account/domain/secrets, Google service-account credentials or Drive permissions, Supabase Edge secrets/deployments, Vercel environment variables, or Production systems have been created/changed. Production remains untouched.
 - Required before Production: run CI; deploy only to Cloudflare Preview; verify service-account-only Drive access, allowed Origin behavior, no credential/file-ID leakage, missing/expired/revoked user denial, unenrolled/unreleased denial, enrolled+released playback success, HEAD, Range/If-Range/206/416, forward/back seek, pause/resume, cancellation, browser+Android, concurrent streams and Google rate limits. Measure Worker CPU/request quotas and actual request volume; apply rate limiting/alerts if needed. Only move to Production after all checks pass and owner explicitly approves.
+
+
+---
+
+## LATEST UPDATE — Manual Google Drive link playback (2027-01-02)
+
+- Owner selected the manual-link workflow instead of creating a Google Cloud service account.
+- Admins continue pasting Google Drive video links through the existing Statistics Lover workflow. No Google Cloud project, Drive API enablement, service account or private key is required for this option.
+- Worker implementation in PR #109 was changed to fetch the authorized Drive file ID through Google's public download endpoints (drive.usercontent.google.com with drive.google.com/uc fallback) and stream the response server-side. It does not redirect the browser to Drive or return the original Drive URL/file ID.
+- This option requires each lecture video file to be shared as Anyone with the link — Viewer. Supabase still checks the student's session, enrollment, lecture release and access before the Worker can retrieve the opaque file ID. D1 caches only successful grants for at most 30 seconds.
+- Security limitation: this hides the source URL from the Statistics Lover frontend, but the underlying Drive file is publicly retrievable by anyone who independently obtains its link. This is not private Drive storage or DRM; authorized students can still capture delivered media. Do not claim that the Drive files are private.
+- Compatibility limitation: Google Drive public download endpoints may return confirmation pages, throttle requests or fail to honor byte ranges for some large files. Preview must validate representative file sizes, HEAD, Range/206/416, seeking, cancellation, concurrency and that no Drive URL/file ID appears in browser-visible responses before the Worker is considered ready.
+- Supabase remains the authorization authority; D1 remains a 30-second max cache; Cloudflare Worker remains the streaming proxy. PDFs/resources and LiveKit/R2 workflow remain unchanged.
+- Removed Google service-account OAuth token minting and related Worker environment requirements from the implementation. Updated the Worker README to document public-link requirements and limitations.
+- Cloudflare secrets already provisioned by owner: PLAYBACK_AUTH_CACHE_HMAC_SECRET and CLOUDFLARE_PROXY_SHARED_SECRET. The same shared secret was added to the Supabase Edge Function secrets. Never record secret values in this file or Git.
+- The owner locally configured Supabase URL, publishable key and allowed origin in wrangler.toml; verify and safely commit non-secret configuration later. Never commit secret values.
+- No Worker code deployment, Supabase function deployment, Vercel Preview deployment, Drive permission change or Production cutover has been performed as part of this update. PR #109 remains draft/unmerged pending CI and end-to-end Preview validation.

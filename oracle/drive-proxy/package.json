@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node src/server.mjs",
-    "test": "node --check src/server.mjs && node --test test/security.node.mjs"
+    "test": "node --check src/server.mjs && node --check ../../public/sw.js && node --test test/security.node.mjs"
   },
   "dependencies": {
     "google-auth-library": "11.4.1"

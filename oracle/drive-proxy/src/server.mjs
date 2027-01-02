@@ -8,7 +8,7 @@ import {
   parseAllowedOrigins,
 } from './security.mjs';
 
-const PORT = Number.parseInt(process.env.PORT || '8080', 10);
+const PORT = positiveInteger(process.env.PORT, 8080);
 const SUPABASE_URL = requiredEnv('SUPABASE_URL').replace(/\/$/, '');
 const SUPABASE_PUBLISHABLE_KEY = (
   process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || ''
@@ -90,15 +90,6 @@ function bearerToken(req) {
   const value = req.headers.authorization?.trim() ?? '';
   const match = value.match(/^Bearer\s+(\S+)$/i);
   return match?.[1] ?? null;
-}
-
-function equalSecret(actual, expected) {
-  if (typeof actual !== 'string' || actual.length !== expected.length) return false;
-  let difference = 0;
-  for (let index = 0; index < expected.length; index += 1) {
-    difference |= actual.charCodeAt(index) ^ expected.charCodeAt(index);
-  }
-  return difference === 0;
 }
 
 async function resolveAuthorizedDriveFile(lectureId, userToken, signal) {
@@ -273,6 +264,12 @@ const server = createServer(async (req, res) => {
           ? 'The Google Drive recording could not be found.'
           : 'Google Drive could not provide this recording.',
       );
+      return;
+    }
+
+    if (range && upstream.status === 200 && typeof ifRange !== 'string') {
+      await upstream.body?.cancel();
+      sendJson(res, 502, 'Google Drive did not honor the requested byte range.');
       return;
     }
 

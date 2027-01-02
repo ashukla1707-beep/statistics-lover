@@ -48,6 +48,7 @@ async function fetchOracleLectureRoute(request,lectureId,session){
     credentials:'omit',
     cache:'no-store',
     redirect:'error',
+    signal:request.signal,
   })
 }
 
@@ -72,6 +73,7 @@ async function fetchSupabaseDriveRoute(request,driveMatch,session){
     headers,
     cache:'no-store',
     redirect:'follow',
+    signal:request.signal,
   })
 }
 
@@ -186,7 +188,8 @@ self.addEventListener('fetch',(event)=>{
         if(driveMatch[1]==='lecture'&&session.oraclePlaybackUrl){
           try{
             return await fetchOracleLectureRoute(request,driveMatch[2],session)
-          }catch{
+          }catch(error){
+            if(request.signal.aborted)throw error
             // Network/CORS unavailability only: retain the current protected
             // Supabase route as the rollout fallback. HTTP 4xx/5xx responses
             // from Oracle are returned as-is and are not silently bypassed.
@@ -194,7 +197,8 @@ self.addEventListener('fetch',(event)=>{
         }
 
         return await fetchSupabaseDriveRoute(request,driveMatch,session)
-      }catch{
+      }catch(error){
+        if(request.signal.aborted)return Response.error()
         return new Response(JSON.stringify({error:'The protected recording stream could not be reached.'}),{
           status:502,headers:{'content-type':'application/json','cache-control':'private, no-store'},
         })

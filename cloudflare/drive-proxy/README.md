@@ -8,7 +8,7 @@ This Worker is a protected streaming proxy for **lecture videos only**. Google D
 2. When `VITE_CLOUDFLARE_PLAYBACK_URL` is configured, the Service Worker forwards only the UUID, the student's normal Supabase access token, and any `Range` / `If-Range` headers to the Cloudflare Worker.
 3. The Worker first checks a Cloudflare D1 table for a successful, short-lived playback grant. The lookup key is an HMAC of the exact bearer token and lecture UUID; D1 never stores the raw token. A grant expires after at most 30 seconds and never later than the JWT expiry.
 4. On a D1 cache miss, the Worker calls the Supabase Edge Function `cloudflare-drive-authorize` over HTTPS, using the student token plus a separate 256-bit-or-stronger server-to-server secret. The Edge Function verifies the user with Supabase Auth and calls the existing server-only `get_authorized_drive_source` RPC. It returns only an opaque Drive file ID to the Worker, which stores that successful result in D1 for the short cache window.
-5. The Worker obtains a short-lived Google OAuth access token using a dedicated read-only Google service identity, then streams `files.get?alt=media` directly from Drive to the student.
+5. The Worker fetches the manually entered Google Drive file through Google's public link-download endpoint and streams the response directly to the student. The Drive file must be shared as "Anyone with the link – Viewer"; Supabase still controls who can obtain the Worker playback route.
 6. The Worker relays `200`, `206`, `416`, `Content-Range`, `Content-Length`, validators and byte-range behavior. It returns the upstream stream directly rather than buffering the video in Worker memory.
 
 The browser never receives the Drive URL, Drive file ID, Google credential, Google OAuth token, or Cloudflare/Supabase server secret.
@@ -45,13 +45,14 @@ The `apac` value is a primary-location hint, not a data-residency guarantee. Do 
 
 The migration is in `cloudflare/drive-proxy/migrations`. A daily Worker cron removes up to 10,000 expired entries; expired rows are never returned even before cleanup. Configure a separate HMAC secret (at least 32 random bytes) using `PLAYBACK_AUTH_CACHE_HMAC_SECRET`; do not reuse the Worker-to-Supabase shared secret.
 
-## Google Drive preparation
+## Google Drive manual-link workflow
 
-1. Create/select a Google Cloud project and enable the Google Drive API.
-2. Create a dedicated Google service identity for the video proxy. Grant it read-only access only to a dedicated folder that contains lecture videos and no PDFs or other learning resources. If necessary, share individual video files instead of a folder.
-3. Test that this identity can read a real test video before changing any existing sharing permissions.
-4. Keep the service-account email and private key out of the repository, browser environment variables and chat. Store the private key only as a Cloudflare Worker secret.
-5. Once Cloudflare Preview playback and the full access-control test suite pass, remove public-link sharing from the lecture-video files/folder so the Google service identity is the only intended machine reader. Do not change permissions for PDF/resource files used by the existing Supabase route.
+1. Admins continue pasting the Google Drive video link in the existing Statistics Lover study-material / lecture workflow. No Google Cloud project, Drive API enablement, service account or private key is required for this approach.
+2. The video file must be shared as **Anyone with the link – Viewer**, because the Worker fetches the file using Google's public download endpoint without a Google identity.
+3. Supabase stores the source link privately and continues to authorize the student's session, enrollment, lecture release and access. The authorization Edge Function returns only the opaque Drive file ID to the Worker.
+4. The Worker requests the file from Google's download endpoint and streams it to the student. The original Drive URL and file ID are not placed in the page/player URL or returned in the Worker response.
+5. This is URL hiding and application-level access control, not private Drive storage or DRM. Anyone who independently obtains a public Drive link can access it, and an authorized viewer can still screen-record/capture delivered media. Do not describe public-link files as private.
+6. Google Drive may return confirmation pages, throttling or non-range responses for some large files. The Worker fails closed rather than redirecting the student to Drive. Validate each representative file size/type and Range/seek behavior in Preview before relying on this path.
 
 Do not assume a personal Drive folder shared with a service identity behaves identically to a Workspace Shared Drive. Test the exact Drive account, folder and file permissions first.
 
@@ -67,8 +68,7 @@ Use the Cloudflare dashboard or Wrangler CLI under the owner's Cloudflare accoun
 3. Add Worker secrets through Wrangler or the Cloudflare dashboard:
    - `CLOUDFLARE_PROXY_SHARED_SECRET`: a locally generated random secret of at least 32 bytes.
    - `PLAYBACK_AUTH_CACHE_HMAC_SECRET`: a different locally generated random secret of at least 32 bytes for HMAC cache keys.
-   - `GOOGLE_SERVICE_ACCOUNT_EMAIL`: the dedicated Google service identity email.
-   - `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`: the matching PEM private key.
+   - No Google service-account secrets are required for the manual public-link workflow.
 4. Set the same `CLOUDFLARE_PROXY_SHARED_SECRET` in Supabase Edge Function secrets. Never place it in a `VITE_*` variable.
 5. Deploy the Supabase function with normal JWT verification enabled:
    ```sh
@@ -88,8 +88,6 @@ Example Worker secret commands (run locally in a trusted terminal, not in chat):
 openssl rand -hex 32
 npx wrangler secret put CLOUDFLARE_PROXY_SHARED_SECRET --config cloudflare/drive-proxy/wrangler.toml
 npx wrangler secret put PLAYBACK_AUTH_CACHE_HMAC_SECRET --config cloudflare/drive-proxy/wrangler.toml
-npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_EMAIL --config cloudflare/drive-proxy/wrangler.toml
-npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY --config cloudflare/drive-proxy/wrangler.toml
 ```
 Paste secret values only into the trusted terminal/dashboard prompt. The same generated shared secret must be configured in Supabase Function secrets. Do not commit secrets or screenshots containing them.
 
@@ -100,7 +98,7 @@ Paste secret values only into the trusted terminal/dashboard prompt. The same ge
 - Every D1 cache miss goes through Supabase Auth and the existing authorization RPC, which decide session validity, profile, enrollment, lecture publication/release and source access. D1 hits reuse only a grant Supabase already approved, for at most 30 seconds.
 - The JWT expiry claim is parsed only to prevent a cache entry from outliving the token; it is not treated as proof of token authenticity.
 - The Worker and Supabase authorizer authenticate each other with a separate high-entropy shared secret. The Supabase service-role key remains inside Supabase only.
-- Google OAuth credentials and Drive file IDs remain server-side.
+- The original Drive URL and file ID remain server-side; no Google OAuth credentials are used in the manual public-link workflow.
 - Exact allowed web origins are enforced. Responses use private/no-store headers and do not use shared CDN caching.
 - Only one valid byte range is accepted. Range, If-Range, 206 and 416 semantics are preserved. A student seeking or cancelling a request aborts the upstream fetch when the runtime propagates the request abort signal.
 - Operational errors do not log JWTs, Drive IDs/URLs, Google credentials or shared secrets.
@@ -109,12 +107,12 @@ Paste secret values only into the trusted terminal/dashboard prompt. The same ge
 ## Validation checklist before any production cutover
 
 - Worker syntax and helper unit tests pass in CI; the Supabase authorization function passes Deno type-check.
-- Google service identity can read a video-only test folder and cannot read unrelated private Drive content.
+- A representative manually shared Drive video is fetched successfully by the Worker without exposing its Drive URL/file ID to the browser.
 - Missing/invalid Origin, missing user token, wrong shared secret, expired/revoked login, non-enrolled user, unreleased lecture and arbitrary query/upstream URL are denied. Verify a D1 cache hit, cache expiry, D1 read/write failure fallback, and the maximum 30-second revocation window.
 - An enrolled student with a released lecture can play the video.
 - Browser and Android playback work. Test initial load, HEAD, sequential download, Range/206, If-Range, invalid Range/416, seek forward/backward, pause/resume and cancelled requests.
 - Browser Network panel and application logs do not reveal a Drive URL/file ID, Google OAuth token, private key or shared secret.
-- Google Drive quota/rate-limit behavior and concurrent playback are measured under a realistic Preview load.
+- Google Drive public-download throttling, confirmation-page behavior, byte-range support and concurrent playback are measured under a realistic Preview load.
 - The old Supabase fallback is deliberately disabled before removing public-link access from video files. PDF/resource permissions are left unchanged.
 - Production remains untouched until the owner explicitly approves the cutover.
 

@@ -14,6 +14,7 @@ import {
 } from './features/auth'
 import { HomePage } from './features/home/HomePage'
 import { isStatisticsLoverNativeShell } from './lib/runtime'
+import { MobilePushRegistration } from './features/communications/MobilePushRegistration'
 
 
 const AcademicManagementPage=lazy(()=>import('./features/admin/AcademicManagementPage').then((module)=>({default:module.AcademicManagementPage})))
@@ -319,6 +320,7 @@ function SiteLayout() {
 export default function App() {
   return (
     <>
+      <MobilePushRegistration />
       <RouteFocus />
       <Suspense fallback={<div className="route-loading" role="status" aria-live="polite">Loading page…</div>}>
         <PageReturnRestoration />

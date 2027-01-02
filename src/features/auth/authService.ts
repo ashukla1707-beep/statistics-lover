@@ -123,6 +123,11 @@ export async function updateCurrentUserPassword(password: string): Promise<void>
 
 export async function signOutCurrentUser(): Promise<void> {
   const client = requireSupabase()
+  const bridge=(window as Window & {StatisticsLoverNative?:{getMobilePushDeviceKey?:()=>string|null}}).StatisticsLoverNative
+  const deviceKey=bridge?.getMobilePushDeviceKey?.()
+  if(deviceKey){
+    try{await client.rpc('deactivate_mobile_push_device',{target_device_key:deviceKey})}catch{/* Sign-out must still complete if push cleanup is temporarily unavailable. */}
+  }
   const { error } = await client.auth.signOut()
   if (error) throw error
 }

@@ -4550,3 +4550,61 @@ The owner-approved next task from the earlier release milestone remains the high
 - Verified merge commit and `develop` HEAD: `6da416eaacc5c88b8a7121e5f442f04db50d8c53`.
 - Post-merge Quality #1458 (run ID `53182149825`) PASSED migration-version validation, TypeScript, 33 tests, ESLint and production build.
 - Production branch, Production Supabase, and Production hosting were not changed by this merge. Development Edge Functions/migration deployments already recorded above remain Development-only.
+
+### Announcement & Notifications — in-app only (2027-01-01)
+
+- Dedicated branch: `fix/announcement-notification-pipeline`.
+- Created from the then-current `develop` head `0bb4d856e52ccd539138c86ff530069dfcae5989`.
+- Latest implementation commit: `b1852691d137f59e0a1a64b2d9e0e131a008bf4d`.
+- GitHub Quality run **53139251141** passed on that implementation commit: Supabase migration version check, TypeScript typecheck, 33 unit tests across 5 files, ESLint and production build.
+- The branch is **not merged into develop**. Keep it isolated until the owner gives a later merge instruction.
+
+#### Current phase scope
+
+The owner decided to defer Email API and WhatsApp delivery. This phase is strictly in-app notifications:
+
+- Fixes the in-app dispatcher to use `profiles.account_status`, which is the column present in the Development database.
+- Keeps the dispatcher private and exposes only the guarded authenticated announcement-save RPC.
+- Saves announcement content and its in-app notifications in one transaction.
+- Keeps new/edited announcements' `email_requested` and `whatsapp_requested` flags false.
+- Removes Email/WhatsApp toggles from the Admin announcement form and removes external delivery preferences from the student Notifications page.
+- Drops the external dispatcher and legacy channel-settings RPC in the repair migration. It does not install a `pg_cron` job, schedule an Edge Function, add Vault secrets, or require provider credentials.
+- Marks legacy pending/failed outbox rows as skipped when the migration is applied. Previously sent history remains.
+- Keeps global, batch and subject announcement scopes, teacher scope authorization, scheduled availability/expiry, student unread badge, individual Mark as read and Mark all read.
+- Reconciles prior in-app notifications when an announcement audience is edited.
+
+#### Audience limitation
+
+The current schema associates students with batches, not individual subject enrollments. A subject announcement therefore targets active eligible enrollments in the selected batch; it stores and validates the selected subject. A narrower subject-only audience requires a separate student-to-subject enrollment model.
+
+#### Verification
+
+- The in-app-only migration and `database/tests/announcement_notification_acceptance.sql` passed together in an explicit `BEGIN ... ROLLBACK` transaction against `Statistics Lover Dev`.
+- After rollback, the live database was rechecked: the migration was not applied; there is no notification-dispatch cron job, no `locked_at` migration column, no new announcement/in-app/outbox rows, and the old live dispatcher definition remains untouched.
+- No live database changes or deployments were made during this branch work.
+- The repository Quality run passed all checks on the implementation commit.
+
+#### Later release steps
+
+1. Wait for the owner's explicit merge instruction; do not merge this branch automatically.
+2. After merge approval, apply the migration through the normal Supabase migration process.
+3. Test global, batch and subject announcements, teacher scope restrictions, scheduled visibility, expiry, audience edits, unread badge and read state in Development.
+4. Keep Email and WhatsApp out of this release. Reintroduce them only as a separate future phase, with in-app remaining the required primary channel.
+
+
+## LATEST PROJECT UPDATE — Important Android push notifications (2027-01-01)
+
+- Feature branch in the web/backend repository: \`feat/mobile-push-notifications\`, based on the unmerged in-app notification repair branch \`fix/announcement-notification-pipeline\`.
+- Matching Android feature branch: \`feat/mobile-push-notifications\` in the dedicated \`ashukla1707-beep/statistics-lover-android\` repository.
+- Android app version on the feature branch is 1.0.44 / versionCode 45. It uses Firebase Cloud Messaging (FCM), requests Android 13+ notification permission after a student signs in, stores the FCM token locally, and exposes token/device identifiers to the authenticated web session for registration.
+- Push notification taps pass a validated same-origin app route into the Android activity. A push token is registered through the authenticated \`register_mobile_push_device\` RPC and is deactivated before app sign-out.
+- New Supabase migration: \`supabase/migrations/20270101190000_mobile_push_notifications.sql\`.
+  - Private device-token table and service-role-only push outbox; client roles cannot read tokens or queue rows.
+  - In-app notification records remain canonical. A per-notification \`push_priority\` flag creates independent FCM delivery jobs. Queue insertion failures never roll back the in-app row.
+  - Important event triggers cover urgent announcements, live-class schedule/reminder/start/cancel, published learning resources, published LiveKit recordings, test scheduling + timed reminders, assignment release + 24-hour deadline reminders, and payment success.
+  - Delivery worker uses Firebase Cloud Messaging HTTP v1, bounded retries/backoff and inactive-token cleanup.
+- New Edge Function: \`supabase/functions/mobile-push-dispatch\`. It expects \`FCM_SERVICE_ACCOUNT_JSON\` and \`MOBILE_PUSH_DISPATCH_TOKEN\` as Supabase Edge Function secrets. The scheduled worker is enabled only after the matching \`mobile_push_dispatch_token\` value is added to Supabase Vault and an owner runs \`select public.enable_mobile_push_dispatch();\`.
+- Admin announcement form includes an explicit important-mobile-notification option; normal announcements still remain in-app only.
+- Rollback-only Dev database acceptance passed for token registration, private queue, push priority, content, assignments, live-class schedule/start, test schedule/reminders and urgent announcements. All test data and schema changes were rolled back.
+- Firebase project configuration is not yet available in this repository. Register Android package \`com.statisticslover.app\` in Firebase and provide \`google-services.json\` (or the base64 GitHub Actions secret \`FIREBASE_GOOGLE_SERVICES_JSON\`), plus the FCM service-account JSON and dispatch secret before actual device delivery can be exercised.
+- Neither branch is merged. No Supabase migration, Edge Function deployment, Vercel deployment, APK publication or Production change has been performed.

@@ -54,3 +54,26 @@ export function parseAllowedOrigins(value) {
     return parsed.origin;
   }));
 }
+
+
+/**
+ * Reads only the expiry claim from a JWT. This value is used solely to cap a
+ * cache entry created after Supabase has already verified the complete token.
+ * It is never used as a substitute for signature or session verification.
+ */
+export function getJwtExpiration(token) {
+  if (typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[1]) return null;
+
+  try {
+    const normalized = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    const payload = JSON.parse(new TextDecoder().decode(bytes));
+    return Number.isSafeInteger(payload?.exp) && payload.exp > 0 ? payload.exp : null;
+  } catch {
+    return null;
+  }
+}

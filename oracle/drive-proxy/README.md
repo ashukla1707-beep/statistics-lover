@@ -52,6 +52,8 @@ Do not put the secret in a `VITE_*` variable.
 
 Before creating anything, confirm the tenancy home region, Always Free eligibility, A1 capacity, public IP/network costs, and the console's Always Free labels. Do not upgrade the tenancy or create a resource that is not explicitly Always Free for a strict zero-bill target.
 
+**Public IPv4 cost gate:** Oracle's current Always Free list explicitly says the E2.1.Micro includes one public IP, but it does not make the same explicit public-IP inclusion statement for A1. Oracle also says that public IPv4 assignment is optional for compute. Do not assume an A1 public IPv4 is free just because the A1 compute shape is Always Free. In the actual tenancy Console, review the estimated monthly cost for the complete configuration (A1 VM, boot volume, VCN/networking, public IPv4 and any other attached resource) before clicking Create. Proceed only if the Console shows the full required configuration as Always Free / $0. If A1 public IPv4 is chargeable, stop and reassess; E2.1.Micro explicitly includes a public IP but is limited to 50 Mbps and 1 GB RAM, so test performance before relying on it. Official reference: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm.
+
 Recommended initial shape: the available Always Free A1 allocation, but start small and measure actual streaming concurrency. Oracle can reclaim idle Always Free compute instances; this is a proof-of-concept/controlled rollout until uptime and reclamation risks are accepted.
 
 1. Create a Linux VM in the tenancy home region.

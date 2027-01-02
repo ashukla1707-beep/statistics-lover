@@ -26,6 +26,7 @@ export function Footer() {
           <Link to="/#assessments">Assessments</Link>
           <Link to="/#resources">PYQs & Resources</Link>
           <Link to="/login">Student Login</Link>
+          <Link to="/privacy">Privacy Policy</Link>
         </div>
       </div>
       <div className="container footer-bottom">

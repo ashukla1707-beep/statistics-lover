@@ -4,9 +4,9 @@ compatibility_date = "2026-12-01"
 workers_dev = true
 
 [vars]
-SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co"
-SUPABASE_PUBLISHABLE_KEY = "YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY"
-ALLOWED_ORIGINS = "https://YOUR_STATISTICS_LOVER_DOMAIN"
+SUPABASE_URL = "https://wjsudutyvsssfhrdqvbr.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "sb_publishable_6zGy-fifxCJKtZhTesyNvw_0YdcuM4M"
+ALLOWED_ORIGINS = "https://statisticslover.in,https://statistics-lover.vercel.app,https://statistics-lover-git-feature-cloudflare-98ab91-statistics-lover.vercel.app,https://statistics-lover-4qj2dmyiv-statistics-lover.vercel.app"
 
 
 [[d1_databases]]

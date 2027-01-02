@@ -308,23 +308,23 @@ type DrivePlaybackSessionMessage = {
   publishableKey?: string
   supabaseUrl?: string
   expiresAt?: number
-  oraclePlaybackUrl?: string
-  oracleSupabaseFallback?: boolean
+  cloudflarePlaybackUrl?: string
+  cloudflareSupabaseFallback?: boolean
 }
 
-function configuredOracleSupabaseFallback(): boolean {
-  return import.meta.env.VITE_ORACLE_SUPABASE_FALLBACK?.trim().toLowerCase() !== 'false'
+function configuredCloudflareSupabaseFallback(): boolean {
+  return import.meta.env.VITE_CLOUDFLARE_SUPABASE_FALLBACK?.trim().toLowerCase() !== 'false'
 }
 
-function configuredOraclePlaybackUrl(): string | undefined {
-  const value = import.meta.env.VITE_ORACLE_PLAYBACK_URL?.trim()
+function configuredCloudflarePlaybackUrl(): string | undefined {
+  const value = import.meta.env.VITE_CLOUDFLARE_PLAYBACK_URL?.trim()
   if (!value) return undefined
 
   let url: URL
   try {
     url = new URL(value)
   } catch {
-    throw new Error('VITE_ORACLE_PLAYBACK_URL must be a valid HTTPS origin.')
+    throw new Error('VITE_CLOUDFLARE_PLAYBACK_URL must be a valid HTTPS origin.')
   }
   const localDevelopment = ['localhost', '127.0.0.1'].includes(url.hostname)
   if (
@@ -335,7 +335,7 @@ function configuredOraclePlaybackUrl(): string | undefined {
     || url.search
     || url.hash
   ) {
-    throw new Error('VITE_ORACLE_PLAYBACK_URL must be an HTTPS origin without a path.')
+    throw new Error('VITE_CLOUDFLARE_PLAYBACK_URL must be an HTTPS origin without a path.')
   }
   return url.origin
 }
@@ -350,7 +350,7 @@ function postDrivePlaybackSession(worker: ServiceWorker, message: DrivePlaybackS
     channel.port1.onmessage = (event: MessageEvent<{ ok?: boolean; error?: string; version?: number }>) => {
       window.clearTimeout(timeout)
       channel.port1.close()
-      if (event.data?.ok && (message.type !== 'PING_DRIVE_SESSION_WORKER' || event.data.version === 3)) resolve()
+      if (event.data?.ok && (message.type !== 'PING_DRIVE_SESSION_WORKER' || event.data.version === 4)) resolve()
       else reject(new Error(event.data?.error || 'This browser needs the latest secure playback worker.'))
     }
     worker.postMessage(message, [channel.port2])
@@ -374,8 +374,8 @@ export async function syncStudentDrivePlaybackSession(
     publishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim(),
     supabaseUrl: import.meta.env.VITE_SUPABASE_URL?.trim(),
     expiresAt,
-    oraclePlaybackUrl: configuredOraclePlaybackUrl(),
-    oracleSupabaseFallback: configuredOracleSupabaseFallback(),
+    cloudflarePlaybackUrl: configuredCloudflarePlaybackUrl(),
+    cloudflareSupabaseFallback: configuredCloudflareSupabaseFallback(),
   })
 }
 
@@ -439,8 +439,8 @@ async function loadStudentDrivePlaybackRoute(
     publishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim(),
     supabaseUrl: import.meta.env.VITE_SUPABASE_URL?.trim(),
     expiresAt: data.session.expires_at,
-    oraclePlaybackUrl: configuredOraclePlaybackUrl(),
-    oracleSupabaseFallback: configuredOracleSupabaseFallback(),
+    cloudflarePlaybackUrl: configuredCloudflarePlaybackUrl(),
+    cloudflareSupabaseFallback: configuredCloudflareSupabaseFallback(),
   })
 
   return new URL(

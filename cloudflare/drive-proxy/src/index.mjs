@@ -9,104 +9,24 @@ import {
   storePlaybackAuthorizationCache,
 } from './authorization-cache.mjs';
 
-const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
-const GOOGLE_DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
-const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+const GOOGLE_DRIVE_DOWNLOAD_URLS = (fileId) => [
+  'https://drive.usercontent.google.com/download?id=' + encodeURIComponent(fileId) + '&export=download&confirm=t',
+  'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fileId) + '&confirm=t',
+];
 
-let cachedGoogleToken = null;
-let googleTokenPromise = null;
-let googlePrivateKeyPromise = null;
-
-function encodeBase64Url(value) {
-  const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
-  let binary = '';
-  for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
-  return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
-}
-
-function decodePem(pem) {
-  const base64 = pem
-    .replace(/-----BEGIN PRIVATE KEY-----/g, '')
-    .replace(/-----END PRIVATE KEY-----/g, '')
-    .replace(/\s/g, '');
-  const binary = atob(base64);
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
-}
-
-async function getGooglePrivateKey(env) {
-  googlePrivateKeyPromise ??= (async () => {
-    const pem = env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?.replace(/\\n/g, '\n').trim();
-    if (!pem || !pem.includes('BEGIN PRIVATE KEY')) {
-      throw new Error('Google Drive service identity is not configured.');
+async function fetchPlayableDriveResponse(fileId, method, headers, signal) {
+  for (const url of GOOGLE_DRIVE_DOWNLOAD_URLS(fileId)) {
+    let response;
+    try {
+      response = await fetch(url, { method, headers, redirect: 'follow', cache: 'no-store', signal });
+    } catch {
+      continue;
     }
-    return crypto.subtle.importKey(
-      'pkcs8',
-      decodePem(pem),
-      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-      false,
-      ['sign'],
-    );
-  })();
-  return googlePrivateKeyPromise;
-}
-
-async function mintGoogleAccessToken(env) {
-  const email = env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim();
-  if (!email || !email.endsWith('.iam.gserviceaccount.com')) {
-    throw new Error('Google Drive service identity is not configured.');
-  }
-
-  const issuedAt = Math.floor(Date.now() / 1000);
-  const header = encodeBase64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const claims = encodeBase64Url(JSON.stringify({
-    iss: email,
-    scope: GOOGLE_DRIVE_SCOPE,
-    aud: GOOGLE_TOKEN_URL,
-    iat: issuedAt,
-    exp: issuedAt + 3600,
-  }));
-  const signingInput = header + '.' + claims;
-  const key = await getGooglePrivateKey(env);
-  const signature = await crypto.subtle.sign(
-    { name: 'RSASSA-PKCS1-v1_5' },
-    key,
-    new TextEncoder().encode(signingInput),
-  );
-  const assertion = signingInput + '.' + encodeBase64Url(new Uint8Array(signature));
-
-  const response = await fetch(GOOGLE_TOKEN_URL, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-      assertion,
-    }),
-    cache: 'no-store',
-    redirect: 'error',
-  });
-  if (!response.ok) {
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    if ((response.ok || response.status === 416) && !contentType.includes('text/html')) return response;
     await response.body?.cancel();
-    throw new Error('Google Drive authentication is temporarily unavailable.');
   }
-
-  const result = await response.json();
-  if (typeof result?.access_token !== 'string' || !Number.isFinite(result?.expires_in)) {
-    throw new Error('Google Drive authentication returned an invalid response.');
-  }
-
-  cachedGoogleToken = {
-    value: result.access_token,
-    expiresAt: Date.now() + Math.max(60, result.expires_in - 90) * 1000,
-  };
-  return cachedGoogleToken.value;
-}
-
-async function getGoogleAccessToken(env) {
-  if (cachedGoogleToken && cachedGoogleToken.expiresAt > Date.now()) return cachedGoogleToken.value;
-  googleTokenPromise ??= mintGoogleAccessToken(env).finally(() => {
-    googleTokenPromise = null;
-  });
-  return googleTokenPromise;
+  return null;
 }
 
 function corsHeaders(origin) {
@@ -203,37 +123,6 @@ async function resolveAuthorizedDriveFile(lectureId, userToken, env, signal) {
   return result.fileId;
 }
 
-async function getGoogleDriveMetadata(fileId, accessToken, signal) {
-  const url = GOOGLE_DRIVE_FILES_URL + '/' + encodeURIComponent(fileId)
-    + '?fields=id,mimeType,size,trashed,modifiedTime';
-  const response = await fetch(url, {
-    headers: { authorization: 'Bearer ' + accessToken, accept: 'application/json' },
-    cache: 'no-store',
-    redirect: 'follow',
-    signal,
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    if (response.status === 404) throw Object.assign(new Error('The Google Drive recording could not be found.'), { status: 404 });
-    throw Object.assign(new Error('Google Drive could not verify the recording metadata.'), { status: 502 });
-  }
-
-  const metadata = await response.json();
-  if (metadata?.trashed === true || typeof metadata?.mimeType !== 'string') {
-    throw Object.assign(new Error('The Google Drive recording is unavailable.'), { status: 404 });
-  }
-  if (!metadata.mimeType.startsWith('video/') && metadata.mimeType !== 'application/octet-stream') {
-    throw Object.assign(new Error('This file is not a supported video recording.'), { status: 415 });
-  }
-
-  const size = typeof metadata.size === 'string' ? Number(metadata.size) : metadata.size;
-  return {
-    contentType: metadata.mimeType === 'application/octet-stream' ? 'video/mp4' : metadata.mimeType,
-    size: Number.isSafeInteger(size) && size >= 0 ? size : null,
-    lastModified: typeof metadata.modifiedTime === 'string' ? metadata.modifiedTime : null,
-  };
-}
-
 function mediaHeaders(upstream, origin, contentType) {
   const headers = new Headers({
     ...corsHeaders(origin),
@@ -257,32 +146,10 @@ function mediaHeaders(upstream, origin, contentType) {
 async function handleLectureRequest(request, lectureId, env, origin) {
   const range = request.headers.get('range');
   if (!isValidSingleByteRange(range)) return jsonError(400, 'Only one valid byte range may be requested.', origin);
-
   const userToken = bearerToken(request);
   if (!userToken) return jsonError(401, 'Sign in again to watch this recording.', origin);
-
   const fileId = await resolveAuthorizedDriveFile(lectureId, userToken, env, request.signal);
-  const googleToken = await getGoogleAccessToken(env);
-
-  if (request.method === 'HEAD') {
-    const metadata = await getGoogleDriveMetadata(fileId, googleToken, request.signal);
-    return new Response(null, {
-      status: 200,
-      headers: {
-        ...corsHeaders(origin),
-        'content-type': metadata.contentType,
-        ...(metadata.size !== null ? { 'content-length': String(metadata.size) } : {}),
-        ...(metadata.lastModified ? { 'last-modified': new Date(metadata.lastModified).toUTCString() } : {}),
-        'accept-ranges': 'bytes',
-        'content-disposition': 'inline; filename="statistics-lover-recording.mp4"',
-        'cache-control': 'private, no-store, max-age=0',
-        'x-content-type-options': 'nosniff',
-      },
-    });
-  }
-
   const upstreamHeaders = new Headers({
-    authorization: 'Bearer ' + googleToken,
     accept: 'video/mp4, application/octet-stream;q=0.9, */*;q=0.5',
     'accept-encoding': 'identity',
   });
@@ -290,17 +157,10 @@ async function handleLectureRequest(request, lectureId, env, origin) {
   const ifRange = request.headers.get('if-range');
   if (range && ifRange) upstreamHeaders.set('if-range', ifRange);
 
-  const upstream = await fetch(
-    GOOGLE_DRIVE_FILES_URL + '/' + encodeURIComponent(fileId) + '?alt=media',
-    {
-      method: 'GET',
-      headers: upstreamHeaders,
-      cache: 'no-store',
-      redirect: 'follow',
-      signal: request.signal,
-    },
-  );
-
+  // Admin-entered Drive links must be shared as "Anyone with the link – Viewer".
+  // The Worker fetches them server-side and never redirects the student to Drive.
+  const upstream = await fetchPlayableDriveResponse(fileId, request.method, upstreamHeaders, request.signal);
+  if (!upstream) return jsonError(502, 'Google Drive did not return a playable video. Check that the file is a direct video and link-sharing permits viewing.', origin);
   if (upstream.status === 416) {
     const contentRange = upstream.headers.get('content-range');
     await upstream.body?.cancel();
@@ -315,39 +175,32 @@ async function handleLectureRequest(request, lectureId, env, origin) {
       },
     });
   }
-
   if (upstream.status !== 200 && upstream.status !== 206) {
     await upstream.body?.cancel();
-    const status = upstream.status === 404 ? 404 : upstream.status === 429 ? 503 : 502;
-    return jsonError(
-      status,
-      status === 404 ? 'The Google Drive recording could not be found.' : 'Google Drive could not provide this recording.',
-      origin,
-      status === 503 ? { 'retry-after': '5' } : {},
-    );
+    const status = upstream.status === 403 ? 403 : upstream.status === 404 ? 404 : 502;
+    return jsonError(status, status === 403
+      ? 'Google Drive denied access. Check that link-sharing permits viewing.'
+      : status === 404 ? 'The Google Drive recording could not be found.' : 'Google Drive could not provide this recording.', origin);
   }
-
   if (range && upstream.status === 200 && !ifRange) {
     await upstream.body?.cancel();
     return jsonError(502, 'Google Drive did not honor the requested byte range.', origin);
   }
-
   const upstreamType = (upstream.headers.get('content-type') || 'video/mp4').split(';')[0].trim().toLowerCase();
   if (upstreamType.startsWith('text/') || upstreamType === 'application/json' || upstreamType === 'application/problem+json') {
     await upstream.body?.cancel();
-    return jsonError(502, 'Google Drive did not return video data.', origin);
+    return jsonError(502, 'Google Drive returned a confirmation page instead of video data. Check link-sharing and file type.', origin);
   }
   const contentType = upstreamType === 'application/octet-stream' ? 'video/mp4' : upstreamType;
   if (!contentType.startsWith('video/')) {
     await upstream.body?.cancel();
     return jsonError(415, 'This recording format is not supported.', origin);
   }
-
-  // Return the upstream stream directly. Cloudflare streams the body; it is not buffered in Worker memory.
-  return new Response(upstream.body, {
-    status: upstream.status,
-    headers: mediaHeaders(upstream, origin, contentType),
-  });
+  if (request.method === 'HEAD') {
+    await upstream.body?.cancel();
+    return new Response(null, { status: upstream.status, headers: mediaHeaders(upstream, origin, contentType) });
+  }
+  return new Response(upstream.body, { status: upstream.status, headers: mediaHeaders(upstream, origin, contentType) });
 }
 
 export default {

@@ -23,6 +23,38 @@ function constantTimeEquals(actual: string, expected: string): boolean {
   return difference === 0;
 }
 
+async function readLimitedBody(req: Request, maximumBytes: number): Promise<string | null> {
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+      if (!result.value) continue;
+
+      total += result.value.byteLength;
+      if (total > maximumBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(result.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 function extractDriveFileId(reference: string): string | null {
   try {
     const url = new URL(reference);
@@ -56,8 +88,8 @@ Deno.serve(async (req: Request) => {
 
   let body: unknown;
   try {
-    const rawBody = await req.text();
-    if (rawBody.length > 2048) return json({ error: "Invalid request." }, 413);
+    const rawBody = await readLimitedBody(req, 2048);
+    if (rawBody === null) return json({ error: "Invalid request." }, 413);
     body = JSON.parse(rawBody);
   } catch {
     return json({ error: "Invalid request." }, 400);

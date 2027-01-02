@@ -11,7 +11,7 @@ export function parseGoogleDriveFileId(reference) {
     const url = new URL(reference);
     if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'drive.google.com') return null;
 
-    const pathMatch = url.pathname.match(/^\\/file\\/d\\/([^/?#]+)/);
+    const pathMatch = url.pathname.match(/^\/file\/d\/([^/?#]+)/);
     const candidate = pathMatch?.[1]
       ?? (url.pathname === '/open' || url.pathname === '/uc' ? url.searchParams.get('id') : null);
 
@@ -23,7 +23,7 @@ export function parseGoogleDriveFileId(reference) {
 
 export function isValidSingleByteRange(value) {
   if (value == null || value === '') return true;
-  const match = value.trim().match(/^bytes=(\\d*)-(\\d*)$/i);
+  const match = value.trim().match(/^bytes=(\d*)-(\d*)$/i);
   if (!match || (!match[1] && !match[2])) return false;
   if (!match[1]) return Number.isSafeInteger(Number(match[2])) && Number(match[2]) > 0;
   const start = Number(match[1]);

@@ -205,11 +205,6 @@ const server = createServer(async (req, res) => {
     sendJson(res, 400, 'Only one valid byte range may be requested.');
     return;
   }
-  if (range && !req.headers['if-range'] && req.headers['if-range'] === '') {
-    sendJson(res, 400, 'Invalid If-Range header.');
-    return;
-  }
-
   if (activeStreams >= MAX_CONCURRENT_STREAMS) {
     sendJson(res, 503, 'The video service is busy. Please try again shortly.', { 'retry-after': '5' });
     return;

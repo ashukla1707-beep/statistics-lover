@@ -12,7 +12,7 @@ ALLOWED_ORIGINS = "https://YOUR_STATISTICS_LOVER_DOMAIN"
 [[d1_databases]]
 binding = "PLAYBACK_DB"
 database_name = "statistics-lover-playback"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "c48e049e-9ad0-45fc-b941-2a6daf6a6aeb"
 migrations_dir = "migrations"
 
 

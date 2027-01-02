@@ -1,4 +1,5 @@
 import {
+  isAllowedOrigin,
   isValidDriveFileId,
   isValidSingleByteRange,
   parseAllowedOrigins,
@@ -263,8 +264,11 @@ export default {
     }
 
     const origin = request.headers.get('origin');
-    if (!origin || !allowedOrigins.has(origin)) {
-      return new Response('Origin is not allowed.', { status: 403 });
+    if (!origin || !isAllowedOrigin(origin, allowedOrigins)) {
+      return new Response('Origin is not allowed.', {
+        status: 403,
+        headers: { 'cache-control': 'no-store', 'x-playback-error-code': 'origin_not_allowed' },
+      });
     }
 
     const lectureMatch = url.pathname.match(/^\/v1\/lectures\/([0-9a-f-]{36})$/i);

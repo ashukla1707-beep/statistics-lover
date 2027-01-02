@@ -25,7 +25,14 @@ export function parseGoogleDriveFileId(reference) {
 
 export function isValidSingleByteRange(value) {
   if (value == null || value === '') return true;
-  return /^bytes=(?:\d+-\d*|-\d+)$/i.test(value.trim());
+  const match = value.trim().match(/^bytes=(\d*)-(\d*)$/i);
+  if (!match || (!match[1] && !match[2])) return false;
+  if (!match[1]) return Number.isSafeInteger(Number(match[2])) && Number(match[2]) > 0;
+  const start = Number(match[1]);
+  if (!Number.isSafeInteger(start)) return false;
+  if (!match[2]) return true;
+  const end = Number(match[2]);
+  return Number.isSafeInteger(end) && start <= end;
 }
 
 export function parseAllowedOrigins(value) {

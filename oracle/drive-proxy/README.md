@@ -19,10 +19,11 @@ PDF/resource playback and the separate LiveKit classroom-recording/R2 workflow a
 
 1. Create or use a Google Cloud project and enable the Google Drive API.
 2. Create a dedicated service account used only by Statistics Lover lecture playback.
-3. In Google Drive, share **only the recordings folder** with the service account's email address, granting Viewer access.
-4. Keep the service account out of unrelated folders and files. Do not enable domain-wide delegation.
-5. Verify that a test file in that folder can be downloaded through the Drive API by the service account.
-6. Only after the Oracle preview route has passed the private-file tests, remove any "Anyone with the link" permission from the recordings folder/files so Google Drive itself enforces private access. The original file IDs and links stored in Supabase do not need to change. At the same cutover, set `VITE_ORACLE_SUPABASE_FALLBACK=false` in Preview (and later Production). The old Supabase downloader does not use Google OAuth, so it cannot fetch files after their Drive link permission is removed. With fallback disabled, an Oracle outage returns a safe 502 instead of sending the media request back through the legacy proxy.
+3. Use a **dedicated Google Drive folder containing lecture videos only**. Do not share a general study-material folder if it also contains PDFs or other learning resources, because those still use the existing Supabase resource route.
+4. Share only that lecture-video folder (or only the specific lecture video files) with the service account's email address, granting Viewer access.
+5. Keep the service account out of unrelated folders and files. Do not enable domain-wide delegation.
+6. Verify that a test video in that folder can be downloaded through the Drive API by the service account.
+7. Only after the Oracle preview route has passed the private-file tests, remove any "Anyone with the link" permission from the lecture-video folder/files so Google Drive itself enforces private access. Do not change sharing for unrelated PDFs or learning resources. The original file IDs and links stored in Supabase do not need to change. At the same cutover, set `VITE_ORACLE_SUPABASE_FALLBACK=false` in Preview (and later Production). The old Supabase downloader does not use Google OAuth, so it cannot fetch files after their Drive link permission is removed. With fallback disabled, an Oracle outage returns a safe 502 instead of sending the media request back through the legacy proxy.
 
 The proxy uses the read-only scope `https://www.googleapis.com/auth/drive.readonly`. The service account can access only files Google Drive grants to that identity. Google Drive's API supports `files.get` with `alt=media` for binary files and a `Range` header for partial downloads.
 
